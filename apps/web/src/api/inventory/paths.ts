@@ -70,11 +70,6 @@ export const inventoryPaths = {
   placeLabel: (id: string) => `${V1}/places/${seg(id)}/label`,
   placeHistory: (id: string) => `${V1}/places/${seg(id)}/history`,
   placeAttachments: (id: string) => `${V1}/places/${seg(id)}/attachments`,
-  placeSecret: (id: string, fieldKey: string) => `${V1}/places/${seg(id)}/secrets/${seg(fieldKey)}`,
-  placeSecretReveal: (id: string, fieldKey: string) =>
-    `${V1}/places/${seg(id)}/secrets/${seg(fieldKey)}/reveal`,
-  placeSecretCopied: (id: string, fieldKey: string) =>
-    `${V1}/places/${seg(id)}/secrets/${seg(fieldKey)}/copied`,
 
   // ----- things (task 14) -----
   things: `${V1}/things`,
@@ -106,7 +101,6 @@ export const inventoryPaths = {
   thingsTags: `${V1}/things/tags`,
 
   // ----- meters and readings (task 16) -----
-  thingMeters: (id: string) => `${V1}/things/${seg(id)}/meters`,
   meter: (id: string) => `${V1}/meters/${seg(id)}`,
   meterReadings: (id: string) => `${V1}/meters/${seg(id)}/readings`,
   meterReplaced: (id: string) => `${V1}/meters/${seg(id)}/replaced`,
@@ -126,8 +120,6 @@ export const inventoryPaths = {
   thingAttachments: (id: string) => `${V1}/things/${seg(id)}/attachments`,
   /** POST {attachmentIds?, jpegs?} → PhotoDetails: what the thing's photos say, for the edit form. */
   thingPhotoDetails: (id: string) => `${V1}/things/${seg(id)}/photo-details`,
-  purchaseAttachments: (id: string) => `${V1}/purchases/${seg(id)}/attachments`,
-  locationAttachments: (id: string) => `${V1}/locations/${seg(id)}/attachments`,
 
   // ----- secrets (task 19) -----
   thingSecret: (id: string, fieldKey: string) => `${V1}/things/${seg(id)}/secrets/${seg(fieldKey)}`,
@@ -226,9 +218,6 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   placeLabel: ['POST'],
   placeHistory: ['GET'],
   placeAttachments: ['GET'],
-  placeSecret: ['PUT', 'DELETE'],
-  placeSecretReveal: ['POST'],
-  placeSecretCopied: ['POST'],
   things: ['GET', 'POST'],
   thing: ['GET', 'PATCH', 'DELETE'],
   thingLifecycle: ['POST'],
@@ -248,7 +237,6 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   thingsBulkEdit: ['POST'],
   thingsBulkTrash: ['POST'],
   thingsTags: ['POST'],
-  thingMeters: ['POST'],
   meter: ['PATCH'],
   meterReadings: ['GET', 'POST'],
   meterReplaced: ['POST'],
@@ -262,8 +250,6 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   attachment: ['PATCH', 'DELETE'],
   thingAttachments: ['GET'],
   thingPhotoDetails: ['POST'],
-  purchaseAttachments: ['GET'],
-  locationAttachments: ['GET'],
   thingSecret: ['PUT', 'DELETE'],
   thingSecretReveal: ['POST'],
   thingSecretCopied: ['POST'],

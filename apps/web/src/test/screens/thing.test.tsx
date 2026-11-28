@@ -275,6 +275,14 @@ describe('the action menu', () => {
     expect(await screen.findByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
   });
 
+  it('Edit this type opens its type on its own page', async () => {
+    const { user, router } = await renderApp(`/t/${T.drill}`);
+    await findHeading('Bosch drill, 18 V');
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit this type' }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/types\//));
+  });
+
   it('Re-type names the values that will be archived', async () => {
     const { user, mock } = await renderApp(`/t/${T.drill}`);
     await findHeading('Bosch drill, 18 V');

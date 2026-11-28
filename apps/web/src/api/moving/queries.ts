@@ -11,7 +11,6 @@ import type { Page, ReportCreated } from '../inventory/types';
 import { movingPaths as p } from './paths';
 import type {
   AddBoxBody,
-  BoxOfContainer,
   ContentsSheetsBody,
   CreateMoveBody,
   Move,
@@ -45,7 +44,6 @@ export const movingApi = {
     requestWritten<MoveBox>(p.unpack(id, containerId), { method: 'POST', body }),
   removeBox: (id: string, containerId: string) =>
     requestWritten<void>(p.box(id, containerId), { method: 'DELETE' }),
-  boxOf: (containerId: string) => api.get<BoxOfContainer>(p.boxOf(containerId)),
   sheets: (body: ContentsSheetsBody) => api.post<ReportCreated>(p.sheets, body),
 };
 

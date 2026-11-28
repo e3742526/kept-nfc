@@ -33,7 +33,6 @@ export const countsApi = {
   list: (locationId: string, params: CountsParams = {}) =>
     api.get<Page<CountSummary>>(p.locationCounts(locationId) + qs(params)),
   result: (id: string) => api.get<CountResult>(p.countResult(id)),
-  csvUrl: (id: string) => p.countCsv(id),
   boxCheck: (id: string) => api.get<BoxCheckDetail>(p.boxCheck(id)),
   start: (body: StartCountBody) => api.post<{ id: string }>(p.startCount, body),
   open: (target: OpenTarget) => api.get<OpenCount>(p.openCount + qs(target)),

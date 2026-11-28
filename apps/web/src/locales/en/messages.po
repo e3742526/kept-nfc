@@ -11091,6 +11091,10 @@ msgstr "Edit the valuation"
 msgid "Edit the warranty"
 msgstr "Edit the warranty"
 
+#: src/components/things/action-menu.tsx
+msgid "Edit this type"
+msgstr "Edit this type"
+
 #: src/components/history/labels.ts
 msgid "Edited {name}"
 msgstr "Edited {name}"

@@ -46,7 +46,6 @@ import type {
   BatchUndoResult,
   BoxCheckBody,
   BoxCheckResult,
-  BoxCheckSummary,
   CaptureBatch,
   CaptureBatchParams,
   CaptureResult,
@@ -264,8 +263,6 @@ export const captureApi = {
   barcode: (code: string) => api.get<BarcodeLookup>(p.barcode(code)),
   boxCheck: (containerId: string, body: BoxCheckBody) =>
     api.post<BoxCheckResult>(p.thingBoxCheck(containerId), body),
-  boxChecks: (containerId: string, cursor?: string) =>
-    api.get<Page<BoxCheckSummary>>(p.thingBoxChecks(containerId) + qs({ cursor })),
 
   // CSV import
   createImport: (body: CreateImportBody) => api.post<ImportRun>(p.importsCsv, body),
@@ -299,7 +296,6 @@ export const captureApi = {
   testAiProvider: (id: string) => api.post<AiTestResult>(p.aiProviderTest(id)),
   aiModels: (id: string, refresh = false) =>
     api.get<AiModelListing>(p.aiProviderModels(id) + qs({ refresh: refresh ? 1 : undefined })),
-  deleteAiProvider: (id: string) => api.del(p.aiProvider(id)),
   aiExplain: (scope: AiScope, locationId?: string) =>
     api.get<AiExplain>(p.aiExplain + qs({ scope, locationId })),
   aiCaps: (params: AiCapsParams) => api.get<AiCapsResponse>(p.aiCaps + qs(params)),

@@ -926,9 +926,6 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
       async saveCache(conn, data) {
         cacheByContext.set(conn.id, data);
       },
-      async clearCache(conn) {
-        cacheByContext.delete(conn.id);
-      },
       async getValue(conn, key) {
         return getKv(conn.id).get(key);
       },

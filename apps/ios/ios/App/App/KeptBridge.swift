@@ -864,8 +864,6 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 case "saveCache":
                     guard let contents = call.getString("data") else { throw KeptNativeError.invalidRequest }
                     try store.saveCache(context: context, contents: contents)
-                case "clearCache":
-                    try store.clearCache(context: context)
                 case "getValue":
                     guard let key = call.getString("key") else { throw KeptNativeError.invalidRequest }
                     if let value = try store.readValue(context: context, key: key) { return ["data": value] }

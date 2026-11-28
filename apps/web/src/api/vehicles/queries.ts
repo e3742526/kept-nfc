@@ -34,7 +34,6 @@ import type {
   ExpiringDocumentV5,
   FuelPage,
   FuelParams,
-  FuelRow,
   FuelSummary,
   FuelSummaryParams,
   HomeResponseV5,
@@ -55,9 +54,6 @@ import type {
   ServiceRecordV5,
   StarterSchedulesBody,
   StarterSchedulesResult,
-  UpdateDocumentBodyV5,
-  UpdateFuelBody,
-  UpdateMeterBodyV5,
   VehicleHistoryReportBody,
   VehicleHistoryReportCreated,
   VehiclesPage,
@@ -105,8 +101,6 @@ export const vehiclesApi = {
   home: () => api.get<HomeResponseV5>(inventoryPaths.home),
 
   // meters and readings (T8)
-  updateMeter: (meterId: string, body: UpdateMeterBodyV5, rowVersion: number) =>
-    written.patch<unknown>(inventoryPaths.meter(meterId), body, ifMatch(rowVersion)),
   /** What Change unit would do (#385); changes nothing. */
   meterUnitPreview: (meterId: string, body: MeterUnitBody) =>
     api.post<MeterUnitPreview>(inventoryPaths.meterUnitPreview(meterId), body),
@@ -140,8 +134,6 @@ export const vehiclesApi = {
     written.post<CreateFuelResult>(p.thingFuel(thingId), body, {
       'idempotency-key': idempotencyKey,
     }),
-  updateFuel: (id: string, body: UpdateFuelBody, rowVersion: number) =>
-    written.patch<FuelRow>(p.fuelEntry(id), body, ifMatch(rowVersion)),
   deleteFuel: (id: string, rowVersion: number) =>
     delWritten<DeleteFuelResult>(p.fuelEntry(id), rowVersion),
   fuelSummary: (thingId: string, params: FuelSummaryParams = {}) =>
@@ -152,8 +144,6 @@ export const vehiclesApi = {
     api.get<Page<ExpiringDocumentV5>>(householdPaths.documents + qs(params)),
   createDocument: (body: CreateDocumentBodyV5) =>
     api.post<ExpiringDocumentV5>(householdPaths.documents, body),
-  updateDocument: (id: string, body: UpdateDocumentBodyV5, rowVersion: number) =>
-    written.patch<ExpiringDocumentV5>(householdPaths.document(id), body, ifMatch(rowVersion)),
   renewDocument: (id: string, body: RenewDocumentBodyV5, rowVersion: number) =>
     written.post<{ renewed: ExpiringDocumentV5; previous: ExpiringDocumentV5 }>(
       householdPaths.documentRenew(id),

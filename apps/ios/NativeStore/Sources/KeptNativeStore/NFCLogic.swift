@@ -150,17 +150,6 @@ public struct NDEFRecordSnapshot: Equatable {
     }
 }
 
-public enum FindOutcome: String, Codable, Equatable {
-    case match
-    case nonmatch
-    case unresolved
-    case foreign
-    case malformed
-    case unassigned
-    case unavailable
-    case repeated
-}
-
 /// Tracks the single active continuous Find session and rejects stale or empty session commands.
 public struct NFCFindSessionGate: Equatable {
     public private(set) var activeSessionId: String?

@@ -53,7 +53,7 @@ const cm = (m: number): number => {
 export function shapeLibrary(): LibraryGroup[] {
   return SHAPE_GROUPS.map((id) => ({
     id,
-    label: GROUP_NAMES[id][0],
+    label: GROUP_NAMES[id],
     shapes: MAP_MODEL_KEYS.filter((k) => SHAPE_GROUP[k] === id).map((key): LibraryShape => {
       const m = mapModel(key);
       const size = {
@@ -64,7 +64,7 @@ export function shapeLibrary(): LibraryGroup[] {
       const byLang = shapeWordsByLang(key);
       return {
         key,
-        name: MODEL_NAMES[key][0],
+        name: MODEL_NAMES[key],
         cell: THUMB_CELLS[key],
         size,
         sizeText: `${size.w} × ${size.d} × ${size.h} cm`,

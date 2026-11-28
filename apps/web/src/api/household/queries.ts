@@ -40,7 +40,6 @@ import type {
   CreatedCalendarFeed,
   CreatedChannel,
   CreateIncidentBody,
-  CreateLoanAttachmentBody,
   CreatePushSubscriptionBody,
   CreateScheduleBody,
   CreateServiceRecordBody,
@@ -92,7 +91,6 @@ import type {
   SubjectSchedulesResponse,
   ThingLoansResponse,
   UpdateClaimBody,
-  UpdateDocumentBody,
   UpdateIncidentBody,
   UpdateLoanBody,
   UpdateScheduleBody,
@@ -266,11 +264,6 @@ export const householdApi = {
   /** Each line's return or loss is its own undoable event; the toast undoes them together. */
   returnHandover: (id: string, body: HandoverReturnBody) =>
     written.post<Handover>(p.handoverReturn(id), body),
-  updateHandover: (
-    id: string,
-    body: { dueOn?: string | null; leadDays?: number; notes?: string | null },
-    rowVersion: number,
-  ) => written.patch<Handover>(p.handover(id), body, ifMatch(rowVersion)),
   loseLoan: (id: string, body: { notes?: string }, rowVersion: number) =>
     written.post<{ loan: Loan }>(p.loanLost(id), body, ifMatch(rowVersion)),
   thingHandovers: (thingId: string) => api.get<{ items: Handover[] }>(p.thingHandovers(thingId)),
@@ -283,12 +276,6 @@ export const householdApi = {
       headers: ifMatch(rowVersion) ?? {},
     }),
   dissolveKit: (thingId: string) => requestWritten<void>(p.thingKit(thingId), { method: 'DELETE' }),
-  locationKits: (locationId: string, incomplete = false) =>
-    api.get<{ items: { thing: { id: string; name: string | null }; summary: Kit['summary'] }[] }>(
-      p.locationKits(locationId) + qs({ incomplete: incomplete ? '1' : undefined }),
-    ),
-  addLoanAttachment: (loanId: string, body: CreateLoanAttachmentBody) =>
-    api.post<unknown>(p.loanAttachments(loanId), body),
 
   // schedules and service records
   schedules: (params: SchedulesParams = {}) => api.get<SchedulesPage>(p.schedules + qs(params)),
@@ -309,8 +296,6 @@ export const householdApi = {
     written.post<Schedule>(p.scheduleUnsnooze(id), {}, ifMatch(rowVersion)),
   thingServiceRecords: (thingId: string, cursor?: string) =>
     api.get<ServiceRecordsPage>(p.thingServiceRecords(thingId) + qs({ cursor })),
-  placeServiceRecords: (placeId: string, cursor?: string) =>
-    api.get<ServiceRecordsPage>(p.placeServiceRecords(placeId) + qs({ cursor })),
   createServiceRecord: (body: CreateServiceRecordBody) =>
     written.post<ServiceRecord>(p.serviceRecords, body),
   updateServiceRecord: (id: string, body: UpdateServiceRecordBody, rowVersion: number) =>
@@ -332,8 +317,6 @@ export const householdApi = {
     ),
   document: (id: string) => api.get<ExpiringDocument>(p.document(id)),
   createDocument: (body: CreateDocumentBody) => api.post<ExpiringDocument>(p.documents, body),
-  updateDocument: (id: string, body: UpdateDocumentBody, rowVersion: number) =>
-    written.patch<ExpiringDocument>(p.document(id), body, ifMatch(rowVersion)),
   deleteDocument: (id: string, rowVersion: number) => delWritten(p.document(id), rowVersion),
   /** Undoable: removes the new row and un-supersedes the old one. */
   renewDocument: (id: string, body: RenewDocumentBody, rowVersion: number) =>

@@ -134,6 +134,9 @@ function useItems(extra: Item[] = []): Item[] {
   // Templates are the account's, made by owners and admins (registries-types.manage).
   if (can('registries-types.manage'))
     items.push({ id: 'template', label: t`Save as template`, icon: <CopyIcon /> });
+  // Its type's own page (/types/<id>), the editor Account settings → Types shows.
+  if (can('registries-types.manage') && thing.type)
+    items.push({ id: 'edit-type', label: t`Edit this type`, icon: <PencilIcon /> });
   if (can('things.mark-seen')) {
     items.push({ id: 'seen', label: t`Mark seen`, icon: <CheckCircleIcon /> });
     if (!thing.locationUncertain)
@@ -195,7 +198,7 @@ const SplitGlyph = () => (
 
 /** Run a chosen action: open its sheet, or do it and say so. */
 export function useRunAction(openSheet: (s: SheetName) => void) {
-  const { thing, refresh } = useThingCtx();
+  const { thing, refresh, location } = useThingCtx();
   const { t } = useLingui();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -253,6 +256,14 @@ export function useRunAction(openSheet: (s: SheetName) => void) {
         }
         case 'box-check':
           await navigate({ to: '/box-check/$id', params: { id: thing.id } });
+          return;
+        case 'edit-type':
+          if (!thing.type) return;
+          await navigate({
+            to: '/types/$id',
+            params: { id: thing.type.id },
+            search: { account: location.ownerAccountId },
+          });
           return;
         case 'scan-count':
         case 'scan-pack':
