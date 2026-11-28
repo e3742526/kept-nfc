@@ -848,16 +848,17 @@ html:has(.kept-capture-actions) {
 
 .kept-shortcuts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
 }
 
 .kept-shortcut {
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.25rem;
   min-block-size: 3.75rem;
+  padding-inline: 0.25rem;
   border-radius: 0.75rem;
   font-size: 0.75rem;
   font-weight: 500;
@@ -866,6 +867,7 @@ html:has(.kept-capture-actions) {
 
 .kept-shortcut-well {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
   inline-size: 2.25rem;
   block-size: 2rem;

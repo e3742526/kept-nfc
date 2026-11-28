@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { newId } from '@kept/shared';
+import { LOST_AND_FOUND_TYPE_KEY, newId } from '@kept/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -270,6 +270,29 @@ describe('POST /api/v1/captures', () => {
     expect((await capture(ibrahim, body(home))).statusCode).toBe(400);
     const res = await capture(ibrahim, body(home, { name: 'Tape' }), null);
     expect(res.statusCode).toBe(400);
+  });
+
+  it('requires two distinct photos for a Lost and Found capture and saves it without a label', async () => {
+    const typeId = await builtinType(db, LOST_AND_FOUND_TYPE_KEY);
+    const [front, back] = await Promise.all([up(ibrahim, home), up(ibrahim, home)]);
+    const note = 'Found at Under the couch\nKept at Hall drawer';
+    const draft = body(home, { typeId, name: 'Unidentified item', note });
+
+    for (const files of [[photo(front)], [photo(front), photo(front)]]) {
+      const refused = await capture(ibrahim, { ...draft, files });
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(await thingRow(draft.id as string)).toBeUndefined();
+    }
+
+    const saved = ok(await capture(ibrahim, { ...draft, files: [photo(front), photo(back)] }), 201);
+    expect(saved.thing).toMatchObject({ name: 'Unidentified item', labelPrinted: false });
+    const detail = ok(await call(t, `/api/v1/things/${draft.id}`, { as: ibrahim }));
+    expect(detail).toMatchObject({
+      type: { id: typeId, builtinKey: LOST_AND_FOUND_TYPE_KEY },
+      notes: note,
+      barcode: null,
+      photos: [{ file: { id: front } }, { file: { id: back } }],
+    });
   });
 
   it('replays the same Idempotency-Key with the same answer, once', async () => {

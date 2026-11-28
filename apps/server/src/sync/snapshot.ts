@@ -153,11 +153,12 @@ async function visibleTypes(client: pg.ClientBase): Promise<{ hash: string; item
   const { rows } = await client.query<{
     id: string;
     builtin_key: string | null;
+    copied_from_id: string | null;
     name: string | null;
     icon: string;
     is_container: boolean;
   }>(
-    `SELECT t.id, ${typeKeySql('t')} AS builtin_key, t.name, t.icon,
+    `SELECT t.id, ${typeKeySql('t')} AS builtin_key, t.copied_from_id, t.name, t.icon,
             coalesce('container' = ANY (kept.type_capabilities(t.id)), false) AS is_container
        FROM public.types t
       WHERE NOT t.is_field_group
@@ -166,6 +167,7 @@ async function visibleTypes(client: pg.ClientBase): Promise<{ hash: string; item
   const items = rows.map((r) => ({
     id: r.id,
     builtinKey: r.builtin_key,
+    ...(r.copied_from_id ? { copiedFromId: r.copied_from_id } : {}),
     // A built-in's name is its key; the phone shows the translated name for it.
     name: r.name ?? r.builtin_key ?? '',
     icon: r.icon,

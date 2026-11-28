@@ -87,6 +87,17 @@ connection. For a new UPC, the Add form offers the same choice before saving.
 **Not now** continues without assigning a tag. You can still assign one later
 from the record's label screen.
 
+## Lost and Found
+
+From Home, open **Lost and Found** and tap **Add found item** to record an unidentified piece.
+Take at least two photos from different angles, or choose existing photos. You can describe the
+piece and record where you found it and where you are keeping it. The iPhone queues the record
+and its originals locally and syncs them when it reconnects.
+
+The record starts in Unplaced with a Lost and Found type. The found and kept locations are saved
+in its notes. You can open the record later to review its photos, attach a label, move it, or
+change its type once identified.
+
 ## Print queue
 
 Choose **Queue label** on a record or after a new item has synced. On iPhone,

@@ -567,6 +567,7 @@ export async function capture(
       draft: named === null,
       captureBatchId: batchId,
       captureReviewOnly: input.reviewSuggestions ?? false,
+      capturePhotoCount: fileIds.length,
       ...(opts.captureIntent ? { observedAt: opts.takenAt } : {}),
       fieldStatus: name ? { name: { state: 'manual' } } : {},
       idChecked: true,

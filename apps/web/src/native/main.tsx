@@ -1,4 +1,4 @@
-import { normalize } from '@kept/shared';
+import { LOST_AND_FOUND_TYPE_KEY, normalize } from '@kept/shared';
 import { I18nProvider } from '@lingui/react';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
@@ -107,6 +107,9 @@ import './native.css';
 const CaptureAISettings = lazy(() =>
   import('./capture-ai').then((m) => ({ default: m.CaptureAISettings })),
 );
+const FoundItemForm = lazy(() =>
+  import('./found-item').then((m) => ({ default: m.FoundItemForm })),
+);
 const CaptureForm = lazy(() => import('./capture-form').then((m) => ({ default: m.CaptureForm })));
 const NewBoxForm = lazy(() => import('./capture-form').then((m) => ({ default: m.NewBoxForm })));
 const Places = lazy(() => import('./rooms').then((m) => ({ default: m.Places })));
@@ -146,6 +149,8 @@ type Screen =
   | { kind: 'rooms' }
   | { kind: 'unplaced' }
   | { kind: 'labelSheets' }
+  | { kind: 'lostAndFound' }
+  | { kind: 'foundItem' }
   | { kind: 'trash' }
   | {
       kind: 'capture';
@@ -405,6 +410,106 @@ function ThingList({
         );
       })}
     </ul>
+  );
+}
+
+function LostAndFound({
+  connection,
+  cache,
+  online,
+  pending,
+  onBack,
+  onAdd,
+  onOpen,
+  onBrowse,
+  onAuthError,
+}: {
+  connection: Connection;
+  cache: InventoryCache;
+  online: boolean;
+  pending: PendingCapture[];
+  onBack: () => void;
+  onAdd?: () => void;
+  onOpen: (target: Target) => void;
+  onBrowse: (types: string[]) => void;
+  onAuthError: (reason: 'expired' | 'restored') => void;
+}) {
+  const { t } = useLingui();
+  const { transport } = usePlatform();
+  const types = cache.types.filter(({ builtinKey }) => builtinKey === LOST_AND_FOUND_TYPE_KEY);
+  const ids = new Set(types.map(({ id }) => id));
+  const available = types.some(({ copiedFromId }) => !copiedFromId);
+  const query = available
+    ? inventoryPaths.things + qs({ typeId: [...ids], limit: 40, sort: 'recorded' })
+    : null;
+  const [page, setPage] = useState<Page<ThingRow>>();
+  const [error, setError] = useState<unknown>();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new snapshot refreshes the photo list after sync.
+  useEffect(() => {
+    setPage(undefined);
+    setError(undefined);
+    if (!online || !query) return;
+    let active = true;
+    void transport
+      .request<Page<ThingRow>>(connection, query)
+      .then((result) => {
+        if (active) setPage(result);
+      })
+      .catch((failure: unknown) => {
+        if (active) setError(failure);
+      });
+    return () => {
+      active = false;
+    };
+  }, [online, query, connection, transport, cache.asOf]);
+  useEffect(() => {
+    if (isAuthRefusal(error)) onAuthError('expired');
+    else if (isRestoreEpochMismatch(error)) onAuthError('restored');
+  }, [error, onAuthError]);
+
+  const livePage = online ? page : undefined;
+  const cached = cache.things.filter(
+    ({ typeId, reviewState }) => typeId && ids.has(typeId) && reviewState === 'confirmed',
+  );
+  const items = livePage
+    ? livePage.items.map((thing) => ({
+        ...thing,
+        path: thing.path.map(({ name }) => name).join(' › '),
+      }))
+    : cached.slice(0, 40).map((thing) => ({
+        ...thing,
+        path: inventoryPath(cache, thing).join(' › '),
+      }));
+  const hasPending = pending.some(({ capture }) => ids.has(draftFields(capture).typeId ?? ''));
+  const hasMore = livePage ? !!livePage.next_cursor : cache.truncated || cached.length > 40;
+
+  return (
+    <section className="grid gap-4">
+      <ScreenHeader title={t`Lost and Found`} onBack={onBack} />
+      {available && onAdd && (
+        <Button onPress={onAdd}>
+          <Plus size={18} aria-hidden />
+          <Trans>Add found item</Trans>
+        </Button>
+      )}
+      {!available ? (
+        <p className="text-ink-2">
+          <Trans>Refresh after updating your SheepKeep server to use Lost and Found.</Trans>
+        </p>
+      ) : items.length > 0 ? (
+        <ThingList items={items} origin={connection.origin} onOpen={onOpen} />
+      ) : !hasPending && (!online || livePage || error) ? (
+        <p className="text-ink-2">
+          <Trans>No found items yet.</Trans>
+        </p>
+      ) : null}
+      {available && hasMore && (
+        <Button variant="secondary" onPress={() => onBrowse([...ids])}>
+          <Trans>Browse all found items</Trans>
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -805,7 +910,7 @@ export function Inventory({
       searchRef.current?.querySelector('input')?.focus();
       return;
     }
-    if (screen.kind === 'capture') {
+    if (screen.kind === 'capture' || screen.kind === 'foundItem') {
       if (!(await canLeaveCapture.current?.())) return;
     }
     if (tab === 'search') {
@@ -1711,6 +1816,7 @@ export function Inventory({
               onItems={() => openBrowse('all')}
               onBoxes={() => openBrowse('bins')}
               onCategories={() => openBrowse('categories')}
+              onLostAndFound={() => pushScreen({ kind: 'lostAndFound' })}
               onMissing={() => {
                 setBrowseFilters((previous) => ({
                   ...browseDefaults,
@@ -1953,6 +2059,35 @@ export function Inventory({
             void refresh();
           }}
           onAuthError={onSignOut}
+        />
+      )}
+      {screen.kind === 'lostAndFound' && cache && (
+        <LostAndFound
+          connection={connection}
+          cache={cache}
+          online={online}
+          pending={pending}
+          onBack={goBack}
+          onAdd={canWrite ? () => pushScreen({ kind: 'foundItem' }) : undefined}
+          onOpen={(target) => pushScreen({ kind: 'record', target })}
+          onBrowse={(types) => {
+            setBrowseFilters((previous) => ({ ...browseDefaults, grid: previous.grid, types }));
+            pushScreen({ kind: 'browse' });
+          }}
+          onAuthError={onSignOut}
+        />
+      )}
+      {screen.kind === 'foundItem' && cache && (
+        <FoundItemForm
+          connection={connection}
+          cache={cache}
+          leaveRef={canLeaveCapture}
+          onBack={goBack}
+          onSaved={() => {
+            goBack();
+            setStatus(t`Saved on device.`);
+            savedLocally();
+          }}
         />
       )}
       {screen.kind === 'capture' && (

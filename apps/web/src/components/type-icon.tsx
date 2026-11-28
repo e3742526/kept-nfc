@@ -23,6 +23,7 @@ import {
   Car,
   CarFront,
   CircleDashed,
+  CircleQuestionMark,
   Cpu,
   Dices,
   DoorOpen,
@@ -171,6 +172,7 @@ export const STATIC_ICONS: Record<string, IconComponent> = {
   'lucide:rows-3': lucide(Rows3),
   'lucide:archive': lucide(Archive),
   'lucide:circle-dashed': lucide(CircleDashed),
+  'lucide:circle-question-mark': lucide(CircleQuestionMark),
   // generic fallbacks
   'lucide:box': lucide(Box),
   'lucide:map-pin': lucide(MapPin),

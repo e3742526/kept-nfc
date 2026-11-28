@@ -70,6 +70,9 @@ flowchart TD
     destination --> draft["Enter details or review photo suggestions"]
     shortcut["Add here or recent container +"] -->|"Destination already selected"| draft
     draft --> save["Save capture and any originals to the iPhone outbox"]
+    found["Lost and Found"] --> angles["Take two photos from different angles"]
+    angles --> foundDetails["Optionally describe the item and where it was found or kept"]
+    foundDetails --> save
     save --> ready{"Ready to sync?"}
     ready -->|"Offline or blocked"| pending["Keep the capture on device"]
     pending -->|"Retry"| ready
@@ -91,6 +94,7 @@ The pending list also lets you edit an unaccepted photo review and preview saved
 
 Evidence · [Recent container action](../apps/web/src/native/home.tsx),
 [iPhone capture and review](mvp1/native-inventory-workflows.md#photo-review),
+[Lost and Found](mvp1/native-inventory-workflows.md#lost-and-found),
 [native replay](../apps/web/src/native/outbox.ts),
 [web upload, replay and snapshot pull](../apps/docs/src/content/docs/developers/offline-sync.md#the-queue-and-how-it-replays).
 

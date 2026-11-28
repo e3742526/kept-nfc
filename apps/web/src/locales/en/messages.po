@@ -4138,6 +4138,11 @@ msgstr "Add exchange rates"
 msgid "Add expiring document"
 msgstr "Add expiring document"
 
+#: src/native/found-item.tsx
+#: src/native/main.tsx
+msgid "Add found item"
+msgstr "Add found item"
+
 #: src/components/places/add-here-sheet.tsx
 msgid "Add furniture to {hereName}"
 msgstr "Add furniture to {hereName}"
@@ -6247,6 +6252,10 @@ msgstr "Brown"
 msgid "Browse"
 msgstr "Browse"
 
+#: src/native/main.tsx
+msgid "Browse all found items"
+msgstr "Browse all found items"
+
 #: src/components/notifications/settings/channels.tsx
 msgid "Browser"
 msgstr "Browser"
@@ -7522,6 +7531,7 @@ msgstr "Choose photo"
 
 #: src/components/capture/file-fallback.tsx
 #: src/native/capture-form.tsx
+#: src/native/found-item.tsx
 msgid "Choose photos"
 msgstr "Choose photos"
 
@@ -7610,6 +7620,10 @@ msgstr "Choose two different currencies."
 #: src/native/capture-form.tsx
 msgid "Choose up to 20 files, each no larger than 25 MB."
 msgstr "Choose up to 20 files, each no larger than 25 MB."
+
+#: src/native/found-item.tsx
+msgid "Choose up to 20 photos, each no larger than 25 MB."
+msgstr "Choose up to 20 photos, each no larger than 25 MB."
 
 #: src/native/capture-form.tsx
 msgid "Choose up to three location photos, each no larger than 25 MB."
@@ -8788,6 +8802,10 @@ msgstr "Could not open this held original."
 #: src/native/main.tsx
 msgid "Could not open this pending original."
 msgstr "Could not open this pending original."
+
+#: src/native/found-item.tsx
+msgid "Could not read these photos. Try choosing them again."
+msgstr "Could not read these photos. Try choosing them again."
 
 #: src/components/labels/thermal/niimbot-settings.tsx
 #: src/native/main.tsx
@@ -10098,6 +10116,7 @@ msgid "Description"
 msgstr "Description"
 
 #: src/native/photo-review.tsx
+#: src/native/found-item.tsx
 msgid "Description (optional)"
 msgstr "Description (optional)"
 
@@ -10290,6 +10309,7 @@ msgstr "Discard {display}?"
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
 #: src/native/photo-review.tsx
+#: src/native/found-item.tsx
 msgid "Discard draft"
 msgstr "Discard draft"
 
@@ -10317,6 +10337,7 @@ msgstr "Discard these photos?"
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
 #: src/native/photo-review.tsx
+#: src/native/found-item.tsx
 msgid "Discard this draft?"
 msgstr "Discard this draft?"
 
@@ -12721,6 +12742,10 @@ msgstr "Found ({0})"
 #: src/native/label-panel.tsx
 msgid "Found {0}."
 msgstr "Found {0}."
+
+#: src/native/found-item.tsx
+msgid "Found at {found}"
+msgstr "Found at {found}"
 
 #: src/native/label-panel.tsx
 msgid "Found box."
@@ -15342,6 +15367,10 @@ msgstr "Kept as a draft on its Services tab until you save it."
 msgid "Kept as proof"
 msgstr "Kept as proof"
 
+#: src/native/found-item.tsx
+msgid "Kept at {kept}"
+msgstr "Kept at {kept}"
+
 #: src/components/inbox/duplicate-review.tsx
 msgid "Kept both"
 msgstr "Kept both"
@@ -16917,6 +16946,11 @@ msgstr "Loss"
 #: src/components/things/labels.ts
 msgid "Lost"
 msgstr "Lost"
+
+#: src/native/home.tsx
+#: src/native/main.tsx
+msgid "Lost and Found"
+msgstr "Lost and Found"
 
 #: src/components/history/labels.ts
 msgid "Lost by {person}"
@@ -19121,6 +19155,10 @@ msgstr "No fills yet"
 #: src/components/fuel/fuel-summary.tsx
 msgid "No fills yet. Log one to start the consumption and the cost per km."
 msgstr "No fills yet. Log one to start the consumption and the cost per km."
+
+#: src/native/main.tsx
+msgid "No found items yet."
+msgstr "No found items yet."
 
 #: src/components/vehicles/costs-tab.tsx
 msgid "No full months yet."
@@ -22378,6 +22416,7 @@ msgstr "photos"
 #: src/native/box-photos.tsx
 #: src/native/capture-form.tsx
 #: src/native/record.tsx
+#: src/native/found-item.tsx
 msgid "Photos"
 msgstr "Photos"
 
@@ -24182,6 +24221,10 @@ msgstr "Reference photos"
 msgid "Refresh"
 msgstr "Refresh"
 
+#: src/native/main.tsx
+msgid "Refresh after updating your SheepKeep server to use Lost and Found."
+msgstr "Refresh after updating your SheepKeep server to use Lost and Found."
+
 #: src/components/ai/model-picker.tsx
 msgid "Refresh list"
 msgstr "Refresh list"
@@ -24441,6 +24484,7 @@ msgstr "Remove photo"
 
 #. placeholder {0}: fmt.num(i + 1)
 #: src/components/capture/room-tray.tsx
+#: src/native/found-item.tsx
 msgid "Remove photo {0}"
 msgstr "Remove photo {0}"
 
@@ -25612,6 +25656,10 @@ msgstr "Save contents"
 #: src/native/capture-form.tsx
 msgid "Save documents"
 msgstr "Save documents"
+
+#: src/native/found-item.tsx
+msgid "Save found item"
+msgstr "Save found item"
 
 #: src/components/mailin/mailbox-settings.tsx
 msgid "Save it again to turn it back on."
@@ -27375,6 +27423,7 @@ msgid "SheepKeep could not read the saved session."
 msgstr "SheepKeep could not read the saved session."
 
 #: src/native/capture-form.tsx
+#: src/native/found-item.tsx
 msgid "SheepKeep could not save on this iPhone. Check available storage and try again."
 msgstr "SheepKeep could not save on this iPhone. Check available storage and try again."
 
@@ -29171,6 +29220,7 @@ msgstr "Take {title} out of the move?"
 #: src/map/floor-plan/start-sheet.tsx
 #: src/native/capture-form.tsx
 #: src/native/visual-search.tsx
+#: src/native/found-item.tsx
 msgid "Take a photo"
 msgstr "Take a photo"
 
@@ -29189,6 +29239,10 @@ msgstr "Take a photo to read"
 #: src/components/hints/hint-copy.ts
 msgid "Take a photo, or pick one with Gallery. It waits in your Inbox."
 msgstr "Take a photo, or pick one with Gallery. It waits in your Inbox."
+
+#: src/native/found-item.tsx
+msgid "Take at least two photos of the item from different angles."
+msgstr "Take at least two photos of the item from different angles."
 
 #: src/components/things/purchase-sheet.tsx
 msgid "Take it off"
@@ -31450,6 +31504,10 @@ msgstr "This phone may be out of space."
 msgid "This photo had more; take a closer one."
 msgstr "This photo had more; take a closer one."
 
+#: src/native/found-item.tsx
+msgid "This photo is already attached. Take a photo from another angle."
+msgstr "This photo is already attached. Take a photo from another angle."
+
 #: src/native/destination.tsx
 msgid "This place is outside the available destinations."
 msgstr "This place is outside the available destinations."
@@ -32621,6 +32679,10 @@ msgstr "Undone."
 #: src/routes/_app/assistant.index.tsx
 msgid "ungrouped"
 msgstr "ungrouped"
+
+#: src/native/found-item.tsx
+msgid "Unidentified item"
+msgstr "Unidentified item"
 
 #: src/components/fuel/fuel-tab.tsx
 #: src/components/fuel/log-fuel-sheet.tsx
@@ -34264,6 +34326,10 @@ msgstr "Where and who"
 msgid "Where backups go"
 msgstr "Where backups go"
 
+#: src/native/found-item.tsx
+msgid "Where is it kept? (optional)"
+msgstr "Where is it kept? (optional)"
+
 #: src/components/history/labels.ts
 msgid "Where it came from"
 msgstr "Where it came from"
@@ -34334,6 +34400,10 @@ msgstr "Where to find it"
 #: src/components/things/where-to-look.tsx
 msgid "Where to look"
 msgstr "Where to look"
+
+#: src/native/found-item.tsx
+msgid "Where was it found? (optional)"
+msgstr "Where was it found? (optional)"
 
 #: src/graph/graph-view.tsx
 msgid "Where you are in the graph"
@@ -34962,6 +35032,7 @@ msgid "Your insurance report is ready"
 msgstr "Your insurance report is ready"
 
 #: src/native/capture-form.tsx
+#: src/native/found-item.tsx
 msgid "Your iPhone storage is full. Free up space and try again."
 msgstr "Your iPhone storage is full. Free up space and try again."
 

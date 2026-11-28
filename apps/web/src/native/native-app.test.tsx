@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import type { SnapshotPage } from '@kept/shared';
+import { LOST_AND_FOUND_TYPE_KEY, type SnapshotPage } from '@kept/shared';
 import { I18nProvider } from '@lingui/react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -48,7 +48,10 @@ type FakeEnvOptions = {
   cabinLocation?: boolean;
   tags?: Tag[];
   lookupType?: Pick<TypeDetail, 'id' | 'name' | 'fields'>;
+  lostAndFound?: boolean;
 };
+
+const foundTypeId = '01911111-1111-7111-8111-111111111155';
 
 function createFakeEnvironment(opts: FakeEnvOptions = {}) {
   let currentConnection: Connection | null = opts.initialConnection ?? null;
@@ -354,6 +357,9 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                   isContainer: true,
                 },
                 { id: 'type-drawer', builtinKey: 'drawer', name: 'drawer', isContainer: true },
+                ...(opts.lostAndFound
+                  ? [{ id: foundTypeId, builtinKey: LOST_AND_FOUND_TYPE_KEY, isContainer: false }]
+                  : []),
                 ...(opts.lookupType
                   ? [
                       {
@@ -457,6 +463,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                 kindKey?: string;
                 description?: string | null;
                 name?: string;
+                typeId?: string;
                 note?: string;
                 quantity?: string;
                 target: { containerId?: string; placeId?: string };
@@ -508,7 +515,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                 shortCode: op.payload.claimCode ?? '4CD5EF',
                 labelPrinted: !!op.payload.claimCode,
                 name: op.payload.name ?? null,
-                typeId: null,
+                typeId: op.payload.typeId ?? null,
                 placeId: op.payload.target.placeId ?? null,
                 containerId: op.payload.target.containerId ?? null,
                 quantity: Number(op.payload.quantity ?? 1),
@@ -1132,6 +1139,93 @@ async function openWinterBox(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('KeptPhone mobile workflows', () => {
+  it('saves Lost and Found photos and notes offline without a code and syncs the record', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection, lostAndFound: true });
+    const user = userEvent.setup();
+    const transport = env.adapters.transport.request;
+    const cover = '/f/found-part.jpg';
+    env.adapters.transport.request = async <T,>(
+      context: Connection,
+      path: string,
+      options?: NativeRequestOptions,
+    ) => {
+      const url = new URL(path, origin);
+      if (url.pathname !== inventoryPaths.things || url.searchParams.get('typeId') !== foundTypeId)
+        return transport<T>(context, path, options);
+      return {
+        items: [...env.serverThings.values()]
+          .filter(({ typeId }) => typeId === foundTypeId)
+          .map((item) => ({ ...item, thumbUrl: cover })),
+        next_cursor: null,
+      } as T;
+    };
+    const request = vi.spyOn(env.adapters.transport, 'request');
+    const view = env.renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Lost and Found' }));
+    await user.click(await screen.findByRole('button', { name: 'Add found item' }));
+    await screen.findByRole('heading', { name: 'Add found item' });
+    const save = screen.getByRole('button', { name: 'Save found item' });
+    const camera = view.container.querySelector<HTMLInputElement>('input[capture="environment"]');
+    const album = view.container.querySelector<HTMLInputElement>('input[type="file"][multiple]');
+    if (!camera || !album) throw new Error('Missing Lost and Found photo inputs');
+
+    expect(save).toBeDisabled();
+    await user.upload(camera, new File(['front'], 'front.jpg', { type: 'image/jpeg' }));
+    await screen.findByRole('button', { name: 'Remove photo 1' });
+    await user.upload(album, new File(['front'], 'duplicate.jpg', { type: 'image/jpeg' }));
+    await screen.findByText('This photo is already attached. Take a photo from another angle.');
+    expect(save).toBeDisabled();
+    await user.upload(album, new File(['back'], 'back.jpg', { type: 'image/jpeg' }));
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Remove photo 2' }));
+    expect(save).toBeDisabled();
+    await user.upload(album, new File(['side'], 'side.jpg', { type: 'image/jpeg' }));
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.type(screen.getByRole('textbox', { name: /Where was it found/ }), 'Hall floor');
+    await user.type(screen.getByRole('textbox', { name: /Where is it kept/ }), 'Hall drawer');
+
+    env.setOnline(false);
+    act(() => env.emitAppState(true));
+    await screen.findByText('Offline. Changes stay on this iPhone until SheepKeep is reachable.');
+    await user.click(save);
+    await screen.findByRole('heading', { name: 'Lost and Found' });
+    const [queued] = await env.adapters.outbox.list(connection);
+    expect(queued?.capture.files.map(({ file }) => file.name)).toEqual(['front.jpg', 'side.jpg']);
+    expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
+
+    env.setOnline(true);
+    act(() => env.emitAppState(true));
+    await waitFor(async () => expect(await env.adapters.outbox.list(connection)).toEqual([]));
+    const replay = request.mock.calls.find(([, path]) => path === capturePaths.syncOps)?.[2];
+    expect(replay?.body).toMatchObject({
+      ops: [
+        {
+          payload: {
+            typeId: foundTypeId,
+            name: 'Unidentified item',
+            note: 'Found at Hall floor\nKept at Hall drawer',
+            skipServerSuggestions: true,
+            target: { unplaced: true },
+            files: [{ role: 'photo' }, { role: 'photo' }],
+          },
+        },
+      ],
+    });
+    expect(env.serverThings.get(queued?.capture.id ?? '')).toMatchObject({
+      barcode: null,
+      labelPrinted: false,
+    });
+    const found = await screen.findByRole('button', { name: /Unidentified item/ });
+    await waitFor(() => expect(found.querySelector('img')).toHaveAttribute('src', origin + cover));
+  });
+
   it('opens or adds to a recent container from Home, even after an offline restart', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({

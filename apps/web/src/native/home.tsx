@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   Boxes,
   Camera,
+  CircleQuestionMark,
   Eye,
   Image,
   Inbox,
@@ -208,6 +209,7 @@ export function HomeDashboard({
   onRooms,
   onUnplaced,
   onMissing,
+  onLostAndFound,
   onAddManually,
   onAddToBin,
   onAddToBox,
@@ -233,6 +235,7 @@ export function HomeDashboard({
   onRooms: () => void;
   onUnplaced: () => void;
   onMissing: () => void;
+  onLostAndFound: () => void;
   onAddManually: () => void;
   onAddToBin: () => void;
   onAddToBox: (destination: Destination) => void;
@@ -361,6 +364,17 @@ export function HomeDashboard({
             <Printer size={18} />
           </span>
           <Trans>Labels</Trans>
+        </Button>
+        <Button
+          variant="ghost"
+          className="kept-shortcut"
+          isDisabled={!ready}
+          onPress={onLostAndFound}
+        >
+          <span className="kept-shortcut-well" aria-hidden>
+            <CircleQuestionMark size={18} />
+          </span>
+          <Trans>Lost and Found</Trans>
         </Button>
       </div>
       {drafts > 0 && (

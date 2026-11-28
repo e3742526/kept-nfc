@@ -4,6 +4,8 @@ import {
   can,
   canonicalAmount,
   isShortCode,
+  LOST_AND_FOUND_MIN_PHOTOS,
+  LOST_AND_FOUND_TYPE_KEY,
   newId,
   normaliseInputCode,
   type Role,
@@ -271,14 +273,15 @@ export async function holdsThings(client: pg.ClientBase, thingId: string): Promi
   return rows[0]?.holds === true;
 }
 
-async function requireType(client: pg.ClientBase, typeId: string): Promise<void> {
-  const { rows } = await client.query<{ is_field_group: boolean }>(
-    'SELECT is_field_group FROM public.types WHERE id = $1',
+async function requireType(client: pg.ClientBase, typeId: string): Promise<string | null> {
+  const { rows } = await client.query<{ is_field_group: boolean; builtin_key: string | null }>(
+    `SELECT is_field_group, ${typeKeySql('t')} AS builtin_key FROM public.types t WHERE id = $1`,
     [typeId],
   );
   const row = rows[0];
   if (!row) throw notFound();
   if (row.is_field_group) throw invalid('A field group is not a type a thing can have.');
+  return row.builtin_key;
 }
 
 /** Today in the location's time zone, `YYYY-MM-DD`. */
@@ -314,6 +317,7 @@ export type CaptureExtras = {
   createdVia?: 'app' | 'import';
   captureBatchId?: string;
   captureReviewOnly?: boolean;
+  capturePhotoCount?: number;
   observedAt?: Date;
   fieldStatus?: Record<string, unknown>;
   /** The caller checked the client id already (a sync op's 90-day window). */
@@ -344,7 +348,14 @@ export async function insertThing(
   );
 
   const typeId = body.typeId?.toLowerCase() ?? null;
-  if (typeId) await requireType(client, typeId);
+  const builtin = typeId ? await requireType(client, typeId) : null;
+  if (
+    builtin === LOST_AND_FOUND_TYPE_KEY &&
+    extras.capturePhotoCount !== undefined &&
+    extras.capturePhotoCount < LOST_AND_FOUND_MIN_PHOTOS
+  ) {
+    throw invalid('A Lost and Found capture needs two different photos.');
+  }
   const caps = await typeCapabilities(client, typeId);
   const fields = await resolvedFields(client, typeId);
   const quantity = body.quantity ?? 1;

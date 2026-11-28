@@ -144,6 +144,14 @@ export const BUILTIN_TYPE_NAMES_MORE: Readonly<Record<string, More>> = {
     uk: 'Електроінструмент',
     vi: 'Dụng cụ điện',
   },
+  lost_and_found: {
+    de: 'Fundsachen',
+    es: 'Objetos perdidos',
+    fr: 'Objets trouvés',
+    it: 'Oggetti smarriti',
+    uk: 'Бюро знахідок',
+    vi: 'Đồ thất lạc',
+  },
   box_bin: {
     de: 'Kiste / Box',
     es: 'Caja / contenedor',
