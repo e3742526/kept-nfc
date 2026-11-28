@@ -1,10 +1,12 @@
+import { effectiveModules, type Preset, type Role } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
 import { LISTED_SOURCES } from '../agenda/query.js';
-import type { Scope, Tx } from '../db/scope.js';
+import { notFound } from '../http/errors.js';
+import { configuredLocationModules } from '../http/modules.js';
 import { Sums, spending } from '../insights/service.js';
 import { notHidden } from '../locations/hidden.js';
-import { type Gate, gateFor } from '../serialize/gates.js';
+import { type Gate, gateOf } from '../serialize/gates.js';
 
 // Home's overview (1.6, D240; builds D138, D194, D234): what the redesigned
 // Home shows beyond `GET /api/v1/home`, in one read that only Home makes. `/home` stays the
@@ -110,17 +112,47 @@ const noFlags = (): Flags => ({
   lowStock: 0,
 });
 
-async function locationsOf(tx: Tx, client: pg.ClientBase, scope: Scope): Promise<Loc[]> {
-  const { rows } = await client.query<{ id: string; this_year: number; personal: boolean }>(
-    `SELECT l.id, l.kind = 'personal' AS personal, extract(year FROM now() AT TIME ZONE l.timezone)::int AS this_year
+async function locationsOf(client: pg.ClientBase): Promise<Loc[]> {
+  const { rows } = await client.query<{
+    id: string;
+    this_year: number;
+    personal: boolean;
+    role: Role | null;
+    preset: Preset;
+    money_visible_to_viewers: boolean;
+    overrides: { module: string; enabled: boolean }[];
+  }>(
+    `SELECT l.id, l.kind = 'personal' AS personal,
+            extract(year FROM now() AT TIME ZONE l.timezone)::int AS this_year,
+            m.role, l.preset, l.money_visible_to_viewers,
+            coalesce((SELECT jsonb_agg(jsonb_build_object('module', lm.module, 'enabled', lm.enabled))
+                        FROM public.location_modules lm WHERE lm.location_id = l.id), '[]'::jsonb)
+              AS overrides
        FROM public.locations l
+       LEFT JOIN public.memberships m ON m.location_id = l.id
+         AND m.user_id = kept.current_user_id() AND (m.expires_at IS NULL OR m.expires_at > now())
       WHERE l.id IN (SELECT kept.visible_location_ids()) AND l.deleted_at IS NULL
         AND ${notHidden('l.id')}
       ORDER BY CASE WHEN l.kind = 'personal' THEN 0 ELSE 1 END, lower(l.name), l.id`,
   );
-  const out: Loc[] = [];
-  for (const r of rows) out.push({ ...r, gate: await gateFor(tx, r.id, scope) });
-  return out;
+  return rows.map(
+    ({ id, this_year, personal, role, preset, money_visible_to_viewers, overrides }) => {
+      if (!role) throw notFound();
+      return {
+        id,
+        this_year,
+        personal,
+        gate: gateOf({
+          locationId: id,
+          role,
+          modules: effectiveModules(configuredLocationModules(preset, overrides), {
+            providerResolved: false,
+          }),
+          moneyVisibleToViewers: money_visible_to_viewers,
+        }),
+      };
+    },
+  );
 }
 
 type AgendaTop = {
@@ -328,12 +360,8 @@ const per = (rows: readonly { location_id: string; n: number }[]) =>
   new Map(rows.map((r) => [r.location_id, r.n]));
 
 /** GET /api/v1/home/overview for the signed-in user. */
-export async function homeOverviewOf(
-  tx: Tx,
-  client: pg.ClientBase,
-  scope: Scope,
-): Promise<HomeOverview> {
-  const locs = await locationsOf(tx, client, scope);
+export async function homeOverviewOf(client: pg.ClientBase): Promise<HomeOverview> {
+  const locs = await locationsOf(client);
   const ids = locs.map((l) => l.id);
   const withMoney = locs.filter((l) => l.gate.modules.has('money'));
   const shown = withMoney.filter((l) => l.gate.showMoney);

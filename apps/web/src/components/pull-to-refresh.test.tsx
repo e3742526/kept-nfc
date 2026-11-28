@@ -48,6 +48,32 @@ afterEach(() => {
 });
 
 describe('the pull gesture', () => {
+  it('keeps the cancellable listener off ordinary scrolls and drops it after an up-swipe', () => {
+    const main = document.createElement('main');
+    const row = document.createElement('div');
+    main.append(row);
+    document.body.append(main);
+    const added = vi.spyOn(main, 'addEventListener');
+    const removed = vi.spyOn(main, 'removeEventListener');
+    let scrollTop = 120;
+    const detach = attachPull(main, {
+      canArm: () => true,
+      scrollTop: () => scrollTop,
+      onPull: vi.fn(),
+      onRelease: vi.fn(),
+    });
+    touch(row, 'touchstart', 100, 100);
+    touch(row, 'touchmove', 100, 60);
+    touch(row, 'touchend', 100, 60);
+    expect(added.mock.calls.filter(([event]) => event === 'touchmove')).toHaveLength(0);
+    scrollTop = 0;
+    touch(row, 'touchstart', 100, 100);
+    expect(added.mock.calls.filter(([event]) => event === 'touchmove')).toHaveLength(1);
+    touch(row, 'touchmove', 100, 60);
+    expect(removed.mock.calls.filter(([event]) => event === 'touchmove')).toHaveLength(1);
+    detach();
+  });
+
   it('a 20 px pull down at the top, then letting go, refreshes', () => {
     const { row, opts } = page();
     touch(row, 'touchstart', 100, 100);
@@ -173,6 +199,30 @@ describe('the pull gesture', () => {
 });
 
 describe('pull to refresh on a phone screen', () => {
+  it('applies a burst of pull moves once in the next animation frame', async () => {
+    await renderApp('/');
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-pull'));
+    const frames: FrameRequestCallback[] = [];
+    const schedule = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    try {
+      act(() => touch(main, 'touchstart', 100, 100));
+      for (let y = 120; y < 170; y++) act(() => touch(main, 'touchmove', 100, y));
+      expect(frames).toHaveLength(1);
+      const indicator = document.querySelector<HTMLDivElement>('[data-pull-indicator]');
+      expect(indicator?.style.getPropertyValue('--pull-y')).toBe('');
+      frames[0]?.(0);
+      expect(indicator?.style.getPropertyValue('--pull-y')).toBe('16px');
+      act(() => touch(main, 'touchcancel', 100, 169));
+      expect(document.querySelector('[data-pull-indicator]')).toBeNull();
+    } finally {
+      schedule.mockRestore();
+    }
+  });
+
   it('refetches what Home shows and says "Updated"', async () => {
     const { mock } = await renderApp('/');
     const main = await screen.findByRole('main');

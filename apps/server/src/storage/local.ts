@@ -108,6 +108,7 @@ export class LocalBlobStore implements BlobStore {
         contentType: opts.contentType,
       },
       opts.expiresIn,
+      opts.reuseExpiry,
     );
     return `/f/${token}`;
   }

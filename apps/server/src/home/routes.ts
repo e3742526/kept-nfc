@@ -51,7 +51,7 @@ export async function homeRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
   );
 
   app.get('/api/v1/home/overview', { schema: { response: { 200: HomeOverview } } }, (req) =>
-    scopedRead(pools, req, (tx, client, scope) => homeOverviewOf(tx, client, scope)),
+    scopedRead(pools, req, (_tx, client) => homeOverviewOf(client)),
   );
 
   app.get('/api/v1/summary', { schema: { response: { 200: SummaryResponse } } }, (req) =>

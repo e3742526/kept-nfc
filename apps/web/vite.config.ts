@@ -242,6 +242,8 @@ const COMPONENT_ONLY_ROUTES = new Set<string>([
  * parser. The import's worker goes to assets/household/ too (`worker` below).
  */
 const ON_DEMAND_ENTRIES = [
+  // The print queue reads the server. Adding an item to it uses a separate lightweight button.
+  '/src/components/labels/print-queue.tsx',
   // Open the thermal editor once online to cache it and its optional PDF exporter.
   '/src/components/labels/thermal/studio.tsx',
   '/pdf-lib/es/index.js',
@@ -282,6 +284,14 @@ const ON_DEMAND_ENTRIES = [
  * on demand too. scripts/check-bundle.mjs fails the build if a precached chunk imports one.
  */
 const HOUSEHOLD_SHARED = [
+  // Thermal rendering and its local print store are shared by the on-demand queue and editor.
+  '/src/components/labels/thermal/document.ts',
+  '/src/components/labels/thermal/jobs.ts',
+  '/src/components/labels/thermal/niimbot.ts',
+  '/src/components/labels/thermal/store.ts',
+  '/src/components/labels/thermal/workshop-icons.ts',
+  '/node_modules/jsbarcode/',
+  '/packages/shared/src/thermal-labels.ts',
   // #366: the spreadsheet's staging, its model and its bulk dialogs, shared by the sheet and the
   // List's "Set a field…" (not lazy.tsx, which the location page loads).
   '/src/components/sheet/staging.tsx',

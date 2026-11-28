@@ -1,7 +1,7 @@
 import type { AttachmentRole, FileClass } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
-import type { FileStorage } from '../storage/blob-store.js';
+import type { FileStorage, SignedUrlOptions } from '../storage/blob-store.js';
 import { SIGNED_URL_TTL_SECONDS } from '../storage/signed-url.js';
 
 // The file and attachment shapes of the web contract (apps/web/src/api/inventory/types.ts,
@@ -159,6 +159,15 @@ export function downloadName(fileId: string, mime: string, variant: FileVariant)
 
 export type SignedFileUrl = { url: string; expiresAt: string };
 
+function signedFileOptions(fileId: string, mime: string, variant: FileVariant): SignedUrlOptions {
+  return {
+    expiresIn: SIGNED_URL_TTL_SECONDS,
+    disposition: variant === 'original' ? 'attachment' : 'inline',
+    filename: downloadName(fileId, mime, variant),
+    contentType: variant === 'original' ? mime : 'image/jpeg',
+  };
+}
+
 /** A signed URL for one rendition. Originals are `attachment` (D157: not a re-encoded image);
  * derivatives, re-encoded JPEGs, are `inline`. */
 export async function signFile(
@@ -169,12 +178,7 @@ export async function signFile(
   variant: FileVariant,
 ): Promise<SignedFileUrl> {
   const expiresAt = new Date((Math.floor(Date.now() / 1000) + SIGNED_URL_TTL_SECONDS) * 1000);
-  const url = await files.blobs.signedUrl(key, {
-    expiresIn: SIGNED_URL_TTL_SECONDS,
-    disposition: variant === 'original' ? 'attachment' : 'inline',
-    filename: downloadName(fileId, mime, variant),
-    contentType: variant === 'original' ? mime : 'image/jpeg',
-  });
+  const url = await files.blobs.signedUrl(key, signedFileOptions(fileId, mime, variant));
   return { url, expiresAt: expiresAt.toISOString() };
 }
 
@@ -187,8 +191,12 @@ export async function fileViewOf(
   const derived = async (variant: 'thumb' | 'display') => {
     const key = mine?.get(variant);
     if (!files || !key || row.derivative_state !== 'ready') return null;
-    return (await signFile(files, key, row.id, row.mime, variant)).url;
+    return files.blobs.signedUrl(key, {
+      ...signedFileOptions(row.id, row.mime, variant),
+      reuseExpiry: true,
+    });
   };
+  const [thumbUrl, displayUrl] = await Promise.all([derived('thumb'), derived('display')]);
   return {
     id: row.id,
     sha256: row.sha256,
@@ -199,8 +207,8 @@ export async function fileViewOf(
     width: row.width,
     height: row.height,
     derivativeState: row.derivative_state,
-    thumbUrl: await derived('thumb'),
-    displayUrl: await derived('display'),
+    thumbUrl,
+    displayUrl,
   };
 }
 

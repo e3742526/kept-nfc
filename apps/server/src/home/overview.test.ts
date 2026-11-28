@@ -1,5 +1,6 @@
 import { newId } from '@kept/shared';
-import { beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
 import { call, join, type Person, peopleApp, person } from '../../test/people.js';
@@ -159,6 +160,19 @@ beforeAll(async () => {
 describe('GET /api/v1/home/overview', () => {
   it('needs a session', async () => {
     expect((await call(t, '/api/v1/home/overview')).statusCode).toBe(401);
+  });
+
+  it('loads module overrides for three locations in one statement', async () => {
+    const query = vi.spyOn(pg.Client.prototype, 'query');
+    try {
+      expect((await overview(ibrahim)).locations).toHaveLength(3);
+      const statements = query.mock.calls.map(([arg]) =>
+        typeof arg === 'string' ? arg : ((arg as { text?: string })?.text ?? ''),
+      );
+      expect(statements.filter((sql) => sql.includes('location_modules'))).toHaveLength(1);
+    } finally {
+      query.mockRestore();
+    }
   });
 
   it("an owner's cards: places, flags and value per location, Personal first", async () => {

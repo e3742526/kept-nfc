@@ -7,79 +7,27 @@ import {
   type LabelPrintSettings,
   MICRO_THERMAL_STOCK,
   supportsDrawerTemplate,
-  type ThermalBatchSpec,
   usesThermalLabelEditor,
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Nfc } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { capturePaths } from '@/api/capture/paths';
-import { api } from '@/api/client';
 import { useErrorText } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { sep } from '@/lib/format';
+import {
+  type PrintQueueRequest,
+  type PrintQueueRow,
+  type QueueTarget,
+  webPrintQueue,
+} from './queue-label-button';
 import { useStockText } from './stock-picker';
 import { DEFAULT_THERMAL_OPTIONS } from './thermal/document';
 import { printSpec } from './thermal/jobs';
 import { isNiimbotStock } from './thermal/niimbot';
 
-export type QueueTarget = { locationId: string; kind: 'thing' | 'place'; recordId: string };
-type Row = QueueTarget & {
-  batchId: string | null;
-  name: string | null;
-  available: boolean;
-  lastUsed?: LabelPrintSettings;
-};
-type Result = { items: Row[]; batchId?: string };
-type Action =
-  | (QueueTarget & { action: 'add' | 'remove' })
-  | (Omit<QueueTarget, 'recordId'> & {
-      action: 'prepare';
-      stock: string;
-      recordId?: string;
-      thermal?: ThermalBatchSpec;
-    });
-export type PrintQueueRequest = (action?: Action) => Promise<Result>;
-export const webPrintQueue: PrintQueueRequest = (action) =>
-  action ? api.post(capturePaths.labelQueue, action) : api.get(capturePaths.labelQueue);
-
-export function QueueLabelButton({
-  target,
-  request = webPrintQueue,
-}: {
-  target: QueueTarget;
-  request?: PrintQueueRequest;
-}) {
-  const { t } = useLingui();
-  const errorText = useErrorText();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  return (
-    <div>
-      <Button
-        variant="secondary"
-        isPending={busy}
-        onPress={async () => {
-          setBusy(true);
-          setNotice('');
-          try {
-            await request({ action: 'add', ...target });
-            setNotice(t`Added to print queue.`);
-            window.dispatchEvent(new Event('kept-print-queue'));
-          } catch (error) {
-            setNotice(errorText(error));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Trans>Queue label</Trans>
-      </Button>
-      {notice && <p role="status">{notice}</p>}
-    </div>
-  );
-}
+export type { PrintQueueRequest, QueueTarget } from './queue-label-button';
 
 export function PrintQueue({
   request = webPrintQueue,
@@ -103,7 +51,7 @@ export function PrintQueue({
 }) {
   const { t } = useLingui();
   const errorText = useErrorText();
-  const [items, setItems] = useState<Row[]>();
+  const [items, setItems] = useState<PrintQueueRow[]>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>();
   const [scanNotice, setScanNotice] = useState('');
@@ -137,7 +85,7 @@ export function PrintQueue({
         ? entry.key.startsWith('letter_writable_')
         : hasQr(entry),
   ).map((entry) => ({ id: entry.key, label: stockText(entry).title }));
-  function updateItems(rows: Row[]) {
+  function updateItems(rows: PrintQueueRow[]) {
     // Returning from the NFC reader can trigger a focus refresh before the add completes.
     queueVersion.current += 1;
     setItems(rows);
@@ -233,7 +181,7 @@ export function PrintQueue({
     updateItems(result.items);
     if (result.batchId) await openBatch(result.batchId);
   }
-  const groups = new Map<string, Row[]>();
+  const groups = new Map<string, PrintQueueRow[]>();
   for (const row of items ?? []) {
     const key = `${row.locationId}:${row.kind}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);

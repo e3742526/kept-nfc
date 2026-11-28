@@ -110,15 +110,14 @@ extension KeptBridge {
 
     @objc func suggestCaptureName(_ call: CAPPluginCall) {
         captureAI(call) { connection in
-            guard let encoded = call.getString("jpeg"), encoded.utf8.count <= 6 * 1024 * 1024,
-                  let data = Data(base64Encoded: encoded),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                  let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                  (1...2048).contains(width), (1...2048).contains(height),
-                  CGImageSourceGetType(source) as String? == "public.jpeg"
-            else { throw CaptureAIError.image }
+            guard let encoded = call.getString("jpeg") else { throw CaptureAIError.image }
+            let data = try await Task.detached(priority: .userInitiated) {
+                guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
+                      Self.isPhotoJPEG(data, maxSide: 2048)
+                else { throw CaptureAIError.image }
+                return data
+            }.value
+            guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
             let multiple = call.getBool("multiple") == true
             let suggestion: String
             switch call.getString("provider") {
@@ -155,16 +154,18 @@ extension KeptBridge {
             guard !(jpegs.isEmpty && urls.isEmpty), jpegs.count + urls.count <= 4, jpegs.count <= 2 else {
                 throw CaptureAIError.image
             }
-            var images: [String] = []
-            for encoded in jpegs {
-                guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
-                      Self.isPhotoJPEG(data)
-                else { throw CaptureAIError.image }
-                images.append(encoded)
-            }
+            var images = try await Task.detached(priority: .userInitiated) {
+                for encoded in jpegs {
+                    guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
+                          Self.isPhotoJPEG(data)
+                    else { throw CaptureAIError.image }
+                }
+                return jpegs
+            }.value
             for raw in urls {
-                images.append(try await Self.ownPhoto(raw, connection: connection).base64EncodedString())
+                images.append(try await Self.ownPhoto(raw, connection: connection))
             }
+            guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
             let text = try await self.chatGPT.itemDetails(context: connection.id, model: model, jpegs: images)
             guard !text.isEmpty, text.utf8.count <= 12_000 else { throw CaptureAIError.suggestion }
             return ["text": text]
@@ -172,29 +173,30 @@ extension KeptBridge {
     }
 
     /// A JPEG of at most 4096 px a side.
-    private static func isPhotoJPEG(_ data: Data) -> Bool {
+    private static func isPhotoJPEG(_ data: Data, maxSide: Int = 4096) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetType(source) as String? == "public.jpeg",
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int
         else { return false }
-        return (1...4096).contains(width) && (1...4096).contains(height)
+        return (1...maxSide).contains(width) && (1...maxSide).contains(height)
     }
 
     /// One of the thing's photos, from a signed link on this connection's own server only. The
     /// server answers a path (`/f/<token>`) for local storage, so it is read against the origin.
-    private static func ownPhoto(_ raw: String, connection: KeptConnection) async throws -> Data {
+    private static func ownPhoto(_ raw: String, connection: KeptConnection) async throws -> String {
         guard raw.utf8.count <= 2048,
               let url = URL(string: raw, relativeTo: connection.origin)?.absoluteURL, url.scheme == "https",
               url.user == nil, url.password == nil,
               let host = url.host?.lowercased(), host == connection.origin.host?.lowercased()
         else { throw CaptureAIError.image }
         let (data, response) = try await KeptHTTP.send(URLRequest(url: url))
-        guard response.statusCode == 200, data.count <= 8 * 1024 * 1024, isPhotoJPEG(data) else {
-            throw CaptureAIError.image
-        }
-        return data
+        guard response.statusCode == 200, data.count <= 8 * 1024 * 1024 else { throw CaptureAIError.image }
+        return try await Task.detached(priority: .userInitiated) {
+            guard isPhotoJPEG(data) else { throw CaptureAIError.image }
+            return data.base64EncodedString()
+        }.value
     }
 
     // Only safe status codes cross into the WebView. Vendor errors can include request data.

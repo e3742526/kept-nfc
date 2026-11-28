@@ -103,6 +103,7 @@ export function attachPull(el: HTMLElement, o: PullOptions): () => void {
   let distance = 0;
   let dyNow = 0;
   const reset = () => {
+    if (start) el.removeEventListener('touchmove', onMove);
     start = null;
     claimed = false;
     distance = 0;
@@ -113,11 +114,14 @@ export function attachPull(el: HTMLElement, o: PullOptions): () => void {
     return t ? { x: t.clientX, y: t.clientY } : null;
   };
   const onStart = (e: Touchish) => {
+    if (claimed) o.onRelease(false);
     reset();
     if ((e.touches?.length ?? 0) !== 1 || !o.canArm() || o.scrollTop() > 0) return;
     const target = e.target instanceof Element ? e.target : null;
     if (!target || target.closest(NEVER)) return;
     start = point(e);
+    // Only a touch that can pull needs a cancellable listener.
+    if (start) el.addEventListener('touchmove', onMove, { passive: false });
   };
   const onMove = (e: Touchish) => {
     if (!start) return;
@@ -149,13 +153,11 @@ export function attachPull(el: HTMLElement, o: PullOptions): () => void {
     reset();
   };
   el.addEventListener('touchstart', onStart, { passive: true });
-  // Not passive: once claimed, the move is the pull's, not the page's.
-  el.addEventListener('touchmove', onMove, { passive: false });
   el.addEventListener('touchend', onEnd, { passive: true });
   el.addEventListener('touchcancel', onCancel, { passive: true });
   return () => {
     el.removeEventListener('touchstart', onStart);
-    el.removeEventListener('touchmove', onMove);
+    reset();
     el.removeEventListener('touchend', onEnd);
     el.removeEventListener('touchcancel', onCancel);
   };
@@ -175,7 +177,7 @@ export function saidAfter(problem: SyncProblem | null, online: boolean): Said {
 
 type Phase =
   | { kind: 'idle' }
-  | { kind: 'pulling'; distance: number }
+  | { kind: 'pulling' }
   | { kind: 'refreshing' }
   | { kind: 'done'; said: Said };
 
@@ -196,8 +198,9 @@ export function PullToRefresh({ target }: { target: RefObject<HTMLElement | null
   const still = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const busy = useRef(false);
-  const latest = useRef({ offline, on });
-  latest.current = { offline, on };
+  const indicator = useRef<HTMLDivElement>(null);
+  const latest = useRef({ offline, on, still });
+  latest.current = { offline, on, still };
 
   useEffect(() => {
     const el = target.current;
@@ -206,6 +209,15 @@ export function PullToRefresh({ target }: { target: RefObject<HTMLElement | null
     root.setAttribute('data-pull', '');
     // "Updated" fades after a moment; the timer goes with the screen, never after it.
     let hide: ReturnType<typeof setTimeout> | undefined;
+    let frame: number | undefined;
+    let distance = 0;
+    let pulling = false;
+    let active = true;
+    const stopPull = () => {
+      pulling = false;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    };
     const refresh = async () => {
       if (busy.current) return;
       busy.current = true;
@@ -217,38 +229,63 @@ export function PullToRefresh({ target }: { target: RefObject<HTMLElement | null
           qc.refetchQueries({ type: 'active' }).catch(() => undefined),
         ]);
       } finally {
-        const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-        setPhase({ kind: 'done', said: saidAfter(engine?.getStatus().problem ?? null, online) });
         busy.current = false;
-        clearTimeout(hide);
-        hide = setTimeout(() => setPhase((p) => (p.kind === 'done' ? { kind: 'idle' } : p)), 1400);
+        if (active) {
+          const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+          setPhase({ kind: 'done', said: saidAfter(engine?.getStatus().problem ?? null, online) });
+          clearTimeout(hide);
+          hide = setTimeout(
+            () => setPhase((p) => (p.kind === 'done' ? { kind: 'idle' } : p)),
+            1400,
+          );
+        }
       }
     };
     const detach = attachPull(el, {
       canArm: () => latest.current.on && !busy.current && !modalOpen(),
       scrollTop: () => document.scrollingElement?.scrollTop ?? window.scrollY,
-      onPull: (distance) => setPhase({ kind: 'pulling', distance }),
+      onPull: (next) => {
+        distance = next;
+        if (!pulling) {
+          pulling = true;
+          setPhase({ kind: 'pulling' });
+        }
+        if (!latest.current.still && frame === undefined) {
+          frame = requestAnimationFrame(() => {
+            frame = undefined;
+            indicator.current?.style.setProperty('--pull-y', `${Math.round(distance / 2)}px`);
+            indicator.current?.style.setProperty(
+              '--pull-rotation',
+              `${Math.round((distance / MAX_PULL) * 300)}deg`,
+            );
+          });
+        }
+      },
       onRelease: (go) => {
+        stopPull();
         if (go) void refresh();
         else setPhase({ kind: 'idle' });
       },
     });
     return () => {
+      active = false;
+      stopPull();
       detach();
       clearTimeout(hide);
       root.removeAttribute('data-pull');
     };
   }, [target, on, qc]);
 
-  if (phase.kind === 'idle') return null;
+  if (!on || phase.kind === 'idle') return null;
   // With reduced motion the indicator appears in place: no following the finger, no spin.
-  const pulled = still ? 0 : phase.kind === 'pulling' ? phase.distance : MAX_PULL / 2;
+  const offset = phase.kind === 'pulling' ? 'var(--pull-y, 0px)' : `${MAX_PULL / 4}px`;
   return (
     <div
+      ref={indicator}
       data-pull-indicator=""
       aria-hidden={phase.kind === 'pulling' ? 'true' : undefined}
       className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.5rem)] z-30 flex justify-center md:hidden"
-      style={pulled ? { transform: `translateY(${Math.round(pulled / 2)}px)` } : undefined}
+      style={still ? undefined : { transform: `translateY(${offset})` }}
     >
       {phase.kind === 'done' ? (
         <output className="rounded-full border border-line bg-surface px-3 py-1 text-small text-ink-2 shadow-[0_4px_14px_rgba(0,0,0,.12)]">
@@ -270,7 +307,7 @@ export function PullToRefresh({ target }: { target: RefObject<HTMLElement | null
             className={cn(phase.kind === 'refreshing' && !still && 'motion-safe:animate-spin')}
             style={
               phase.kind === 'pulling' && !still
-                ? { transform: `rotate(${Math.round((phase.distance / MAX_PULL) * 300)}deg)` }
+                ? { transform: 'rotate(var(--pull-rotation, 0deg))' }
                 : undefined
             }
           />

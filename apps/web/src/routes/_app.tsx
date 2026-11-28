@@ -5,7 +5,7 @@
  * cold start (offline/shell.ts).
  */
 import { createFileRoute, Outlet, useNavigate } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { isApiError } from '@/api/client';
 import { useNotificationCount } from '@/api/household/queries';
 import { useHome } from '@/api/inventory/queries';
@@ -22,6 +22,8 @@ import { InsecureBanner } from '@/pwa/insecure-banner';
 import { PwaStoreBridge } from '@/pwa/store-bridge';
 import { TryBanner } from '@/try/banner';
 import { TRY } from '@/try/flag';
+
+const noLocations: NonNullable<ReturnType<typeof useLocations>['data']> = [];
 
 export const Route = createFileRoute('/_app')({
   beforeLoad: signedInGate,
@@ -59,10 +61,13 @@ function SignedInFrame() {
   // The notifications' unread count (D198, T24): the same polled query as the header's bell.
   const notifications =
     useNotificationCount(!!me.data && !!setup.data && !leaving).data?.unread ?? 0;
-  const counts = {
-    ...(inbox > 0 ? { inbox } : {}),
-    ...(notifications > 0 ? { notifications } : {}),
-  };
+  const counts = useMemo(
+    () => ({
+      ...(inbox > 0 ? { inbox } : {}),
+      ...(notifications > 0 ? { notifications } : {}),
+    }),
+    [inbox, notifications],
+  );
 
   // A language picked on this device before it reached the account (#474).
   useSendChosenLocale(me.data && !leaving && !TRY ? me.data.profile.locale : undefined);
@@ -100,7 +105,7 @@ function SignedInFrame() {
   // The app lock (step 8, D181): when on, nothing below shows until the PIN or the passkey.
   return (
     <AppLockGate userId={me.data.user.id}>
-      <MainShell locations={locations.data ?? []} counts={counts}>
+      <MainShell locations={locations.data ?? noLocations} counts={counts}>
         {/* Try SheepKeep (D246): a constant, so other builds drop the banner altogether. */}
         {TRY ? <TryBanner /> : null}
         <OriginMismatchBanner />

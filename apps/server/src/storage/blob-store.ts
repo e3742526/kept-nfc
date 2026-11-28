@@ -27,6 +27,8 @@ export type BlobRange = {
 export type SignedUrlOptions = {
   /** Seconds the URL stays valid; 300 (SIGNED_URL_TTL_SECONDS) is the default everywhere. */
   expiresIn: number;
+  /** Allow local, inline derivative URLs to share an expiry for cache reuse. */
+  reuseExpiry?: boolean;
   /** `attachment` for originals, `inline` for derivatives shown on a page. */
   disposition: 'inline' | 'attachment';
   /** The name a download is saved as. Only ever a header value, never part of a key. */

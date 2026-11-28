@@ -45,7 +45,7 @@ import {
   TrashIcon,
 } from '@/components/icons';
 import { IdChip } from '@/components/id-chip';
-import { QueueLabelButton } from '@/components/labels/print-queue';
+import { QueueLabelButton } from '@/components/labels/queue-label-button';
 import {
   EmptyState,
   ErrorState,

@@ -16,6 +16,7 @@ import { assertBlobKey, isBlobKey } from './blob-store.js';
 export const SIGNED_URL_TTL_SECONDS = 300;
 /** The longest life a URL may be given: a day (a share link is another mechanism). */
 const MAX_TTL_SECONDS = 86_400;
+const INLINE_EXPIRY_BUCKET_SECONDS = 60;
 const FILENAME_MAX = 255;
 const CONTENT_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
 const PART = /^[A-Za-z0-9_-]+$/;
@@ -34,7 +35,7 @@ export type VerifiedFile = SignedFile & {
 
 export type UrlSigner = {
   /** A token for `file`, valid for `expiresIn` seconds (default 300). */
-  sign(file: SignedFile, expiresIn?: number): string;
+  sign(file: SignedFile, expiresIn?: number, reuseExpiry?: boolean): string;
   /** The file a token names, or null when it is malformed, forged, expired, or (with
    * `expect.key`) made for another key. Never throws on bad input. */
   verify(token: string, expect?: { key?: string }): VerifiedFile | null;
@@ -74,15 +75,26 @@ export function createUrlSigner(authSecret: Buffer, opts: UrlSignerOptions = {})
   const mac = (payload: string) => createHmac('sha256', hmacKey).update(payload).digest();
 
   return {
-    sign(file, expiresIn = SIGNED_URL_TTL_SECONDS) {
+    sign(file, expiresIn = SIGNED_URL_TTL_SECONDS, reuseExpiry = false) {
       assertBlobKey(file.key);
       if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_TTL_SECONDS) {
         throw new RangeError(`a signed URL's lifetime is 1 to ${MAX_TTL_SECONDS} seconds`);
       }
       if (!CONTENT_TYPE.test(file.contentType)) throw new TypeError('not a content type');
+      const deadline = Math.floor(now() / 1000) + expiresIn;
+      const rounded =
+        Math.floor(deadline / INLINE_EXPIRY_BUCKET_SECONDS) * INLINE_EXPIRY_BUCKET_SECONDS;
+      // Round down so a reused URL can never outlive a newly issued URL's requested TTL.
+      const exp =
+        reuseExpiry &&
+        expiresIn >= INLINE_EXPIRY_BUCKET_SECONDS * 2 &&
+        file.disposition === 'inline' &&
+        file.key.startsWith('d/')
+          ? rounded
+          : deadline;
       const payload: Payload = {
         k: file.key,
-        exp: Math.floor(now() / 1000) + expiresIn,
+        exp,
         d: file.disposition,
         n: file.filename.slice(0, FILENAME_MAX),
         t: file.contentType,

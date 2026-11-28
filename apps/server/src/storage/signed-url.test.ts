@@ -1,6 +1,6 @@
 import { newId } from '@kept/shared';
 import { describe, expect, it } from 'vitest';
-import { originalKey } from './blob-store.js';
+import { derivativeKey, originalKey } from './blob-store.js';
 import { createUrlSigner, SIGNED_URL_TTL_SECONDS } from './signed-url.js';
 
 // T2 step 5; Q16: every file is fetched through a short-lived signed URL.
@@ -39,6 +39,26 @@ describe('signed file URLs', () => {
     const signer = createUrlSigner(secret, { now: () => now });
     const token = signer.sign(file, 60);
     now += 60_000;
+    expect(signer.verify(token)).toBeNull();
+  });
+
+  it('reuses inline derivative tokens across refetches without extending their lifetime', () => {
+    const start = 1_800_000_000_000;
+    let now = start;
+    const signer = createUrlSigner(secret, { now: () => now });
+    const thumb = { ...file, key: derivativeKey(newId(), 'thumb') };
+    const tokens = Array.from({ length: 60 }, (_, second) => {
+      now = start + second * 1000;
+      return signer.sign(thumb, SIGNED_URL_TTL_SECONDS, true);
+    });
+    expect(new Set(tokens).size).toBe(1);
+    const token = tokens[0] as string;
+    expect(signer.verify(token)?.expiresAt).toBe(start / 1000 + SIGNED_URL_TTL_SECONDS);
+    const original = signer.sign(file, SIGNED_URL_TTL_SECONDS, true);
+    expect(signer.verify(original)?.expiresAt).toBe(now / 1000 + SIGNED_URL_TTL_SECONDS);
+    now += 1000;
+    expect(signer.sign(thumb, SIGNED_URL_TTL_SECONDS, true)).not.toBe(token);
+    now = start + SIGNED_URL_TTL_SECONDS * 1000;
     expect(signer.verify(token)).toBeNull();
   });
 

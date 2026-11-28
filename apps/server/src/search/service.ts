@@ -192,6 +192,7 @@ export async function thumbUrlOf(
   if (!files || !key) return null;
   return files.blobs.signedUrl(key, {
     expiresIn: SIGNED_URL_TTL_SECONDS,
+    reuseExpiry: true,
     disposition: 'inline',
     filename: 'thumb.jpg',
     contentType: 'image/jpeg',

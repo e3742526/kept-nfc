@@ -48,7 +48,7 @@ import type {
   UpdateAttachmentBody,
 } from '@/api/inventory/types';
 import { capForUpload } from '@/camera/image';
-import { QueueLabelButton } from '@/components/labels/print-queue';
+import { QueueLabelButton } from '@/components/labels/queue-label-button';
 import { useErrorText } from '@/components/page';
 import { PhotoImage } from '@/components/photo-image';
 import { usePlaceKindName } from '@/components/places/labels';

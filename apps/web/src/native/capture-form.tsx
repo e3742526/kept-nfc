@@ -40,7 +40,7 @@ import {
 } from 'react-aria-components';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { CreateRegistryResult, Page, Tag, TypeDetail } from '@/api/inventory/types';
-import { QueueLabelButton } from '@/components/labels/print-queue';
+import { QueueLabelButton } from '@/components/labels/queue-label-button';
 import { useTypeName } from '@/components/things/names';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';

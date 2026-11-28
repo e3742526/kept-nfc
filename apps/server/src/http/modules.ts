@@ -131,6 +131,19 @@ export const dbProviderResolved: ProviderResolver = async (tx, locationId, task 
   return rows[0]?.ok === true;
 };
 
+/** Apply the location's configured overrides before resolving module dependencies. */
+export function configuredLocationModules(
+  preset: Preset,
+  overrides: readonly { module: string; enabled: boolean }[],
+): Set<string> {
+  const enabled = presetModules(preset) as Set<string>;
+  for (const row of overrides) {
+    if (row.enabled) enabled.add(row.module);
+    else enabled.delete(row.module);
+  }
+  return enabled;
+}
+
 /** The location's enabled set: its preset's modules, then its `location_modules` rows on top. */
 export async function locationModuleSet(
   tx: Tx,
@@ -142,16 +155,11 @@ export async function locationModuleSet(
     .from(locations)
     .where(eq(locations.id, locationId));
   if (!loc) return null;
-  const enabled = presetModules(loc.preset as Preset) as Set<string>;
   const rows = await tx
     .select({ module: locationModules.module, enabled: locationModules.enabled })
     .from(locationModules)
     .where(eq(locationModules.locationId, locationId));
-  for (const row of rows) {
-    if (row.enabled) enabled.add(row.module);
-    else enabled.delete(row.module);
-  }
-  return effectiveModules(enabled, {
+  return effectiveModules(configuredLocationModules(loc.preset as Preset, rows), {
     providerResolved: await providerResolved(tx, locationId, 'extraction'),
     assistantResolved: await providerResolved(tx, locationId, 'assistant'),
   });

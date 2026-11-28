@@ -11,13 +11,12 @@
 
 import type { ModuleId, PlacementHistory } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/api/client';
 import { useClaims, useThingLoans } from '@/api/household/queries';
 import { inventoryPaths } from '@/api/inventory/paths';
-import { inventoryKeys, useThing } from '@/api/inventory/queries';
+import { useThing } from '@/api/inventory/queries';
 import { useInvalidateThing } from '@/api/inventory/thing-api';
 import type { ThingView } from '@/api/inventory/types';
 import { useLocation, useMe } from '@/api/queries';
@@ -153,12 +152,16 @@ export function ThingScreen({
   const thing = useThing(id);
   const location = useLocation(thing.data?.locationId ?? '');
   const me = useMe();
-  const qc = useQueryClient();
   const invalidate = useInvalidateThing();
-  const refresh = useCallback(async () => {
-    await invalidate(id);
-    await qc.refetchQueries({ queryKey: inventoryKeys.things.detail(id) });
-  }, [invalidate, qc, id]);
+  const refresh = useCallback(() => invalidate(id), [invalidate, id]);
+  const thingData = thing.data;
+  const locationData = location.data;
+  const displayName = me.data?.user.displayName ?? '';
+  const ctx = useMemo(
+    () =>
+      thingData && locationData ? makeCtx(thingData, locationData, displayName, refresh) : null,
+    [thingData, locationData, displayName, refresh],
+  );
 
   if (thing.isError)
     return (
@@ -166,13 +169,12 @@ export function ThingScreen({
         <ErrorState error={thing.error} onRetry={() => void thing.refetch()} />
       </Page>
     );
-  if (!thing.data || !location.data)
+  if (!ctx)
     return (
       <Page title={t`Thing`} back="/">
         <LoadingRows rows={4} label={t`Loading the thing`} />
       </Page>
     );
-  const ctx = makeCtx(thing.data, location.data, me.data?.user.displayName ?? '', refresh);
   return (
     <ThingProvider value={ctx}>
       <Loaded tab={tab} sheet={sheet} />
@@ -229,19 +231,19 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
   const current: ThingTab = tab && tabs.includes(tab) ? tab : (tabs[0] ?? 'overview');
   const viewer = !can('things.edit') && !can('things.mark-seen');
 
-  const setSearch = (
-    patch: { tab?: ThingTab | undefined; sheet?: SheetName | undefined },
-    replace = false,
-  ) =>
-    void navigate({
-      to: '.',
-      search: ((prev: Record<string, unknown>) => {
-        const next: Record<string, unknown> = { ...prev, ...patch };
-        for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
-        return next;
-      }) as never,
-      replace,
-    });
+  const setSearch = useCallback(
+    (patch: { tab?: ThingTab | undefined; sheet?: SheetName | undefined }, replace = false) =>
+      void navigate({
+        to: '.',
+        search: ((prev: Record<string, unknown>) => {
+          const next: Record<string, unknown> = { ...prev, ...patch };
+          for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
+          return next;
+        }) as never,
+        replace,
+      }),
+    [navigate],
+  );
   const openSheet = (s: SheetName) => setSearch({ sheet: s });
   const closeSheet = () => setSearch({ sheet: undefined }, true);
   const runAction = useRunAction(openSheet);
@@ -250,10 +252,14 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
     if (wide && current !== editTab) setSearch({ tab: editTab });
     editor.start();
   };
-  const goVehicleTab = (x: ThingTab) => {
-    if (wide) setSearch({ tab: x });
-    else document.getElementById(`thing-${x}`)?.scrollIntoView({ block: 'start' });
-  };
+  const goVehicleTab = useCallback(
+    (x: ThingTab) => {
+      if (wide) setSearch({ tab: x });
+      else document.getElementById(`thing-${x}`)?.scrollIntoView({ block: 'start' });
+    },
+    [wide, setSearch],
+  );
+  const vehicleNav = useMemo(() => ({ go: goVehicleTab }), [goVehicleTab]);
 
   const titles: Record<ThingTab, string> = {
     ...vehicleTitles,
@@ -346,7 +352,7 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
   const markedId = boxes.some((b) => b.id === thing.id) ? thing.id : placeAt?.id;
 
   return (
-    <VehicleNavProvider value={{ go: goVehicleTab }}>
+    <VehicleNavProvider value={vehicleNav}>
       <Page
         title={<bdi dir="auto">{thing.name ?? t`Untitled`}</bdi>}
         back={back}

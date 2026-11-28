@@ -160,6 +160,10 @@ export async function rowOf(
   keys: DerivativeKeys,
   r: RowRecord,
 ): Promise<ThingRow> {
+  const [containerThumbUrl, thumbUrl] = await Promise.all([
+    thumbUrlOf(files, keys, r.container_thumb_file_id),
+    thumbUrlOf(files, keys, r.thumb_file_id),
+  ]);
   return {
     id: r.id,
     locationId: r.location_id,
@@ -180,8 +184,8 @@ export async function rowOf(
       isUnplaced: s.isUnplaced === true,
       shortCode: s.shortCode ?? null,
     })),
-    containerThumbUrl: await thumbUrlOf(files, keys, r.container_thumb_file_id),
-    thumbUrl: await thumbUrlOf(files, keys, r.thumb_file_id),
+    containerThumbUrl,
+    thumbUrl,
     ...(r.thumbnail_attachment_id ? { thumbnailAttachmentId: r.thumbnail_attachment_id } : {}),
     ...(r.thumbnail_rotation ? { thumbnailRotation: r.thumbnail_rotation } : {}),
     ...(r.container_thumbnail_rotation
@@ -417,9 +421,10 @@ export async function viewOf(
   const fields = await resolvedFields(client, r.type_id);
 
   // One after another: they share the request's connection.
-  const tags = await tagsOf(client, r.id);
   const secrets = await secretsOf(client, gate, r.id, r.location_id, fields);
-  const purchase = r.purchase_line_id ? await purchaseOf(client, files, gate, r.id) : null;
+  const purchase = r.purchase_line_id
+    ? await purchaseOf(client, files, gate, r.id, r.purchase_line_id)
+    : null;
   const photos = await photosOf(client, files, r.id);
   const meters = await metersOf(client, r.id);
   const links = await linksOf(client, files, r.id);
@@ -471,7 +476,6 @@ export async function viewOf(
     condition: r.condition,
     notes: r.notes,
     aliases: r.aliases ?? {},
-    tags,
     belongsTo:
       r.person_id && r.person_name ? { id: r.person_id, displayName: r.person_name } : null,
     manualUrl: r.manual_url,
@@ -592,15 +596,6 @@ function moneyAwareDefs(
   return out;
 }
 
-async function tagsOf(client: pg.ClientBase, thingId: string): Promise<ThingView['tags']> {
-  const { rows } = await client.query<{ id: string; name: string; colour: string | null }>(
-    `SELECT g.id, g.name, g.colour FROM public.thing_tags x JOIN public.tags g ON g.id = x.tag_id
-      WHERE x.thing_id = $1 ORDER BY lower(g.name) COLLATE "und-x-icu", g.id`,
-    [thingId],
-  );
-  return rows;
-}
-
 /**
  * Every secret field of the type, and any other field with a value stored: whether a value is
  * set, and whether this caller may reveal it (the secrets module on, then the field's policy:
@@ -678,6 +673,7 @@ async function purchaseOf(
   files: FileStorage | null,
   gate: Gate,
   thingId: string,
+  lineId: string,
 ): Promise<ThingPurchase | null> {
   const { rows } = await client.query<PurchaseRecord>(
     `SELECT purchase_id, location_id, purchased_on::text AS purchased_on, vendor_id, vendor_name,
@@ -688,21 +684,13 @@ async function purchaseOf(
   );
   const p = rows[0];
   if (!p) return null;
-  const line = p.visible_purchase
-    ? (
-        await client.query<{ line: string | null }>(
-          'SELECT purchase_line_id AS line FROM public.things WHERE id = $1',
-          [thingId],
-        )
-      ).rows[0]?.line
-    : null;
   const vendor: ThingPurchase['vendor'] =
     p.vendor_id !== null && p.vendor_name !== null
       ? { id: p.vendor_id, name: p.vendor_name }
       : null;
   return {
     purchaseId: p.visible_purchase ? p.purchase_id : null,
-    lineId: line ?? null,
+    lineId: p.visible_purchase ? lineId : null,
     purchasedOn: p.purchased_on,
     vendor,
     lineDescription: p.line_description,

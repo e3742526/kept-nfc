@@ -11,6 +11,146 @@ import Security
 import UIKit
 import UniformTypeIdentifiers
 
+// Only the PDF bytes and protected temporary file are produced here. Presentation stays on the main actor.
+private enum KeptLabelPDF {
+    struct Label: Sendable {
+        let code: String
+        let name: String
+        let url: String
+    }
+
+    // CIContext is thread-safe; each QR gets its own mutable filter.
+    private static let qrContext = CIContext()
+
+    private static func qrImage(_ url: String) throws -> CGImage {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { throw KeptNativeError.invalidRequest }
+        filter.setValue(Data(url.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let symbol = filter.outputImage,
+              let image = qrContext.createCGImage(symbol, from: symbol.extent)
+        else { throw KeptNativeError.invalidRequest }
+        return image
+    }
+
+    static func thermal(_ base64: String) throws -> Data {
+        guard base64.utf8.count <= 24 * 1024 * 1024, let data = Data(base64Encoded: base64),
+              data.starts(with: "%PDF-".utf8)
+        else { throw KeptNativeError.invalidRequest }
+        return data
+    }
+
+    static func single(_ label: Label, page: CGRect) throws -> Data {
+        let codeImage = try qrImage(label.url)
+        let (name, code) = (label.name, label.code)
+        // Use the short side for the QR on compact rolls, with the name beside it
+        // and the full label code across the bottom.
+        // Every size leaves four clear modules around the symbol.
+        let compact = page.height < 100 && page.width >= page.height * 1.5
+        let qrHeight = page.height - (compact ? 14 : 28)
+        let qrSide = min(qrHeight, compact ? page.width / 2 : page.width)
+        let fit = qrSide / CGFloat(codeImage.width + 8)
+        let module = fit >= 1 ? floor(fit) : fit
+        let width = CGFloat(codeImage.width) * module
+        let symbol = CGRect(
+            x: ((compact ? qrSide : page.width) - width) / 2,
+            y: compact ? (qrHeight - width) / 2 : 4 * module,
+            width: width, height: width
+        )
+        return UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            UIColor.white.setFill()
+            context.fill(page)
+            let cg = context.cgContext
+            cg.interpolationQuality = .none
+            UIImage(cgImage: codeImage).draw(in: symbol)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            paragraph.lineBreakMode = .byTruncatingTail
+            let x = compact ? qrSide + 2 : 12
+            let textWidth = page.width - x - (compact ? 4 : 12)
+            let y = compact ? (qrHeight - 14) / 2 : symbol.maxY + 4 * module
+            (String(name.prefix(200)) as NSString).draw(in: CGRect(x: x, y: y, width: textWidth, height: 14),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .semibold),
+                                 .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
+            let codeString = code as NSString
+            let codeWidth = compact ? page.width - 8 : textWidth
+            let codeFont = UIFont.monospacedSystemFont(ofSize: 9, weight: .regular)
+            let measuredWidth = ceil(codeString.size(withAttributes: [.font: codeFont]).width)
+            let fittedFont = measuredWidth > codeWidth
+                ? codeFont.withSize(codeFont.pointSize * (codeWidth - 1) / measuredWidth)
+                : codeFont
+            codeString.draw(in: CGRect(x: compact ? 4 : x, y: compact ? qrHeight : y + 13,
+                width: codeWidth, height: 12), withAttributes: [.font: fittedFont,
+                .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
+        }
+    }
+
+    static func sheet(_ entries: [Label], columns: Int, rows: Int) throws -> Data {
+        let labels = try entries.map { entry in
+            (code: entry.code, name: entry.name, image: try qrImage(entry.url))
+        }
+        // US Letter with a half-inch margin on each edge, matching the server's writable stock.
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let margin: CGFloat = 36
+        let width = (page.width - 2 * margin) / CGFloat(columns)
+        let height = (page.height - 2 * margin) / CGFloat(rows)
+        return UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            let cg = context.cgContext
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(page)
+            cg.interpolationQuality = .none
+            let textStyle = NSMutableParagraphStyle()
+            textStyle.lineBreakMode = .byTruncatingTail
+
+            for (index, label) in labels.enumerated() {
+                let x = margin + CGFloat(index % columns) * width
+                let y = margin + CGFloat(index / columns) * height
+                let frame = CGRect(x: x, y: y, width: width, height: height)
+                cg.setStrokeColor(UIColor.lightGray.cgColor)
+                cg.setLineWidth(0.5)
+                cg.stroke(frame)
+
+                let targetWidth = min(height - 8, width * 0.48)
+                let module = max(1, floor(targetWidth / CGFloat(label.image.width + 8)))
+                let qrWidth = CGFloat(label.image.width) * module
+                let symbolFrame = CGRect(x: x + 4 + 4 * module, y: y + floor((height - qrWidth) / 2),
+                                         width: qrWidth, height: qrWidth)
+                UIImage(cgImage: label.image).draw(in: symbolFrame)
+
+                let textX = symbolFrame.maxX + 4 * module + 4
+                let textWidth = frame.maxX - textX - 9
+                (label.code as NSString).draw(in: CGRect(x: textX, y: y + 11, width: textWidth, height: 17),
+                    withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
+                                     .paragraphStyle: textStyle, .foregroundColor: UIColor.black])
+                (label.name as NSString).draw(in: CGRect(x: textX, y: y + 30, width: textWidth, height: 16),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 10),
+                                     .paragraphStyle: textStyle, .foregroundColor: UIColor.black])
+                for mark in [0.65, 0.84] {
+                    let lineY = y + height * mark
+                    cg.move(to: CGPoint(x: textX, y: lineY))
+                    cg.addLine(to: CGPoint(x: frame.maxX - 9, y: lineY))
+                    cg.strokePath()
+                }
+            }
+        }
+    }
+
+    static func write(_ data: Data, filename: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kept-label-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.complete])
+        let file = folder.appendingPathComponent(filename)
+        do {
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+    }
+}
+
 final class KeptViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -1221,18 +1361,23 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func thermalPdf(_ call: CAPPluginCall) {
         run(call) {
-            _ = try self.requireConnection(call)
-            guard let base64 = call.getString("data"), base64.utf8.count <= 24 * 1024 * 1024,
-                  let data = Data(base64Encoded: base64), data.starts(with: Data("%PDF-".utf8)),
-                  let controller = self.bridge?.viewController,
-                  let view = controller.viewIfLoaded, view.window != nil,
-                  controller.presentedViewController == nil
-            else { throw KeptNativeError.invalidRequest }
+            let connection = try self.requireConnection(call)
+            guard let base64 = call.getString("data") else { throw KeptNativeError.invalidRequest }
             if call.getBool("share") == true {
-                try self.shareProtectedPDF(data, filename: "SheepKeep-thermal-labels.pdf", from: controller)
+                try await self.shareProtectedPDF(filename: "SheepKeep-thermal-labels.pdf", connection: connection) {
+                    try KeptLabelPDF.thermal(base64)
+                }
                 call.resolve(["outcome": "shared"])
                 return
             }
+            let data = try await Task.detached(priority: .userInitiated) {
+                try KeptLabelPDF.thermal(base64)
+            }.value
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            guard let controller = self.bridge?.viewController,
+                  let view = controller.viewIfLoaded, view.window != nil,
+                  controller.presentedViewController == nil
+            else { throw KeptNativeError.invalidRequest }
             guard UIPrintInteractionController.isPrintingAvailable,
                   UIPrintInteractionController.canPrint(data)
             else { throw KeptNativeError.invalidRequest }
@@ -1264,15 +1409,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             let origins = await KeptLabelAddress.origins(for: connection)
             guard let url = call.getString("url"), url.utf8.count <= 512,
                   case .approved(let code) = NFCLabelValidation.validate(urlText: url, expectedOrigins: origins),
-                  let name = call.getString("name"),
-                  let controller = self.bridge?.viewController,
-                  controller.viewIfLoaded?.window != nil, controller.presentedViewController == nil,
-                  let qr = CIFilter(name: "CIQRCodeGenerator")
-            else { throw KeptNativeError.invalidRequest }
-            qr.setValue(Data(url.utf8), forKey: "inputMessage")
-            qr.setValue("M", forKey: "inputCorrectionLevel")
-            guard let image = qr.outputImage,
-                  let codeImage = CIContext().createCGImage(image, from: image.extent)
+                  let name = call.getString("name")
             else { throw KeptNativeError.invalidRequest }
 
             let page: CGRect
@@ -1284,48 +1421,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 else { throw KeptNativeError.invalidRequest }
                 page = CGRect(x: 0, y: 0, width: widthMm * 72 / 25.4, height: heightMm * 72 / 25.4)
             }
-            // Use the short side for the QR on compact rolls, with the name beside it
-            // and the full label code across the bottom.
-            // Every size leaves four clear modules around the symbol.
-            let compact = page.height < 100 && page.width >= page.height * 1.5
-            let qrHeight = page.height - (compact ? 14 : 28)
-            let qrSide = min(qrHeight, compact ? page.width / 2 : page.width)
-            let fit = qrSide / CGFloat(codeImage.width + 8)
-            let module = fit >= 1 ? floor(fit) : fit
-            let width = CGFloat(codeImage.width) * module
-            let symbol = CGRect(
-                x: ((compact ? qrSide : page.width) - width) / 2,
-                y: compact ? (qrHeight - width) / 2 : 4 * module,
-                width: width, height: width
-            )
-            let data = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
-                context.beginPage()
-                UIColor.white.setFill()
-                context.fill(page)
-                let cg = context.cgContext
-                cg.interpolationQuality = .none
-                UIImage(cgImage: codeImage).draw(in: symbol)
-                let paragraph = NSMutableParagraphStyle()
-                paragraph.alignment = .center
-                paragraph.lineBreakMode = .byTruncatingTail
-                let x = compact ? qrSide + 2 : 12
-                let textWidth = page.width - x - (compact ? 4 : 12)
-                let y = compact ? (qrHeight - 14) / 2 : symbol.maxY + 4 * module
-                (String(name.prefix(200)) as NSString).draw(in: CGRect(x: x, y: y, width: textWidth, height: 14),
-                    withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .semibold),
-                                     .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
-                let codeString = code as NSString
-                let codeWidth = compact ? page.width - 8 : textWidth
-                let codeFont = UIFont.monospacedSystemFont(ofSize: 9, weight: .regular)
-                let measuredWidth = ceil(codeString.size(withAttributes: [.font: codeFont]).width)
-                let fittedFont = measuredWidth > codeWidth
-                    ? codeFont.withSize(codeFont.pointSize * (codeWidth - 1) / measuredWidth)
-                    : codeFont
-                codeString.draw(in: CGRect(x: compact ? 4 : x, y: compact ? qrHeight : y + 13,
-                    width: codeWidth, height: 12), withAttributes: [.font: fittedFont,
-                    .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
+            let label = KeptLabelPDF.Label(code: code, name: name, url: url)
+            try await self.shareProtectedPDF(filename: "SheepKeep-\(code).pdf", connection: connection) {
+                try KeptLabelPDF.single(label, page: page)
             }
-            try self.shareProtectedPDF(data, filename: "SheepKeep-\(code).pdf", from: controller)
             call.resolve()
         }
     }
@@ -1337,84 +1436,39 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             guard let columns = call.getInt("columns"), let rows = call.getInt("rows"),
                   (columns == 2 && (rows == 4 || rows == 6)) || (columns == 3 && rows == 8),
                   let entries = call.getArray("labels", JSObject.self), !entries.isEmpty,
-                  entries.count <= columns * rows,
-                  let controller = self.bridge?.viewController,
-                  controller.viewIfLoaded?.window != nil, controller.presentedViewController == nil
+                  entries.count <= columns * rows
             else { throw KeptNativeError.invalidRequest }
 
-            let ci = CIContext()
-            let labels = try entries.map { entry -> (code: String, name: String, image: CGImage) in
+            let labels = try entries.map { entry in
                 guard let url = entry["url"] as? String, url.utf8.count <= 512,
-                      case .approved(let code) = NFCLabelValidation.validate(urlText: url, expectedOrigins: origins),
-                      let filter = CIFilter(name: "CIQRCodeGenerator")
+                      case .approved(let code) = NFCLabelValidation.validate(urlText: url, expectedOrigins: origins)
                 else { throw KeptNativeError.invalidRequest }
-                filter.setValue(Data(url.utf8), forKey: "inputMessage")
-                filter.setValue("M", forKey: "inputCorrectionLevel")
-                guard let symbol = filter.outputImage,
-                      let image = ci.createCGImage(symbol, from: symbol.extent)
-                else { throw KeptNativeError.invalidRequest }
-                return (code, String((entry["name"] as? String ?? "").prefix(200)), image)
+                return KeptLabelPDF.Label(code: code, name: String((entry["name"] as? String ?? "").prefix(200)), url: url)
             }
-
-            // US Letter with a half-inch margin on each edge, matching the server's writable stock.
-            let page = CGRect(x: 0, y: 0, width: 612, height: 792)
-            let margin: CGFloat = 36
-            let width = (page.width - 2 * margin) / CGFloat(columns)
-            let height = (page.height - 2 * margin) / CGFloat(rows)
-            let data = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
-                context.beginPage()
-                let cg = context.cgContext
-                cg.setFillColor(UIColor.white.cgColor)
-                cg.fill(page)
-                cg.interpolationQuality = .none
-                let textStyle = NSMutableParagraphStyle()
-                textStyle.lineBreakMode = .byTruncatingTail
-
-                for (index, label) in labels.enumerated() {
-                    let x = margin + CGFloat(index % columns) * width
-                    let y = margin + CGFloat(index / columns) * height
-                    let frame = CGRect(x: x, y: y, width: width, height: height)
-                    cg.setStrokeColor(UIColor.lightGray.cgColor)
-                    cg.setLineWidth(0.5)
-                    cg.stroke(frame)
-
-                    let targetWidth = min(height - 8, width * 0.48)
-                    let module = max(1, floor(targetWidth / CGFloat(label.image.width + 8)))
-                    let qrWidth = CGFloat(label.image.width) * module
-                    let symbolFrame = CGRect(x: x + 4 + 4 * module, y: y + floor((height - qrWidth) / 2),
-                                             width: qrWidth, height: qrWidth)
-                    UIImage(cgImage: label.image).draw(in: symbolFrame)
-
-                    let textX = symbolFrame.maxX + 4 * module + 4
-                    let textWidth = frame.maxX - textX - 9
-                    (label.code as NSString).draw(in: CGRect(x: textX, y: y + 11, width: textWidth, height: 17),
-                        withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
-                                         .paragraphStyle: textStyle, .foregroundColor: UIColor.black])
-                    (label.name as NSString).draw(in: CGRect(x: textX, y: y + 30, width: textWidth, height: 16),
-                        withAttributes: [.font: UIFont.systemFont(ofSize: 10),
-                                         .paragraphStyle: textStyle, .foregroundColor: UIColor.black])
-                    for mark in [0.65, 0.84] {
-                        let lineY = y + height * mark
-                        cg.move(to: CGPoint(x: textX, y: lineY))
-                        cg.addLine(to: CGPoint(x: frame.maxX - 9, y: lineY))
-                        cg.strokePath()
-                    }
-                }
+            try await self.shareProtectedPDF(filename: "SheepKeep-label-sheet.pdf", connection: connection) {
+                try KeptLabelPDF.sheet(labels, columns: columns, rows: rows)
             }
-            try self.shareProtectedPDF(data, filename: "SheepKeep-label-sheet.pdf", from: controller)
             call.resolve()
         }
     }
 
-    @MainActor private func shareProtectedPDF(_ data: Data, filename: String, from controller: UIViewController) throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kept-label-\(UUID())", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.complete])
-        let file = folder.appendingPathComponent(filename)
+    @MainActor private func shareProtectedPDF(
+        filename: String, connection: KeptConnection, render: @escaping @Sendable () throws -> Data
+    ) async throws {
+        guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+        let file = try await Task.detached(priority: .userInitiated) {
+            try KeptLabelPDF.write(render(), filename: filename)
+        }.value
+        let folder = file.deletingLastPathComponent()
+        let controller: UIViewController
         do {
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+            guard let current = bridge?.viewController, current.viewIfLoaded?.window != nil,
+                  current.presentedViewController == nil
+            else { throw KeptNativeError.invalidRequest }
+            controller = current
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
             throw error
         }
         let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
@@ -1422,7 +1476,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         activity.popoverPresentationController?.sourceRect = CGRect(
             x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
         activity.completionWithItemsHandler = { _, _, _, _ in
-            try? FileManager.default.removeItem(at: folder)
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
         }
         controller.present(activity, animated: true)
     }
