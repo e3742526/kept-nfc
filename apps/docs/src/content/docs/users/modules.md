@@ -44,9 +44,11 @@ The names below are the switches in **What to track**.
 ## AI in this location
 
 AI capture and the assistant come on in any preset once an AI provider is connected for the
-location. They share one switch, **AI capture and the assistant**, under **AI in this location** on
-the same page, so a location can stay out of AI while a provider is connected. Picking a preset
-doesn't change it. See [AI providers](/users/ai-providers/).
+location: AI capture needs the provider's photo model, and the assistant its chat model, so a
+provider with only a chat model turns on the assistant alone. They share one switch, **AI capture
+and the assistant**, under **AI in this location** on the same page, so a location can stay out of
+AI while a provider is connected. Picking a preset doesn't change it. See
+[AI providers](/users/ai-providers/).
 
 ## Turning a module off
 

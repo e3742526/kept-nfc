@@ -35,7 +35,7 @@ import { instructionsFor, PROMPT_VERSION, type PromptLocation, toolSpecOf } from
 import { propose } from './proposals.js';
 import { askOf, offeredTools } from './select.js';
 import type { TurnRow } from './threads.js';
-import { noAnswer, viewerRefusal } from './words.js';
+import { noAnswer, noLocations, viewerRefusal } from './words.js';
 
 // One assistant turn (D22, D23, D123, D164, D166, D167, D179, D206).
 // Kept runs the loop: every model step is one callModel() (one provider request,
@@ -310,6 +310,20 @@ async function steps(
         canWrite: r.tools.some((t) => TOOL_DEFS[t].scope === 'write'),
         tools: r.tools,
       }));
+    // No location to search: say so, rather than send the model a question it can only answer
+    // without the inventory (a turn with no tools reads as "I can't see your inventory").
+    if (candidates.length === 0) {
+      return answerWith(
+        deps,
+        scope,
+        turn,
+        step + 1,
+        noLocations(locale),
+        touched,
+        'done',
+        'no_locations',
+      );
+    }
     const known = new Set(candidates.map((c) => c.id));
     const ctxLocation =
       context.locationId && known.has(context.locationId) ? [context.locationId] : [];

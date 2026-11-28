@@ -89,6 +89,7 @@ type LocationRow = {
   role: Role;
   unplaced_id: string | null;
   provider_resolved: boolean | null;
+  assistant_resolved: boolean | null;
   owner_account_id: string;
 };
 
@@ -99,7 +100,8 @@ async function visibleLocations(client: pg.ClientBase): Promise<SnapLocation[]> 
             l.suggest_radius_m, m.role, l.owner_account_id,
             (SELECT p.id FROM public.places p
               WHERE p.location_id = l.id AND p.is_unplaced) AS unplaced_id,
-            kept.ai_provider_resolved(l.id) AS provider_resolved
+            kept.ai_provider_resolved(l.id, 'extraction') AS provider_resolved,
+            kept.ai_provider_resolved(l.id, 'assistant') AS assistant_resolved
        FROM public.locations l
        JOIN public.memberships m ON m.location_id = l.id AND m.user_id = kept.current_user_id()
       ORDER BY l.id`,
@@ -130,7 +132,10 @@ async function visibleLocations(client: pg.ClientBase): Promise<SnapLocation[]> 
       // As the location API computes it (locations/views.ts): step 3 (D191), the AI
       // modules follow a provider that resolves for the caller in the location.
       effectiveModules: [
-        ...effectiveModules(enabled, { providerResolved: r.provider_resolved === true }),
+        ...effectiveModules(enabled, {
+          providerResolved: r.provider_resolved === true,
+          assistantResolved: r.assistant_resolved === true,
+        }),
       ],
       unplacedPlaceId: r.unplaced_id ?? '',
       ...(located && r.latitude !== null ? { latitude: r.latitude } : {}),

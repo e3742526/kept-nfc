@@ -1408,6 +1408,13 @@
       "when": 1795830186120,
       "tag": "0200_workflow_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1795878490906,
+      "tag": "0201_assistant_provider_gate",
+      "breakpoints": true
     }
   ]
 }

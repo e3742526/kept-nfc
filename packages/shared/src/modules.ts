@@ -60,6 +60,8 @@ export type ModuleDef = {
   presets: readonly Preset[];
   /** Off unless an AI provider is resolved for the location (D113, D191). */
   requiresProvider: boolean;
+  /** The AI task whose provider it needs: AI capture a photo model, the assistant a chat model. */
+  providerTask: 'extraction' | 'assistant' | null;
   /** The reminder sources that pause when the module is off (reminders.ts SOURCE_MODULE). */
   reminderSources: readonly SourceType[];
   /** Its nav entries; Insights is part of Money. */
@@ -95,6 +97,7 @@ const def = (
     presets: soon ? [] : presets,
     deps,
     requiresProvider,
+    providerTask: requiresProvider ? (id === 'ai_assistant' ? 'assistant' : 'extraction') : null,
     soon,
     reminderSources: Object.freeze(SOURCE_TYPES.filter((s) => SOURCE_MODULE[s] === id)),
     nav: Object.freeze([...(NAV[id] ?? [])]),
@@ -131,12 +134,19 @@ export function presetModules(preset: Preset): Set<ModuleId> {
 
 /**
  * The modules that are on: enabled, every dependency on (transitively), and, for the AI
- * modules, a resolved provider. Unknown ids in `enabled` are ignored.
+ * modules, a provider resolved for their task: `providerResolved` for extraction (a photo model),
+ * `assistantResolved` for the assistant (a chat model). A caller that has only
+ * `providerResolved` (an older server's location) uses it for both. Unknown ids in `enabled` are
+ * ignored.
  */
 export function effectiveModules(
   enabled: Iterable<string>,
-  opts: { providerResolved: boolean },
+  opts: { providerResolved: boolean; assistantResolved?: boolean | undefined },
 ): Set<ModuleId> {
+  const resolved = (m: ModuleDef) =>
+    m.providerTask === 'assistant'
+      ? (opts.assistantResolved ?? opts.providerResolved)
+      : opts.providerResolved;
   const on = new Set<ModuleId>();
   for (const id of enabled) if (isModuleId(id)) on.add(id);
   let changed = true;
@@ -144,11 +154,7 @@ export function effectiveModules(
     changed = false;
     for (const id of [...on]) {
       const m = MODULES[id];
-      if (
-        m.soon ||
-        (m.requiresProvider && !opts.providerResolved) ||
-        m.deps.some((d) => !on.has(d))
-      ) {
+      if (m.soon || (m.requiresProvider && !resolved(m)) || m.deps.some((d) => !on.has(d))) {
         on.delete(id);
         changed = true;
       }

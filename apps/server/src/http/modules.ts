@@ -111,15 +111,22 @@ export function modulePreHandler(load: ModuleLoader): preHandlerAsyncHookHandler
 }
 
 /** Whether an AI provider is resolved for a location. */
-export type ProviderResolver = (tx: Tx, locationId: string) => Promise<boolean>;
+/** Whether a provider resolves for the caller in the location for an AI task: extraction (a photo
+ * model, AI capture) when `task` is left out, or the assistant's chat model. */
+export type ProviderResolver = (
+  tx: Tx,
+  locationId: string,
+  task?: 'extraction' | 'assistant',
+) => Promise<boolean>;
 
 const noProvider: ProviderResolver = async () => false;
 
 /** Step 3 (D191): a provider resolves for the caller in the location (the provider cascade,
- * `kept.ai_provider_resolved`): AI capture and the assistant follow it in any preset. */
-export const dbProviderResolved: ProviderResolver = async (tx, locationId) => {
+ * `kept.ai_provider_resolved`, 0201): AI capture follows a photo model and the assistant a chat
+ * model, in any preset. */
+export const dbProviderResolved: ProviderResolver = async (tx, locationId, task = 'extraction') => {
   const { rows } = await tx.execute<{ ok: boolean }>(
-    sql`SELECT kept.ai_provider_resolved(${locationId}) AS ok`,
+    sql`SELECT kept.ai_provider_resolved(${locationId}, ${task}) AS ok`,
   );
   return rows[0]?.ok === true;
 };
@@ -144,7 +151,10 @@ export async function locationModuleSet(
     if (row.enabled) enabled.add(row.module);
     else enabled.delete(row.module);
   }
-  return effectiveModules(enabled, { providerResolved: await providerResolved(tx, locationId) });
+  return effectiveModules(enabled, {
+    providerResolved: await providerResolved(tx, locationId, 'extraction'),
+    assistantResolved: await providerResolved(tx, locationId, 'assistant'),
+  });
 }
 
 /**

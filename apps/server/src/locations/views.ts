@@ -85,6 +85,7 @@ type LocationRow = {
   longitude: number | null;
   successor_user_id: string | null;
   provider_resolved: boolean;
+  assistant_resolved: boolean;
   hidden: boolean;
   row_version: number;
   created_at: Date;
@@ -159,7 +160,8 @@ async function locationRows(
             l.id IN (SELECT kept.hidden_location_ids()) AS hidden,
             l.created_at, l.updated_at, m.role, m.expires_at AS membership_expires_at,
             lower(l.name) AS sort_name,
-            kept.ai_provider_resolved(l.id) AS provider_resolved,
+            kept.ai_provider_resolved(l.id, 'extraction') AS provider_resolved,
+            kept.ai_provider_resolved(l.id, 'assistant') AS assistant_resolved,
             (SELECT count(*) FROM public.memberships mm
               WHERE mm.location_id = l.id
                 AND (mm.expires_at IS NULL OR mm.expires_at > now()))::int AS member_count,
@@ -222,7 +224,10 @@ async function locationRows(
       pendingInviteCount: r.pending_invite_count,
       modules: [...enabled],
       effectiveModules: [
-        ...effectiveModules(enabled, { providerResolved: r.provider_resolved === true }),
+        ...effectiveModules(enabled, {
+          providerResolved: r.provider_resolved === true,
+          assistantResolved: r.assistant_resolved === true,
+        }),
       ],
       // Step 3 (D191): AI capture follows a provider that resolves for the caller here.
       providerResolved: r.provider_resolved === true,

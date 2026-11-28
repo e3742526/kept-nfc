@@ -133,6 +133,17 @@ describe('effectiveModules()', () => {
     expect(effectiveModules(all, { providerResolved: true }).has('ai_capture')).toBe(true);
   });
 
+  it('turns the assistant on with a chat model alone, and AI capture only with a photo model', () => {
+    const chatOnly = effectiveModules(all, { providerResolved: false, assistantResolved: true });
+    expect(chatOnly.has('ai_assistant')).toBe(true);
+    expect(chatOnly.has('ai_capture')).toBe(false);
+    const photoOnly = effectiveModules(all, { providerResolved: true, assistantResolved: false });
+    expect(photoOnly.has('ai_assistant')).toBe(false);
+    expect(photoOnly.has('ai_capture')).toBe(true);
+    // An older server's location says only providerResolved: it counts for both.
+    expect(effectiveModules(all, { providerResolved: true }).has('ai_assistant')).toBe(true);
+  });
+
   it('lets the module toggle still turn AI off when a provider is connected', () => {
     const enabled = new Set<ModuleId>(all);
     enabled.delete('ai_assistant');

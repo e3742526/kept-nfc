@@ -289,6 +289,8 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   'kept.guard_ai_budget_location()': { roles: NOBODY, definer: true },
   // Resolution: the only way to a key (ai/db-keys.ts), and the status line.
   'kept.ai_provider_resolved(uuid)': { roles: APP, definer: true },
+  // (0201) The same per task: AI capture's photo model, the assistant's chat model.
+  'kept.ai_provider_resolved(uuid,text)': { roles: APP, definer: true },
   'kept.ai_provider_for(uuid,text)': { roles: APP, definer: true },
   'kept.ai_provider_secret(uuid,text)': { roles: APP, definer: true },
   'kept.ai_status(uuid)': { roles: APP, definer: true },
@@ -2027,6 +2029,12 @@ const PROBES: Probe[] = [
   {
     name: 'ai_provider_resolved',
     sql: 'SELECT kept.ai_provider_resolved($1) AS v',
+    args: (_i, t) => [t.locationId],
+    viewer: 'rows',
+  },
+  {
+    name: 'ai_provider_resolved_task',
+    sql: `SELECT kept.ai_provider_resolved($1, 'extraction') AS v`,
     args: (_i, t) => [t.locationId],
     viewer: 'rows',
   },

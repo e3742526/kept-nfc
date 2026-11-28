@@ -30,6 +30,7 @@ import { runTool } from '../tools/context.js';
 import { type LoopDeps, RetryTurn, runTurn } from './loop.js';
 import { argsHash, type ConfirmItem, confirmProposals } from './proposals.js';
 import { turnJobData } from './turn-job.js';
+import { noLocations } from './words.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -1663,5 +1664,78 @@ describe('privacy, pauses and redaction', () => {
     });
     expect(() => turnJobData({ turnId: 'nope' })).toThrow();
     expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
+  });
+});
+
+describe('which locations the assistant can search', () => {
+  it('a provider with a chat model and no photo model still offers the assistant its tools', async () => {
+    await own(db, `UPDATE public.ai_providers SET models = models - 'vision'`);
+    try {
+      const view = ok(await call(t, `/api/v1/locations/${home.id}`, { as: louis }));
+      expect(view.providerResolved).toBe(false);
+      expect(view.effectiveModules).toContain('ai_assistant');
+      expect(view.effectiveModules).not.toContain('ai_capture');
+      const { turnId } = await ask(louis, 'Which games suit kids under 8?', {
+        kind: 'location',
+        id: home.id,
+      });
+      script.push(answer('None of the games say.'));
+      expect(await run(louis, turnId)).toEqual({ status: 'done' });
+      expect(prompts).toHaveLength(1);
+      const offered = prompts[0]?.tools?.map((x) => x.name) ?? [];
+      expect(offered).toEqual(expect.arrayContaining(['search_things', 'get_thing']));
+    } finally {
+      await own(db, `UPDATE public.ai_providers SET models = models || '{"vision": "gpt-vision"}'`);
+    }
+  });
+
+  it('with the assistant off in every location, the turn says so and asks no model', async () => {
+    const locs = (
+      await own<{ location_id: string }>(
+        db,
+        'SELECT location_id FROM public.memberships WHERE user_id = $1',
+        [talia.userId],
+      )
+    ).map((r) => r.location_id);
+    const before = await own<{ location_id: string; enabled: boolean }>(
+      db,
+      `SELECT location_id, enabled FROM public.location_modules
+        WHERE module = 'ai_assistant' AND location_id = ANY($1::uuid[])`,
+      [locs],
+    );
+    await own(
+      db,
+      `INSERT INTO public.location_modules (location_id, module, enabled)
+       SELECT unnest($1::uuid[]), 'ai_assistant', false
+       ON CONFLICT (location_id, module) DO UPDATE SET enabled = false`,
+      [locs],
+    );
+    try {
+      const { threadId, turnId } = await ask(talia, 'Which games suit kids under 8?');
+      expect(await run(talia, turnId)).toEqual({ status: 'done', reason: 'no_locations' });
+      expect(prompts).toHaveLength(0);
+      expect(await ledger()).toHaveLength(0);
+      const detail = ok(
+        await call(t, `/api/v1/assistant/threads/${threadId}`, { as: talia }),
+      ) as unknown as { messages: { role: string; parts: { type: string; text?: string }[] }[] };
+      const last = detail.messages.at(-1);
+      expect(last?.role).toBe('assistant');
+      expect(last?.parts.find((x) => x.type === 'text')?.text).toBe(noLocations('en'));
+    } finally {
+      await own(
+        db,
+        `DELETE FROM public.location_modules WHERE module = 'ai_assistant'
+            AND location_id = ANY($1::uuid[])`,
+        [locs],
+      );
+      for (const r of before) {
+        await own(
+          db,
+          `INSERT INTO public.location_modules (location_id, module, enabled)
+           VALUES ($1, 'ai_assistant', $2)`,
+          [r.location_id, r.enabled],
+        );
+      }
+    }
   });
 });
