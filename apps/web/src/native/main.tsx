@@ -2042,6 +2042,7 @@ export function Inventory({
         <LabelSheets
           connection={connection}
           cache={cache}
+          online={online}
           onClose={goBack}
           onAuthError={onSignOut}
         />

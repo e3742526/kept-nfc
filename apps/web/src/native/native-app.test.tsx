@@ -1253,6 +1253,84 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(printer).toHaveTextContent(device.name));
   });
 
+  it('queues a scanned NFC label from Print label sheets and ignores a scan after leaving', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const box = env.serverThings.get(env.boxId);
+    if (!box) throw new Error('Missing Winter Box fixture');
+    const target = { kind: 'thing', recordId: box.id, locationId: box.locationId };
+    const row = { ...target, name: box.name, batchId: null, available: true };
+    const queued = vi.fn();
+    let items: (typeof row)[] = [];
+    let nextQueueRead: Promise<{ items: typeof items }> | undefined;
+    const transport = env.adapters.transport.request;
+    vi.spyOn(env.adapters.transport, 'request').mockImplementation(async (conn, path, options) => {
+      if (path !== capturePaths.labelQueue) return transport(conn, path, options);
+      if (options?.method === 'POST') {
+        queued(options.body);
+        items = [row];
+        return { items };
+      }
+      const pendingRead = nextQueueRead;
+      nextQueueRead = undefined;
+      return pendingRead ?? { items };
+    });
+    const scan = vi.spyOn(env.adapters.nfc, 'scanTag');
+    const cancel = vi.spyOn(env.adapters.nfc, 'cancelTag');
+    const user = userEvent.setup();
+    env.renderApp();
+    await user.click(
+      within(await screen.findByRole('navigation')).getByRole('button', { name: 'More' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
+    expect(await screen.findByText('Your print queue is empty.')).toBeVisible();
+
+    const tag = { status: 'read', url: `${origin}/l/7KQ4MZ` };
+    const scanButton = () => screen.getByRole('button', { name: 'Scan NFC tag' });
+    const staleRead = Promise.withResolvers<{ items: typeof items }>();
+    nextQueueRead = staleRead.promise;
+    act(() => window.dispatchEvent(new Event('focus')));
+    env.pushScan(tag);
+    await user.click(scanButton());
+    expect(await screen.findByText('Added to print queue.')).toBeVisible();
+    expect(queued).toHaveBeenCalledExactlyOnceWith({ action: 'add', ...target });
+    await act(async () => staleRead.resolve({ items: [] }));
+    expect(screen.getByText('Winter Box')).toBeVisible();
+
+    env.pushScan(
+      tag,
+      { status: 'read', url: `${origin}/l/BNK234` },
+      {
+        status: 'read',
+        url: 'https://another.example.com/l/7KQ4MZ',
+      },
+    );
+    await user.click(scanButton());
+    expect(await screen.findByText('Added to print queue.')).toBeVisible();
+    expect(screen.getAllByText('Winter Box')).toHaveLength(1);
+    await user.click(scanButton());
+    expect(await screen.findByText('This label has not been assigned.')).toBeVisible();
+    await user.click(scanButton());
+    expect(
+      await screen.findByText('This tag belongs to a different SheepKeep server.'),
+    ).toBeVisible();
+    expect(queued).toHaveBeenCalledTimes(2);
+
+    const pendingScan = Promise.withResolvers<TagReading>();
+    scan.mockImplementationOnce(() => pendingScan.promise);
+    await user.click(scanButton());
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(cancel).toHaveBeenCalledOnce();
+    await act(async () => pendingScan.resolve(tag));
+    expect(queued).toHaveBeenCalledTimes(2);
+  });
+
   it('shares the current record label across the advanced tools and follows its replacement', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({

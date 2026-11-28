@@ -1,6 +1,7 @@
 import { COMPACT_THERMAL_STOCK, hasQr, LABEL_STOCKS, usesThermalLabelEditor } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Nfc } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import { api } from '@/api/client';
 import { useErrorText } from '@/components/page';
@@ -64,6 +65,7 @@ export function PrintQueue({
   locationName,
   heading: Heading = 'h2',
   printerSettings,
+  scanLabel,
 }: {
   request?: PrintQueueRequest;
   openBatch: (id: string) => void | Promise<void>;
@@ -71,12 +73,19 @@ export function PrintQueue({
   locationName: (id: string) => string | undefined;
   heading?: 'h2' | 'h3';
   printerSettings?: ReactNode;
+  scanLabel?: {
+    read: (signal: AbortSignal) => Promise<QueueTarget | string | undefined>;
+    disabled?: boolean;
+  };
 }) {
   const { t } = useLingui();
   const errorText = useErrorText();
   const [items, setItems] = useState<Row[]>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>();
+  const [scanNotice, setScanNotice] = useState('');
+  const activeScan = useRef<AbortController | null>(null);
+  const queueVersion = useRef(0);
   const [stock, setStock] = useState('letter_writable_12');
   const [printer, setPrinter] = useState<'office' | 'thermal'>('office');
   const stockText = useStockText();
@@ -89,12 +98,22 @@ export function PrintQueue({
         ? entry.key.startsWith('letter_writable_')
         : hasQr(entry),
   ).map((entry) => ({ id: entry.key, label: stockText(entry).title }));
+  function updateItems(rows: Row[]) {
+    // Returning from the NFC reader can trigger a focus refresh before the add completes.
+    queueVersion.current += 1;
+    setItems(rows);
+    setFailure(undefined);
+  }
   const reload = useCallback(async () => {
+    const version = ++queueVersion.current;
     try {
-      setItems((await request()).items);
-      setFailure(undefined);
+      const { items } = await request();
+      if (version === queueVersion.current) {
+        setItems(items);
+        setFailure(undefined);
+      }
     } catch (error) {
-      setFailure(error);
+      if (version === queueVersion.current) setFailure(error);
     }
   }, [request]);
   useEffect(() => {
@@ -107,10 +126,12 @@ export function PrintQueue({
       window.removeEventListener('kept-print-queue', refresh);
     };
   }, [reload]);
+  useEffect(() => () => activeScan.current?.abort(), []);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setFailure(undefined);
+    setScanNotice('');
     try {
       await work();
     } catch (error) {
@@ -118,6 +139,28 @@ export function PrintQueue({
     } finally {
       setBusy(false);
     }
+  }
+
+  function scanAndQueue() {
+    if (!scanLabel || scanLabel.disabled || busy || activeScan.current) return;
+    const controller = new AbortController();
+    activeScan.current = controller;
+    void run(async () => {
+      try {
+        const result = await scanLabel.read(controller.signal);
+        if (controller.signal.aborted || !result) return;
+        if (typeof result === 'string') {
+          setScanNotice(result);
+          return;
+        }
+        const { items } = await request({ action: 'add', ...result });
+        if (controller.signal.aborted) return;
+        updateItems(items);
+        setScanNotice(t`Added to print queue.`);
+      } finally {
+        activeScan.current = null;
+      }
+    });
   }
   const groups = new Map<string, Row[]>();
   for (const row of items ?? []) {
@@ -134,7 +177,18 @@ export function PrintQueue({
         <Button variant="ghost" size="small" isDisabled={busy} onPress={() => void reload()}>
           <Trans>Refresh</Trans>
         </Button>
+        {scanLabel && (
+          <Button
+            variant="secondary"
+            isDisabled={busy || scanLabel.disabled}
+            onPress={scanAndQueue}
+          >
+            <Nfc size={16} aria-hidden />
+            <Trans>Scan NFC tag</Trans>
+          </Button>
+        )}
       </div>
+      {scanNotice && <p role="status">{scanNotice}</p>}
       {printerSettings && (
         <>
           <Select
@@ -194,7 +248,7 @@ export function PrintQueue({
                     isDisabled={busy}
                     onPress={() =>
                       void run(async () => {
-                        setItems(
+                        updateItems(
                           (await request({ action: 'remove', locationId, kind, recordId })).items,
                         );
                       })
@@ -213,7 +267,7 @@ export function PrintQueue({
                   void run(async () => {
                     if (batchId) return openBatch(batchId);
                     const result = await request({ action: 'prepare', locationId, kind, stock });
-                    setItems(result.items);
+                    updateItems(result.items);
                     if (result.batchId) await openBatch(result.batchId);
                   })
                 }

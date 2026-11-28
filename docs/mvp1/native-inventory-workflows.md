@@ -83,8 +83,11 @@ the phone until it supports the newer payload.
 
 ## Print queue
 
-Choose **Queue label** on an item or bin, or after a new item has synced.
-Open **Print queue** in Labels on another device signed in as you. Prepare
+Choose **Queue label** on a record or after a new item has synced. On iPhone,
+open **Print label sheets** and tap **Scan NFC tag** in the **Print queue**.
+Hold the phone near a linked SheepKeep tag to queue its record. Scanning the
+same tag again keeps one entry. This needs a connection.
+You can also open the queue in Labels on another device signed in as you. Prepare
 labels by inventory location and record type, then open a batch to print.
 The app keeps a prepared batch available for retry and removes its entries
 when you confirm they printed successfully.

@@ -6,7 +6,7 @@ import { capturePaths } from '@/api/capture/paths';
 import type { CreateLabelBatchBody, CreateLabelBatchResult, LabelBatch } from '@/api/capture/types';
 import { qs } from '@/api/inventory/paths';
 import type { Page } from '@/api/inventory/types';
-import { PrintQueue } from '@/components/labels/print-queue';
+import { PrintQueue, type QueueTarget } from '@/components/labels/print-queue';
 import { DEFAULT_THERMAL_OPTIONS } from '@/components/labels/thermal/document';
 import { PrinterSettingsPanel } from '@/components/labels/thermal/printer-settings';
 import { TemplateLibrary } from '@/components/labels/thermal/template-library';
@@ -20,7 +20,15 @@ import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
 import { LocationPicker, writableLocations } from './destination';
 import type { InventoryCache } from './inventory';
-import { approvedLabel, labelBase, labelOrigins, labelUrl, loadLabelAddress } from './labels';
+import {
+  approvedLabel,
+  labelBase,
+  labelOrigins,
+  labelUrl,
+  loadLabelAddress,
+  resolveLabel,
+} from './labels';
+import { useNfcStatusText } from './nfc-status';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { useNativePrintQueue } from './print-queue';
 import { NativeThermalPrint } from './thermal-print';
@@ -30,11 +38,13 @@ const counts = [8, 12, 24];
 export function LabelSheets({
   connection,
   cache,
+  online,
   onClose,
   onAuthError,
 }: {
   connection: Connection;
   cache: InventoryCache;
+  online: boolean;
   onClose: () => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
 }) {
@@ -43,6 +53,7 @@ export function LabelSheets({
   const bluetooth = useMemo(() => adapters.niimbot?.(connection), [adapters, connection]);
   const queue = useNativePrintQueue(connection);
   const errorText = useErrorText();
+  const nfcStatus = useNfcStatusText();
   const [location, setLocation] = useState(writableLocations(cache)[0]?.id ?? null);
   const [count, setCount] = useState(12);
   const [id, setId] = useState(newId);
@@ -80,6 +91,48 @@ export function LabelSheets({
       current = false;
     };
   }, [adapters, connection, location, onAuthError]);
+
+  async function scanQueueTarget(signal: AbortSignal): Promise<QueueTarget | string | undefined> {
+    const cancel = () => void adapters.nfc.cancelTag().catch(() => {});
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const tag = await adapters.nfc
+        .scanTag(connection, {
+          mode: 'read',
+          messages: {
+            scan: t`Hold the top of your iPhone near one NFC tag.`,
+            multiple: t`Move other tags away and scan one tag.`,
+          },
+        })
+        .finally(() => signal.removeEventListener('abort', cancel));
+      if (signal.aborted) return;
+      if (tag.status !== 'read') return nfcStatus(tag);
+      if (!tag.url) return nfcStatus({ status: 'malformed' });
+      const result = await resolveLabel(
+        connection,
+        cache,
+        tag.url,
+        'nfc',
+        undefined,
+        true,
+        adapters,
+      );
+      if (signal.aborted) return;
+      if (result.status === 'resolved') {
+        const { id, kind, locationId } = result.target;
+        return { recordId: id, kind, locationId };
+      }
+      if (result.status === 'unassigned') return t`This label has not been assigned.`;
+      if (result.status === 'foreign') return t`This tag belongs to a different SheepKeep server.`;
+      if (result.status === 'malformed') return nfcStatus(result);
+      return t`This label is unavailable in your SheepKeep.`;
+    } catch (error) {
+      if (signal.aborted) return;
+      if (isAuthRefusal(error)) onAuthError('expired');
+      else if (isRestoreEpochMismatch(error)) onAuthError('restored');
+      else throw error;
+    }
+  }
 
   async function share(batch?: LabelBatch) {
     if (!location || !adapters.media.shareLabelSheet) return;
@@ -149,6 +202,7 @@ export function LabelSheets({
       <PrintQueue
         heading="h3"
         request={queue}
+        scanLabel={{ read: scanQueueTarget, disabled: !online }}
         printerSettings={
           bluetooth && (
             <DialogTrigger>

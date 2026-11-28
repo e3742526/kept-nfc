@@ -138,6 +138,8 @@ flowchart TD
     size --> pdf["Generate and share a QR PDF at that size"]
     pdf -->|"Share QR and write NFC"| nfc["Inspect a tag for the same label link"]
     choice -->|"Batch"| batch["Open a label batch or prepare one from the print queue"]
+    scan["Print queue · Scan an NFC tag"] -->|"Linked record"| queue["Add the record to the print queue"]
+    queue --> batch
     batch --> layout["Choose sheet layout or thermal stock"]
     layout --> print["Print or share the batch"]
     print -->|"For print queue entries"| confirm["Confirm successful printing to clear the entries"]
