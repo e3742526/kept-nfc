@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { useFormat } from '@/lib/format';
 import { usePlatform } from './adapters';
 import type { Connection } from './bridge';
+import type { Destination } from './destination';
 import { type InventoryCache, inventoryPath } from './inventory';
 import type { Target } from './labels';
 import { readRecentBoxes } from './recent-destinations';
@@ -95,10 +96,12 @@ function RecentBoxes({
   connection,
   cache,
   onOpen,
+  onAddToBox,
 }: {
   connection: Connection;
   cache: InventoryCache | undefined;
   onOpen: (target: Target) => void;
+  onAddToBox: (destination: Destination) => void;
 }) {
   const { t } = useLingui();
   const adapters = usePlatform();
@@ -133,25 +136,51 @@ function RecentBoxes({
       </div>
       {boxes.length ? (
         <ul className="kept-recent-list">
-          {boxes.map((box) => (
-            <li key={box.id}>
-              <Button
-                variant="ghost"
-                className="kept-recent-row"
-                onPress={() => onOpen({ id: box.id, locationId: box.locationId, kind: 'thing' })}
-              >
-                <span className="kept-recent-icon" aria-hidden>
-                  <Boxes size={15} />
-                </span>
-                <span className="kept-recent-text">
-                  <bdi>{box.name ?? t`Untitled`}</bdi>
-                  <span className="block text-small text-ink-2">
-                    <bdi>{cache && inventoryPath(cache, box).join(' › ')}</bdi>
+          {boxes.map((box) => {
+            const name = box.name ?? t`Untitled`;
+            const path = cache ? inventoryPath(cache, box) : [];
+            const canAdd = cache?.locations.some(
+              (location) => location.id === box.locationId && location.role !== 'viewer',
+            );
+            return (
+              <li key={box.id} className="flex items-center">
+                <Button
+                  variant="ghost"
+                  className="kept-recent-row min-w-0 flex-1"
+                  onPress={() => onOpen({ id: box.id, locationId: box.locationId, kind: 'thing' })}
+                >
+                  <span className="kept-recent-icon" aria-hidden>
+                    <Boxes size={15} />
                   </span>
-                </span>
-              </Button>
-            </li>
-          ))}
+                  <span className="kept-recent-text kept-wrap">
+                    <bdi>{name}</bdi>
+                    <span className="block text-small text-ink-2">
+                      <bdi>{path.join(' › ')}</bdi>
+                    </span>
+                  </span>
+                </Button>
+                {canAdd && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="me-1 shrink-0"
+                    aria-label={t`Add to ${name}`}
+                    onPress={() =>
+                      onAddToBox({
+                        id: box.id,
+                        locationId: box.locationId,
+                        name,
+                        kind: 'box',
+                        path: [...path, name].join(' › '),
+                      })
+                    }
+                  >
+                    <Plus aria-hidden />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="text-small text-ink-2">
@@ -181,6 +210,7 @@ export function HomeDashboard({
   onMissing,
   onAddManually,
   onAddToBin,
+  onAddToBox,
   onAddWithCamera,
   onCategories,
   onLabels,
@@ -205,6 +235,7 @@ export function HomeDashboard({
   onMissing: () => void;
   onAddManually: () => void;
   onAddToBin: () => void;
+  onAddToBox: (destination: Destination) => void;
   onAddWithCamera: (photo: File) => void;
   onCategories: () => void;
   onLabels: () => void;
@@ -343,7 +374,7 @@ export function HomeDashboard({
           </Button>
         </section>
       )}
-      <RecentBoxes connection={connection} cache={cache} onOpen={onOpen} />
+      <RecentBoxes connection={connection} cache={cache} onOpen={onOpen} onAddToBox={onAddToBox} />
       <div className="kept-statusline">
         <Button
           variant="ghost"

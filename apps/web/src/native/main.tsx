@@ -744,6 +744,8 @@ export function Inventory({
     backStack.current = [...backStack.current.slice(-9), screen];
     setScreen(next);
   };
+  const addToBox = (destination: Destination) =>
+    pushScreen({ kind: 'capture', destination, fromRecord: true });
   // A search that found nothing can ask the assistant (assist-offer.tsx): online, with the
   // assistant on in one of the person's locations.
   const assistantOn =
@@ -1689,6 +1691,7 @@ export function Inventory({
               }}
               onAddManually={() => pushScreen({ kind: 'capture' })}
               onAddToBin={() => openBrowse('bins')}
+              onAddToBox={addToBox}
               onAddWithCamera={(initialPhoto) => pushScreen({ kind: 'capture', initialPhoto })}
               onLabels={() => pushScreen({ kind: 'labelSheets' })}
               onReview={() => pushScreen({ kind: 'batches' })}
@@ -2108,9 +2111,7 @@ export function Inventory({
           onCreateContainer={
             canWrite ? () => pushScreen({ kind: 'new', backToBrowse: true }) : undefined
           }
-          onAddToBox={(destination) =>
-            pushScreen({ kind: 'capture', destination, fromRecord: true })
-          }
+          onAddToBox={addToBox}
           onPhotoSearch={(mode) =>
             pushScreen({ kind: 'visualSearch', intent: { mode, text: browseFilters.q } })
           }

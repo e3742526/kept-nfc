@@ -1170,10 +1170,12 @@ msgid "{0}× {1}"
 msgstr "{0}× {1}"
 
 #: src/components/labels/stock-picker.tsx
+#: src/native/label-pdf-controls.tsx
 msgid "{a} × {b} in"
 msgstr "{a} × {b} in"
 
 #: src/components/labels/stock-picker.tsx
+#: src/native/label-pdf-controls.tsx
 msgid "{a} × {b} mm"
 msgstr "{a} × {b} mm"
 
@@ -4304,6 +4306,7 @@ msgid "Add them to"
 msgstr "Add them to"
 
 #: src/native/browse.tsx
+#: src/native/home.tsx
 msgid "Add to {name}"
 msgstr "Add to {name}"
 
@@ -15617,6 +15620,10 @@ msgstr "Label preview"
 #: src/components/labels/stock-picker.tsx
 msgid "Label printer · one label per thing"
 msgstr "Label printer · one label per thing"
+
+#: src/native/label-pdf-controls.tsx
+msgid "Label size"
+msgstr "Label size"
 
 #: src/components/labels/print-queue.tsx
 #: src/components/labels/stock-picker.tsx
@@ -27170,8 +27177,7 @@ msgstr "Share links"
 msgid "Share logs"
 msgstr "Share logs"
 
-#: src/native/item-label.tsx
-#: src/native/label-panel.tsx
+#: src/native/label-pdf-controls.tsx
 msgid "Share QR label PDF"
 msgstr "Share QR label PDF"
 

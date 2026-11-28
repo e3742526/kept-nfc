@@ -92,6 +92,7 @@ export type LabelSheet = {
   rows: number;
   labels: { url: string; name?: string }[];
 };
+export type LabelPdf = { url: string; name: string; widthMm: number; heightMm: number };
 
 type NativeKept = {
   readThumbnail(input: { context: string; url: string }): Promise<{ data: string }>;
@@ -182,7 +183,7 @@ type NativeKept = {
     title: string;
   }): Promise<{ outcome: 'submitted' | 'cancelled' | 'shared' }>;
   shareLabelSheet(input: LabelSheet & { context: string }): Promise<void>;
-  shareLabelPdf(input: { context: string; url: string; name: string }): Promise<void>;
+  shareLabelPdf(input: LabelPdf & { context: string }): Promise<void>;
   openPendingMedia(input: { context: string; id: string; file: string }): Promise<void>;
   openHeldMedia(input: {
     context: string;

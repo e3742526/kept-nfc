@@ -1275,12 +1275,29 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                   let codeImage = CIContext().createCGImage(image, from: image.extent)
             else { throw KeptNativeError.invalidRequest }
 
-            // A single 3 × 2 inch label with a four-module quiet zone.
-            let page = CGRect(x: 0, y: 0, width: 216, height: 144)
-            let module = floor(116 / CGFloat(codeImage.width + 8))
-            guard module >= 1 else { throw KeptNativeError.invalidRequest }
+            let page: CGRect
+            if call.getValue("widthMm") == nil && call.getValue("heightMm") == nil {
+                page = CGRect(x: 0, y: 0, width: 216, height: 144)
+            } else {
+                guard let widthMm = call.getDouble("widthMm"), let heightMm = call.getDouble("heightMm"),
+                      (25...100).contains(widthMm), (20...100).contains(heightMm)
+                else { throw KeptNativeError.invalidRequest }
+                page = CGRect(x: 0, y: 0, width: widthMm * 72 / 25.4, height: heightMm * 72 / 25.4)
+            }
+            // Use the short side for the QR on compact rolls, with the name beside it
+            // and the full label code across the bottom.
+            // Every size leaves four clear modules around the symbol.
+            let compact = page.height < 100 && page.width >= page.height * 1.5
+            let qrHeight = page.height - (compact ? 14 : 28)
+            let qrSide = min(qrHeight, compact ? page.width / 2 : page.width)
+            let fit = qrSide / CGFloat(codeImage.width + 8)
+            let module = fit >= 1 ? floor(fit) : fit
             let width = CGFloat(codeImage.width) * module
-            let symbol = CGRect(x: (page.width - width) / 2, y: 4 * module, width: width, height: width)
+            let symbol = CGRect(
+                x: ((compact ? qrSide : page.width) - width) / 2,
+                y: compact ? (qrHeight - width) / 2 : 4 * module,
+                width: width, height: width
+            )
             let data = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
                 context.beginPage()
                 UIColor.white.setFill()
@@ -1291,13 +1308,22 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.alignment = .center
                 paragraph.lineBreakMode = .byTruncatingTail
-                let y = symbol.maxY + 4 * module
-                (String(name.prefix(200)) as NSString).draw(in: CGRect(x: 12, y: y, width: 192, height: 14),
+                let x = compact ? qrSide + 2 : 12
+                let textWidth = page.width - x - (compact ? 4 : 12)
+                let y = compact ? (qrHeight - 14) / 2 : symbol.maxY + 4 * module
+                (String(name.prefix(200)) as NSString).draw(in: CGRect(x: x, y: y, width: textWidth, height: 14),
                     withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .semibold),
                                      .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
-                (code as NSString).draw(in: CGRect(x: 12, y: y + 13, width: 192, height: 12),
-                    withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 9, weight: .regular),
-                                     .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
+                let codeString = code as NSString
+                let codeWidth = compact ? page.width - 8 : textWidth
+                let codeFont = UIFont.monospacedSystemFont(ofSize: 9, weight: .regular)
+                let measuredWidth = ceil(codeString.size(withAttributes: [.font: codeFont]).width)
+                let fittedFont = measuredWidth > codeWidth
+                    ? codeFont.withSize(codeFont.pointSize * (codeWidth - 1) / measuredWidth)
+                    : codeFont
+                codeString.draw(in: CGRect(x: compact ? 4 : x, y: compact ? qrHeight : y + 13,
+                    width: codeWidth, height: 12), withAttributes: [.font: fittedFont,
+                    .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
             }
             try self.shareProtectedPDF(data, filename: "SheepKeep-\(code).pdf", from: controller)
             call.resolve()

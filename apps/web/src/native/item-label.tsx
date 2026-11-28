@@ -1,6 +1,6 @@
 import { newId } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Camera, Nfc, QrCode as QrCodeIcon, Share, Tag, X } from 'lucide-react';
+import { Camera, Nfc, QrCode as QrCodeIcon, Tag, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReservedLabel } from '@/api/capture/types';
@@ -15,6 +15,7 @@ import { isolate } from '@/lib/bidi';
 import { usePlatform } from './adapters';
 import type { Connection, TagReading } from './bridge';
 import type { InventoryCache } from './inventory';
+import { LabelPdfControls } from './label-pdf-controls';
 import {
   approvedLabel,
   describeTargetFromCache,
@@ -595,23 +596,20 @@ export function ItemLabelPicker({
               <div className="grid justify-items-center gap-3">
                 <QrCode value={valueUrl} label={t`SheepKeep QR label`} />
                 {https && (
-                  <Button
-                    variant="secondary"
-                    isDisabled={locked}
-                    onPress={() => {
+                  <LabelPdfControls
+                    disabled={locked}
+                    onShare={(size) => {
                       shared.current.add(value.code);
                       onChange({ ...value, qrShared: true });
                       void run(() =>
                         adapters.media.shareLabelPdf(connection, {
                           url: valueUrl,
                           name: itemName.trim() || t`New item`,
+                          ...size,
                         }),
                       );
                     }}
-                  >
-                    <Share size={16} aria-hidden />
-                    <Trans>Share QR label PDF</Trans>
-                  </Button>
+                  />
                 )}
               </div>
             )}

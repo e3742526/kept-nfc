@@ -13,6 +13,7 @@ import {
   type CompletionState,
   type Connection,
   type FindTagEvent,
+  type LabelPdf,
   type LabelSheet,
   type NativeRequestOptions,
   native,
@@ -131,7 +132,7 @@ export type PlatformMedia = {
     title: string,
   ): Promise<'submitted' | 'cancelled' | 'shared'>;
   shareLabelSheet?(connection: Connection, input: LabelSheet): Promise<void>;
-  shareLabelPdf(connection: Connection, input: { url: string; name: string }): Promise<void>;
+  shareLabelPdf(connection: Connection, input: LabelPdf): Promise<void>;
   openHeld(
     connection: Connection,
     input: { heldContext: string; id: string; file: string },

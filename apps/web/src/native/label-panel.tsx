@@ -11,7 +11,6 @@ import {
   Package,
   QrCode as QrCodeIcon,
   Radar,
-  Share,
   Square,
   X,
 } from 'lucide-react';
@@ -33,6 +32,7 @@ import { ScreenHeader } from './back-button';
 import type { Connection, FindTagEvent, TagReading } from './bridge';
 import { ClaimBinLabel } from './claim-bin-label';
 import type { InventoryCache } from './inventory';
+import { LabelPdfControls } from './label-pdf-controls';
 import {
   describeTargetFromCache,
   inspectTagOwner,
@@ -818,24 +818,17 @@ export function LabelPanel({
       {action === 'enroll' ? (
         <div className="kept-card justify-items-center">
           {url && <QrCode value={url} label={t`SheepKeep QR label`} />}
+          {url?.startsWith('https://') && box && (
+            <LabelPdfControls
+              disabled={busy}
+              onShare={(size) =>
+                void run(() =>
+                  adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }),
+                )
+              }
+            />
+          )}
           <div className="flex w-full flex-wrap justify-center gap-2">
-            {url?.startsWith('https://') && box && (
-              <Button
-                variant="secondary"
-                isDisabled={busy}
-                onPress={() => {
-                  setBusy(true);
-                  setStatus('');
-                  void adapters.media
-                    .shareLabelPdf(connection, { url, name: box.name })
-                    .catch((error: unknown) => setStatus(errorText(error)))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                <Share size={16} aria-hidden />
-                <Trans>Share QR label PDF</Trans>
-              </Button>
-            )}
             {box && (
               <details className="kept-details">
                 <summary>

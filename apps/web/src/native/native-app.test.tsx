@@ -30,6 +30,7 @@ import {
   type Capture,
   type Connection,
   type FindTagEvent,
+  type LabelPdf,
   type NativeRequestOptions,
   type PendingCapture,
   StorageFullError,
@@ -230,7 +231,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
     exportedHeld: [] as Array<{ heldContext: string; id: string; metadata: string }>,
     uploadedFiles: [] as Array<{ id: string; file: string; location: string }>,
     disconnected: 0,
-    sharedLabelPdfs: [] as { url: string; name: string }[],
+    sharedLabelPdfs: [] as LabelPdf[],
     reservedLabelKeys: [] as Array<string | undefined>,
   };
 
@@ -1131,7 +1132,7 @@ async function openWinterBox(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('KeptPhone mobile workflows', () => {
-  it('shows recently opened boxes on Home and retains them offline after restart', async () => {
+  it('opens or adds to a recent container from Home, even after an offline restart', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
       initialConnection: {
@@ -1153,14 +1154,20 @@ describe('KeptPhone mobile workflows', () => {
     expect(
       await within(screen.getByRole('region', { name: 'Recently used containers' })).findByRole(
         'button',
-        { name: /Winter Box/ },
+        { name: /^Winter Box/ },
       ),
     ).toBeVisible();
     view.unmount();
     env.setOnline(false);
     env.renderApp();
     const offline = await screen.findByRole('region', { name: 'Recently used containers' });
-    await user.click(await within(offline).findByRole('button', { name: /Winter Box/ }));
+    await user.click(await within(offline).findByRole('button', { name: 'Add to Winter Box' }));
+    expect(screen.getByText('Destination').closest('.kept-destination')).toHaveTextContent(
+      'Home › Garage › Winter Box',
+    );
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    const recentAgain = await screen.findByRole('region', { name: 'Recently used containers' });
+    await user.click(await within(recentAgain).findByRole('button', { name: /^Winter Box/ }));
     expect(await screen.findByRole('heading', { name: 'Winter Box' })).toBeVisible();
   });
   it('starts adding to a selected box from the Home shortcut and box card', async () => {
@@ -2991,8 +2998,12 @@ describe('KeptPhone mobile workflows', () => {
     expect(env.events.openedRemote[1]?.variant).toBeUndefined();
     expect(screen.getByText('No cached contents.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
+    await user.click(screen.getByRole('button', { name: /Label size/ }));
+    await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
-    expect(env.events.sharedLabelPdfs).toEqual([{ url: `${origin}/l/7KQ4MZ`, name: 'Winter Box' }]);
+    expect(env.events.sharedLabelPdfs).toEqual([
+      { url: `${origin}/l/7KQ4MZ`, name: 'Winter Box', widthMm: 50.8, heightMm: 25.4 },
+    ]);
   });
 
   it('rotates an item photo, uses it as thumbnail, and restores it from the archive', async () => {
@@ -5832,8 +5843,12 @@ describe('KeptPhone mobile workflows', () => {
     await openItemLabelPicker(user);
     await user.click(screen.getByRole('button', { name: 'New QR label' }));
     expect(await screen.findByText(/New QR label\. Share it to print/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Label size/ }));
+    await user.click(screen.getByRole('option', { name: '50 × 30 mm' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
-    expect(env.events.sharedLabelPdfs).toEqual([{ url: `${origin}/l/RSV234`, name: 'Watch' }]);
+    expect(env.events.sharedLabelPdfs).toEqual([
+      { url: `${origin}/l/RSV234`, name: 'Watch', widthMm: 50, heightMm: 30 },
+    ]);
     // Removing the label and choosing again keeps the code already shared.
     await user.click(screen.getByRole('button', { name: 'Remove label' }));
     await user.click(screen.getByRole('button', { name: 'New QR label' }));
@@ -5849,7 +5864,12 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.queryByRole('button', { name: 'Find this box' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
-    expect(env.events.sharedLabelPdfs.at(-1)).toEqual({ url: `${origin}/l/RSV234`, name: 'Watch' });
+    expect(env.events.sharedLabelPdfs.at(-1)).toEqual({
+      url: `${origin}/l/RSV234`,
+      name: 'Watch',
+      widthMm: 76.2,
+      heightMm: 50.8,
+    });
   });
 
   it('offers a reserved label again after a draft is discarded, instead of reserving another', async () => {
