@@ -21,7 +21,7 @@ import {
   type SnapThing,
   type SyncOpResult,
 } from '@kept/shared';
-import type { DexieOptions } from 'dexie';
+import Dexie, { type DexieOptions } from 'dexie';
 import {
   type BlobRow,
   KeptDb,
@@ -386,16 +386,20 @@ export class DexieStore implements SyncStore {
   }
 
   async counts() {
-    let waiting = 0;
-    let uploading = 0;
-    let needsAttention = 0;
-    await this.db.queue.each((e) => {
-      if (e.state === 'pending') waiting += 1;
-      else if (e.state === 'uploading' || e.state === 'sent') uploading += 1;
-      else if (!e.noticeDismissed && (e.state === 'needs_review' || e.state === 'dropped'))
-        needsAttention += 1;
+    const { db } = this;
+    return db.transaction('r', db.queue, async () => {
+      const state = db.queue.where('state');
+      const [waiting, uploading, sent, needsAttention] = await Promise.all([
+        state.equals('pending').count(),
+        state.equals('uploading').count(),
+        state.equals('sent').count(),
+        state
+          .anyOf('needs_review', 'dropped')
+          .filter((e) => !e.noticeDismissed)
+          .count(),
+      ]);
+      return { waiting, uploading: uploading + sent, needsAttention };
     });
-    return { waiting, uploading, needsAttention };
   }
 
   // ----- tray, notices, shares -----------------------------------------------------------------
@@ -492,11 +496,15 @@ export class DexieStore implements SyncStore {
   }
 
   async unuploadedSeqs(): Promise<Set<number>> {
-    const out = new Set<number>();
-    await this.db.blobs.each((b) => {
-      if (b.uploaded === 0) out.add(b.queueSeq);
-    });
-    return out;
+    const keys = await this.db.blobs
+      .where('[uploaded+queueSeq]')
+      .between([0, Dexie.minKey], [0, Dexie.maxKey], true, true)
+      .uniqueKeys();
+    const pending = new Set<number>();
+    for (const key of keys) {
+      if (Array.isArray(key) && typeof key[1] === 'number') pending.add(key[1]);
+    }
+    return pending;
   }
 
   async markUploaded(blobId: string) {

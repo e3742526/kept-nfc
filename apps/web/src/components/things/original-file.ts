@@ -98,10 +98,10 @@ export function useOriginalFile(f: OriginalFile | null): OriginalHandle {
   const file = useQuery({
     // The name is in the key: one file can be a receipt here and a manual there.
     queryKey: ['files', 'original', f?.fileId ?? '', f?.thingId ?? '', name],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!f) throw new Error('no file');
-      const { url } = await inventoryApi.fileUrl(f.fileId, 'original', f.thingId);
-      const res = await fetch(url);
+      const { url } = await inventoryApi.fileUrl(f.fileId, 'original', f.thingId, signal);
+      const res = await fetch(url, { signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return new File([await res.blob()], name, { type: f.mime });
     },

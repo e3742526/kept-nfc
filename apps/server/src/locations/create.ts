@@ -80,10 +80,11 @@ export async function createLocation(c: CreateCtx, body: NewLocation): Promise<s
     `INSERT INTO public.places (location_id, name, is_unplaced) VALUES ($1, 'Unplaced', true)`,
     [id],
   );
-  for (const room of rooms) {
+  if (rooms.length > 0) {
     await client.query(
-      `INSERT INTO public.places (location_id, name, kind_key) VALUES ($1, $2, 'room')`,
-      [id, room],
+      `INSERT INTO public.places (location_id, name, kind_key)
+       SELECT $1, room.name, 'room' FROM unnest($2::text[]) AS room(name)`,
+      [id, rooms],
     );
   }
   // Every module's switch, from the preset (D61, D191): the location keeps what it was created

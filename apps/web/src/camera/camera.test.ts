@@ -11,7 +11,7 @@ import {
   setSuggestWhere,
   suggestWhereOn,
 } from './geo';
-import { capForUpload, fitWithin, fromFile, UPLOAD_MAX_PX } from './image';
+import { capForUpload, fitWithin, fromFile, fromFrame, UPLOAD_MAX_PX } from './image';
 import { keptCodeIn } from './label-recogniser';
 import { classifyCameraError, openCamera, problemUpfront } from './session';
 import { cameraMaxPx, setCameraMaxPx } from './settings';
@@ -77,6 +77,38 @@ describe('the photo policy (D34, D36)', () => {
 
 describe('the camera size and the upload cap', () => {
   const big = { source: {} as CanvasImageSource, width: 6000, height: 4000 };
+
+  it.each([
+    [2048, [[2048, 1365]]],
+    [
+      3000,
+      [
+        [3000, 2000],
+        [2048, 1365],
+      ],
+    ],
+  ] as const)(
+    'draws each required evidence size once at a camera limit of %s',
+    async (maxPx, sizes) => {
+      const drawImage = vi.fn();
+      using context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        drawImage,
+      } as unknown as CanvasRenderingContext2D);
+      using encode = vi
+        .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+        .mockImplementation((cb, type) => cb(new Blob(['frame'], { type: type ?? 'image/png' })));
+
+      const shot = await fromFrame(big, 'receipt', maxPx);
+      expect(context).toHaveBeenCalledTimes(sizes.length);
+      expect(drawImage.mock.calls.map((call) => call.slice(3))).toEqual(sizes);
+      expect(encode.mock.calls.map(([, type, quality]) => [type, quality])).toEqual([
+        ['image/jpeg', 0.92],
+        ['image/jpeg', 0.85],
+      ]);
+      expect(shot.original.type).toBe('image/jpeg');
+      expect(shot.display?.type).toBe('image/jpeg');
+    },
+  );
 
   it('defaults to 2048, remembers a smaller choice, and ignores anything else', () => {
     localStorage.clear();

@@ -196,16 +196,29 @@ export async function ingestFile(
         const row = rows[0] as FileRow;
         // The database stamps the key (0024); it is the one the blob went under, or nothing names it.
         if (row.storage_key !== original) throw new Error('upload: unexpected original key');
-        for (const v of derived.variants) {
-          const { rows: made } = await client.query<{ storage_key: string }>(
+        const keys = new Map<string, string>();
+        if (derived.variants.length > 0) {
+          const { rows: made } = await client.query<{ variant: string; storage_key: string }>(
             `INSERT INTO public.file_derivatives (file_id, variant, location_id, storage_key,
                                                   width, height, bytes)
-             VALUES ($1, $2, $3, '-', $4, $5, $6) RETURNING storage_key`,
-            [row.id, v.variant, row.location_id, v.width, v.height, v.bytes],
+             SELECT $1, v.variant, $2, '-', v.width, v.height, v.bytes
+               FROM unnest($3::text[], $4::int[], $5::int[], $6::bigint[])
+                 AS v(variant, width, height, bytes)
+             RETURNING variant, storage_key`,
+            [
+              row.id,
+              row.location_id,
+              derived.variants.map((v) => v.variant),
+              derived.variants.map((v) => v.width),
+              derived.variants.map((v) => v.height),
+              derived.variants.map((v) => v.bytes),
+            ],
           );
-          const key = (made[0] as { storage_key: string }).storage_key;
-          if (key !== derivativeKey(row.id, v.variant)) {
-            throw new Error('upload: unexpected derivative key');
+          for (const v of made) keys.set(v.variant, v.storage_key);
+          for (const v of derived.variants) {
+            if (keys.get(v.variant) !== derivativeKey(row.id, v.variant)) {
+              throw new Error('upload: unexpected derivative key');
+            }
           }
         }
         await audited(tx, {
@@ -226,7 +239,7 @@ export async function ingestFile(
         if (row.mime === 'application/pdf') {
           await deps.jobs?.sendTenant(client, 'pdf-text', { fileId: row.id });
         }
-        const view = await fileViewOf(files, row, await derivativeKeys(client, [row.id]));
+        const view = await fileViewOf(files, row, new Map([[row.id, keys]]));
         return { status: 201 as const, body: view };
       });
     } catch (err) {

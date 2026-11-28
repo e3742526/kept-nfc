@@ -21,6 +21,41 @@ const CABLE = '01926f00-0000-7000-8000-0000000d0030';
 const quota = () => new DOMException('The quota has been exceeded.', 'QuotaExceededError');
 
 describe('DexieStore', () => {
+  it('keeps queued files and finds pending uploads on a database upgraded from v7', async () => {
+    const idb = fakeIdb();
+    const userId = newId();
+    const v7 = new Dexie(dbName(userId), idb);
+    v7.version(7).stores({
+      ...V5_STORES,
+      extraDocDownloads: '[locationId+attachmentId], locationId',
+    });
+    const photo = {
+      kind: 'original',
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      type: 'image/jpeg',
+      sha256: 'synthetic',
+    };
+    await v7.table('blobs').bulkPut([
+      { ...photo, id: 'first', queueSeq: 2, uploaded: 0 },
+      { ...photo, id: 'second', queueSeq: 2, uploaded: 0 },
+      { ...photo, id: 'sent', queueSeq: 3, uploaded: 1 },
+    ]);
+    v7.close();
+
+    const s = makeDexieStore(userId, idb);
+    const reads = vi.spyOn(s.db.blobs, 'each');
+    expect(await s.unuploadedSeqs()).toEqual(new Set([2]));
+    expect(reads).not.toHaveBeenCalled();
+    expect((await s.blobsOf(2)).map((b) => [b.blob.size, b.blob.type])).toEqual([
+      [3, 'image/jpeg'],
+      [3, 'image/jpeg'],
+    ]);
+    await s.markUploaded('first');
+    expect(await s.unuploadedSeqs()).toEqual(new Set([2]));
+    await s.markUploaded('second');
+    expect(await s.unuploadedSeqs()).toEqual(new Set());
+  });
+
   it('v2 starts the copy over, since its things had no meters, and keeps the queue', async () => {
     const idb = fakeIdb();
     const userId = newId();

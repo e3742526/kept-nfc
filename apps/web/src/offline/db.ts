@@ -34,7 +34,7 @@ import {
 } from './store';
 
 /** The schema version. Raise it with a new `this.version(n).stores(…)` block, never edit v1. */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 /** v1's tables and indexes, unchanged in v2. */
 export const V1_STORES = {
@@ -291,6 +291,8 @@ export class KeptDb extends Dexie {
         await tx.table('meta').bulkDelete([...SNAPSHOT_META_KEYS]);
       });
     this.version(7).stores(V7_STORES);
+    // v8: read pending upload positions from index keys without loading file bytes.
+    this.version(8).stores({ blobs: 'id, queueSeq, [uploaded+queueSeq]' });
   }
 }
 

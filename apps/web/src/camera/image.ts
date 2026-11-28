@@ -152,11 +152,12 @@ export async function fromFrame(
     );
     return { original, display: null, previewUnavailable: false };
   }
-  const original = await canvasToJpeg(drawScaled(frame, maxPx), JPEG_QUALITY.evidence);
-  const display = await canvasToJpeg(
-    drawScaled(frame, frameMax(mode, maxPx)),
-    JPEG_QUALITY.display,
-  );
+  const full = drawScaled(frame, maxPx);
+  const original = await canvasToJpeg(full, JPEG_QUALITY.evidence);
+  const displayMax = frameMax(mode, maxPx);
+  const displayCanvas =
+    Math.max(full.width, full.height) <= displayMax ? full : drawScaled(frame, displayMax);
+  const display = await canvasToJpeg(displayCanvas, JPEG_QUALITY.display);
   return { original, display, previewUnavailable: false };
 }
 

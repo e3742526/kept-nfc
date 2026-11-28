@@ -76,9 +76,9 @@ function useReportFile(
   const url = run?.fileUrl;
   return useQuery({
     queryKey: ['reports', 'file', run?.id ?? ''],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!run || !url) throw new Error('no link');
-      const res = await fetch(url);
+      const res = await fetch(url, { signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return new File([await res.blob()], filename(run), { type: 'application/pdf' });
     },

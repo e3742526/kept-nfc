@@ -9,7 +9,7 @@
  */
 import type { ListSurface } from '@kept/shared';
 import { keepPreviousData, type Query, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { api, ifMatch, written } from '../client';
+import { api, ifMatch, request, written } from '../client';
 import { inventoryPaths as p, qs, type RegistryPathKind } from './paths';
 import type {
   AccountsResponse,
@@ -249,8 +249,12 @@ export const inventoryApi = {
   logReading: (meterId: string, body: CreateReadingBody) =>
     api.post<CreateReadingResult>(p.meterReadings(meterId), body),
 
-  fileUrl: (fileId: string, variant: FileVariant, thingId?: string) =>
-    api.post<FileUrl>(p.fileUrl(fileId) + qs({ thingId }), { variant }),
+  fileUrl: (fileId: string, variant: FileVariant, thingId?: string, signal?: AbortSignal) =>
+    request<FileUrl>(p.fileUrl(fileId) + qs({ thingId }), {
+      method: 'POST',
+      body: { variant },
+      ...(signal ? { signal } : {}),
+    }),
   createAttachment: (body: CreateAttachmentBody) => api.post<AttachmentView>(p.attachments, body),
   thingAttachments: (id: string, role?: string, cursor?: string) =>
     api.get<Page<AttachmentView>>(p.thingAttachments(id) + qs({ role, cursor })),
