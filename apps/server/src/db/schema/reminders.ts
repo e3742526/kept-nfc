@@ -145,6 +145,10 @@ export const notificationDigests = pgTable(
       .notNull()
       .references(() => notificationChannels.id, { onDelete: 'cascade' }),
     sentAt: tstz('sent_at'),
+    // 0202: the pass sending it holds this lease while the provider call runs, outside any
+    // transaction (reminders/digest.ts); an expired one can be taken by the next pass.
+    sendClaim: uuid('send_claim'),
+    sendClaimedAt: tstz('send_claimed_at'),
   },
   (t) => [
     primaryKey({

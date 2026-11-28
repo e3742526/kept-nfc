@@ -339,10 +339,73 @@ describe('reminder-digest', () => {
     const nine = await at('2026-10-05 09:00', 'UTC');
     outcome = { status: 'failed', error: 'smtp_down' };
     expect(await runDigests(deps(), { now: nine })).toEqual({ sent: 0, skipped: 0, failed: 1 });
-    expect(await digestsOf()).toEqual([]);
+    // Not sent, and its lease released: the next pass may send it at once.
+    expect(await digestsOf()).toEqual([{ digest_on: '2026-10-05', sent: false }]);
+    expect((await status(ibrahim.userId)).every((d) => d.status === 'digest')).toBe(true);
     outcome = { status: 'sent' };
     expect((await runDigests(deps(), { now: nine })).sent).toBe(1);
     expect(sent).toHaveLength(2);
+  });
+
+  it('sends with no transaction open and no row locked, and a live lease keeps a second pass off it (DF-3)', async () => {
+    await own('DELETE FROM public.loans');
+    await expiring('Gym contract', 10);
+    await runScan(deps());
+    const nine = await at('2026-10-05 09:00', 'UTC');
+    let during: { locked: boolean; second: unknown } | null = null;
+    const probing: ChannelSender = {
+      send: async (target, to, message) => {
+        // While the provider "runs": the digest and its deliveries can be locked from another
+        // connection at once, and another pass finds the lease live and sends nothing.
+        const locked = await ownerTx(db, async (c) => {
+          try {
+            await c.query(
+              `SELECT 1 FROM public.notification_digests WHERE user_id = $1 FOR UPDATE NOWAIT`,
+              [ibrahim.userId],
+            );
+            await c.query(
+              `SELECT 1 FROM public.reminder_deliveries WHERE user_id = $1 FOR UPDATE NOWAIT`,
+              [ibrahim.userId],
+            );
+            return false;
+          } catch {
+            return true;
+          }
+        });
+        const second = await runDigests(deps(), { now: nine });
+        during = { locked, second };
+        sent.push({ target, to, message });
+        return { status: 'sent' };
+      },
+    };
+    const result = await runDigests({ ...deps(), channels: { email: probing } }, { now: nine });
+    expect(result).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(during).toEqual({ locked: false, second: { sent: 0, skipped: 0, failed: 0 } });
+    expect(sent).toHaveLength(1);
+    expect(await digestsOf()).toEqual([{ digest_on: '2026-10-05', sent: true }]);
+    expect((await status(ibrahim.userId)).every((d) => d.status === 'sent')).toBe(true);
+  });
+
+  it('a lease left by a pass that died expires, and a later pass sends the digest', async () => {
+    await own('DELETE FROM public.loans');
+    await expiring('Gym contract', 10);
+    await runScan(deps());
+    const nine = await at('2026-10-05 09:00', 'UTC');
+    await own(
+      `INSERT INTO public.notification_digests (user_id, digest_on, channel_id, send_claim,
+                                                send_claimed_at)
+       SELECT DISTINCT user_id, '2026-10-05'::date, channel_id, $2::uuid, now()
+         FROM public.reminder_deliveries WHERE user_id = $1 AND status = 'digest'`,
+      [ibrahim.userId, newId()],
+    );
+    expect((await runDigests(deps(), { now: nine })).sent).toBe(0);
+    await own(
+      `UPDATE public.notification_digests SET send_claimed_at = now() - interval '10 minutes'
+        WHERE user_id = $1`,
+      [ibrahim.userId],
+    );
+    expect((await runDigests(deps(), { now: nine })).sent).toBe(1);
+    expect(sent).toHaveLength(1);
   });
 
   describe("across Cairo's 2026 changes", () => {
