@@ -5486,9 +5486,17 @@ msgstr "Asset {0}"
 msgid "Assign"
 msgstr "Assign"
 
+#: src/native/upc-tag-offer.tsx
+msgid "Assign an NFC tag?"
+msgstr "Assign an NFC tag?"
+
 #: src/native/claim-bin-label.tsx
 msgid "Assign label"
 msgstr "Assign label"
+
+#: src/native/upc-tag-offer.tsx
+msgid "Assign NFC tag"
+msgstr "Assign NFC tag"
 
 #: src/native/record-history.tsx
 msgid "Assigned category {added}"
@@ -15642,6 +15650,10 @@ msgstr "Label template"
 msgid "Label templates"
 msgstr "Label templates"
 
+#: src/components/labels/print-queue.tsx
+msgid "Label type"
+msgstr "Label type"
+
 #: src/components/history/labels.ts
 msgid "Labelled {name}"
 msgstr "Labelled {name}"
@@ -16236,6 +16248,10 @@ msgstr "Link a receipt line"
 #: src/components/things/links.tsx
 msgid "Link a thing"
 msgstr "Link a thing"
+
+#: src/native/upc-tag-offer.tsx
+msgid "Link an NFC tag to open this item by tapping it with your iPhone."
+msgstr "Link an NFC tag to open this item by tapping it with your iPhone."
 
 #: src/components/things/action-menu.tsx
 msgid "Link copied"
@@ -33151,6 +33167,10 @@ msgstr "Use https:// for a Paperless outside your network. Over http the token w
 #: src/components/inbox/receipt-review.tsx
 msgid "Use it"
 msgstr "Use it"
+
+#: src/components/labels/print-queue.tsx
+msgid "Use last print settings"
+msgstr "Use last print settings"
 
 #: src/routes/signin/two-factor.tsx
 msgid "Use my authenticator app instead"

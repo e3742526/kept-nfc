@@ -124,6 +124,7 @@ type Screen =
       backToBrowse?: boolean;
       backToAssistant?: boolean;
       backToVisual?: boolean;
+      openedFromUpc?: boolean;
     }
   | { kind: 'new'; place?: Target; destination?: Destination; backToBrowse?: boolean }
   | { kind: 'rooms' }
@@ -137,6 +138,7 @@ type Screen =
       fromRecord?: boolean;
       name?: string;
       initialPhoto?: File;
+      upc?: string;
       /** A blank NFC tag from Scan, ready to be written as the new item's label. */
       blankTag?: TagReading;
       nfcDraft?: NfcCaptureDraft;
@@ -822,6 +824,9 @@ export function Inventory({
   };
   const open = (target: Target, backToRooms = false) => {
     setScreen({ kind: 'record', target, backToRooms });
+  };
+  const openUpc = (target: Target) => {
+    setScreen({ kind: 'record', target, openedFromUpc: true });
   };
 
   const display = useCallback((next: InventoryCache | undefined) => {
@@ -1852,6 +1857,7 @@ export function Inventory({
           connection={connection}
           cache={cacheForLocation(screen.target.locationId)}
           target={screen.target}
+          openedFromUpc={screen.openedFromUpc}
           pending={pending}
           syncing={working}
           online={online}
@@ -1943,6 +1949,7 @@ export function Inventory({
           location={screen.location}
           initialName={screen.name}
           initialPhoto={screen.initialPhoto}
+          initialUpc={screen.upc}
           initialNfcDraft={screen.nfcDraft}
           blankTag={screen.blankTag}
           suggested={suggestedDestination}
@@ -1958,6 +1965,7 @@ export function Inventory({
           onAdded={rememberAdded}
           onReview={(id) => pushScreen({ kind: 'photoReview', id })}
           onOpen={open}
+          onOpenUpc={openUpc}
           onAuthError={onSignOut}
         />
       )}
@@ -1987,6 +1995,8 @@ export function Inventory({
           }}
           onClose={goBack}
           onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
+          onOpenUpc={openUpc}
+          onAddUpc={online && canWrite ? (upc) => pushScreen({ kind: 'capture', upc }) : undefined}
           onSearchInventory={cache ? () => openBrowse('all') : undefined}
           onBlankTag={
             canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined

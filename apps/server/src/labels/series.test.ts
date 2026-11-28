@@ -275,13 +275,18 @@ describe('reading a numbered label', () => {
         body: { locationId: home.id, label, ...tag },
       });
     expect((await register(talia, { kind: 'nfc' })).statusCode).toBe(403);
+    const readThing = (id: string) => call(t, `/api/v1/things/${id}`, { as: louis });
+    expect(ok(await readThing(box.id)).hasRfidTag).toBe(false);
     ok(await register(louis, { kind: 'nfc' }));
+    expect(ok(await readThing(box.id)).hasRfidTag).toBe(true);
     ok(await register(louis, { kind: 'uhf', epc }));
     const another = await createThing(t, louis, home, {
       name: 'Another drill',
       barcode: '5901234123457',
     });
     expect((await register(louis, { kind: 'uhf', epc }, another.shortCode)).statusCode).toBe(409);
+    ok(await register(louis, { kind: 'uhf', epc: '300833B2DDD9014000000002' }, another.shortCode));
+    expect(ok(await readThing(another.id)).hasRfidTag).toBe(true);
     ok(
       await call(t, '/api/v1/labels/replace', {
         as: louis,
@@ -306,6 +311,7 @@ describe('reading a numbered label', () => {
       201,
     ) as unknown as { batch: Batch };
     expect(printed.batch.labels[0]).toMatchObject({ code: blank.code, nfc: 'verified', uhf: true });
+    expect(ok(await readThing(box.id)).hasRfidTag).toBe(true);
     const read = ok(
       await call(t, '/api/v1/scan/resolve', { as: talia, body: { text: epc, format: 'uhf_rfid' } }),
     );

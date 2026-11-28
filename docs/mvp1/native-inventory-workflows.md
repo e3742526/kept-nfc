@@ -81,12 +81,22 @@ its originals in the capture queue for review. Add item uses capture payload
 version 7 for UPCs and custom values. An older server holds these entries on
 the phone until it supports the newer payload.
 
+When **Scan** or **Add item** opens an existing match without a registered NFC
+or UHF tag, the iPhone offers **Assign NFC tag** once for that item on this
+connection. For a new UPC, the Add form offers the same choice before saving.
+**Not now** continues without assigning a tag. You can still assign one later
+from the record's label screen.
+
 ## Print queue
 
 Choose **Queue label** on a record or after a new item has synced. On iPhone,
 open **Print label sheets** and tap **Scan NFC tag** in the **Print queue**.
 Hold the phone near a linked SheepKeep tag to queue its record. Scanning the
 same tag again keeps one entry. This needs a connection.
+If the linked record has a confirmed print, **Use last print settings** prepares
+that label with its last stock size, template, and label type. Select stock and
+prepare labels normally to use different settings. Confirm the new print to
+make its settings available next time.
 You can also open the queue in Labels on another device signed in as you. Prepare
 labels by inventory location and record type, then open a batch to print.
 The app keeps a prepared batch available for retry and removes its entries

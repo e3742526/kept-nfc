@@ -1,4 +1,4 @@
-import { newId } from '@kept/shared';
+import { newId, parseScan } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   ArrowRight,
@@ -75,6 +75,8 @@ export function LabelPanel({
   online = true,
   placeOnly = false,
   onOpen,
+  onOpenUpc,
+  onAddUpc,
   onClose,
   onProgram,
   onSearchInventory,
@@ -97,6 +99,8 @@ export function LabelPanel({
    */
   tagPlace?: TagPlace | null;
   onOpen: ((target: Target) => void) | ((target: Target) => Promise<string | undefined>);
+  onOpenUpc?: (target: Target) => void;
+  onAddUpc?: (code: string) => void;
   onClose: () => void;
   onProgram?: () => void;
   onSearchInventory?: () => void;
@@ -119,6 +123,8 @@ export function LabelPanel({
   const [status, setStatus] = useState('');
   const [offerTextSearch, setOfferTextSearch] = useState(false);
   const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
+  const [upcCandidates, setUpcCandidates] = useState(false);
+  const [unmatchedUpc, setUnmatchedUpc] = useState<string>();
   const [inspection, setInspection] = useState<TagReading>();
   const [existingOwner, setExistingOwner] = useState<string | null>(null);
   const [unverifiedWrite, setUnverifiedWrite] = useState(false);
@@ -268,6 +274,7 @@ export function LabelPanel({
     setStatus('');
     setOfferTextSearch(false);
     setCandidates([]);
+    setUnmatchedUpc(undefined);
     setMatched(false);
     setBlankForPlace(undefined);
     try {
@@ -323,9 +330,13 @@ export function LabelPanel({
     [adapters, box, connection, isCurrentFindSession, nonMatchText, t],
   );
 
-  async function chooseTarget(target: Target) {
+  async function chooseTarget(target: Target, fromUpc = false) {
     if (placeOnly && target.kind !== 'place') {
       setStatus(t`Scan a place label.`);
+      return;
+    }
+    if (fromUpc && onOpenUpc) {
+      onOpenUpc(target);
       return;
     }
     const message = await onOpen(target);
@@ -336,6 +347,13 @@ export function LabelPanel({
     setClaim(undefined);
     setSuperseded(undefined);
     if (mode === 'nfc' && (await onNfcDraft?.(text, signal))) return;
+    const parsed = mode === 'qr' && action === 'identify' && !placeOnly && parseScan(text, format);
+    const upc =
+      parsed &&
+      parsed.kind === 'barcode' &&
+      (parsed.symbology === 'upc_a' || parsed.symbology === 'upc_e')
+        ? parsed.code
+        : undefined;
     const result = await resolveLabel(connection, cache, text, mode, format, false, adapters);
     if (!live.current || signal?.aborted) return;
     if (action === 'find') {
@@ -350,7 +368,7 @@ export function LabelPanel({
         setStatus(t`Superseded label`);
         return;
       }
-      await chooseTarget(result.target);
+      await chooseTarget(result.target, !!upc);
       return;
     }
     if (result.status === 'ambiguous') {
@@ -363,15 +381,19 @@ export function LabelPanel({
       }
       if (choices.length === 1 && choices[0]) {
         const { id, kind, locationId } = choices[0];
-        await chooseTarget({ id, kind, locationId });
+        await chooseTarget({ id, kind, locationId }, !!upc);
         return;
       }
       setCandidates(choices);
+      setUpcCandidates(!!upc);
       setStatus(t`Multiple records match this code. Choose one to open.`);
       return;
     }
     if (result.status !== 'unassigned' || !result.claim) setOfferTextSearch(true);
-    if (result.status === 'foreign')
+    if (upc && result.status === 'not_kept' && onAddUpc) {
+      setUnmatchedUpc(upc);
+      setStatus(t`No matching inventory.`);
+    } else if (result.status === 'foreign')
       setStatus(t`This tag belongs to a different SheepKeep server.`);
     else if (result.status === 'malformed')
       setStatus(t`This tag does not contain a SheepKeep label URL.`);
@@ -512,6 +534,7 @@ export function LabelPanel({
     setStatus('');
     setOfferTextSearch(false);
     setCandidates([]);
+    setUnmatchedUpc(undefined);
     setClaim(undefined);
     setScanMode('qr');
   }
@@ -1115,11 +1138,14 @@ export function LabelPanel({
                 className="kept-phone-row"
                 onPress={() =>
                   void run(() =>
-                    chooseTarget({
-                      id: candidate.id,
-                      kind: candidate.kind,
-                      locationId: candidate.locationId,
-                    }),
+                    chooseTarget(
+                      {
+                        id: candidate.id,
+                        kind: candidate.kind,
+                        locationId: candidate.locationId,
+                      },
+                      upcCandidates,
+                    ),
                   )
                 }
               >
@@ -1151,6 +1177,11 @@ export function LabelPanel({
         <p role="status" className="rounded-xl bg-sunken p-3 text-ink-2">
           {status}
         </p>
+      )}
+      {unmatchedUpc && onAddUpc && (
+        <Button onPress={() => onAddUpc(unmatchedUpc)}>
+          <Trans>Add item</Trans>
+        </Button>
       )}
       {action === 'identify' && offerTextSearch && onSearchInventory && (
         <Button

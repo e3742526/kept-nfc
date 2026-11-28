@@ -265,6 +265,7 @@ export type ThingView = ThingRow & {
   model: string | null;
   serial: string | null;
   barcode: string | null;
+  hasRfidTag: boolean;
   colour: string | null;
   condition: Condition | null;
   notes: string | null;
@@ -339,6 +340,7 @@ type DetailRecord = RowRecord & {
   model: string | null;
   serial: string | null;
   barcode: string | null;
+  has_rfid_tag: boolean;
   colour: string | null;
   condition: Condition | null;
   notes: string | null;
@@ -382,6 +384,9 @@ export async function viewOf(
     `SELECT ${rowColumns()},
             t.place_id, t.container_id, t.brand_id, b.name AS brand_name, t.model, t.serial,
             t.barcode, t.colour, t.condition, t.notes, t.aliases,
+            EXISTS (SELECT 1 FROM public.short_ids s
+              WHERE s.thing_id = t.id AND s.location_id = t.location_id AND s.state = 'assigned'
+                AND (s.nfc_verified_at IS NOT NULL OR s.uhf_epc IS NOT NULL)) AS has_rfid_tag,
             t.belongs_to_person_id AS person_id, p.display_name AS person_name,
             t.manual_url, t.expires_on::text AS expires_on, t.expiry_lead_days,
             t.ended_on::text AS ended_on, t.ended_price::text AS ended_price,
@@ -461,6 +466,7 @@ export async function viewOf(
     model: r.model,
     serial: r.serial,
     barcode: r.barcode,
+    hasRfidTag: r.has_rfid_tag,
     colour: r.colour,
     condition: r.condition,
     notes: r.notes,
@@ -1013,6 +1019,7 @@ export const ThingViewSchema = ThingRowSchema.extend({
   model: z.string().nullable(),
   serial: z.string().nullable(),
   barcode: z.string().nullable(),
+  hasRfidTag: z.boolean(),
   colour: z.string().nullable(),
   condition: z.string().nullable(),
   notes: z.string().nullable(),

@@ -79,6 +79,7 @@ export function ItemLabelPicker({
   nfcWriteAborted,
   recoverNfcDraft,
   trailing,
+  initiallyOpen = false,
   disabled = false,
 }: {
   connection: Connection;
@@ -99,6 +100,7 @@ export function ItemLabelPicker({
   recoverNfcDraft?: (url: string) => Promise<boolean>;
   /** Entry only: another quick start (Scan UPC) shown in the same row as Start with NFC. */
   trailing?: ReactNode;
+  initiallyOpen?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useLingui();
@@ -111,7 +113,7 @@ export function ItemLabelPicker({
   const base = useLabelBase(connection);
   // A blank tag read on Scan is already inspected: its code is reserved when it is written.
   const offerBlank = !value && !!blankTag?.fingerprint && blankTag.writable !== false;
-  const [open, setOpen] = useState(!!value || offerBlank);
+  const [open, setOpen] = useState(initiallyOpen || !!value || offerBlank);
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');

@@ -93,6 +93,7 @@ import {
 import { useNativePrintQueue } from './print-queue';
 import { readRecentDestinations } from './recent-destinations';
 import { UpcCapture } from './upc-capture';
+import { rememberUpcTagOffer, UpcTagDialog } from './upc-tag-offer';
 
 type ChosenFile = SelectedOriginal & { key: string; previewUrl?: string };
 type FileRole = SelectedOriginal['role'] | ((file: File) => SelectedOriginal['role']);
@@ -133,6 +134,7 @@ export function CaptureForm({
   cache,
   initialName = '',
   initialPhoto,
+  initialUpc,
   initialNfcDraft,
   blankTag,
   suggested,
@@ -148,6 +150,7 @@ export function CaptureForm({
   onAdded,
   onReview,
   onOpen,
+  onOpenUpc,
   onAuthError,
   headerExtra,
 }: {
@@ -158,6 +161,7 @@ export function CaptureForm({
   /** Description prefilled from a search that found nothing. */
   initialName?: string;
   initialPhoto?: File;
+  initialUpc?: string;
   initialNfcDraft?: NfcCaptureDraft;
   /** A blank NFC tag scanned on the way here: the label step offers to write it. */
   blankTag?: TagReading;
@@ -177,6 +181,7 @@ export function CaptureForm({
   onAdded?: (destination: Destination) => void;
   onReview?: (id: string) => void;
   onOpen?: (target: import('./labels').Target) => void;
+  onOpenUpc?: (target: import('./labels').Target) => void;
   onAuthError?: (reason: 'expired' | 'restored') => void;
   /** Shown right under the header (the Add tab's Item | Box switch). */
   headerExtra?: ReactNode;
@@ -209,7 +214,8 @@ export function CaptureForm({
   const [intent, setIntent] = useState<'record' | 'add'>(initialNfcDraft?.intent ?? 'record');
   const [batchId] = useState(newId);
   const [name, setName] = useState(initialNfcDraft?.name ?? initialName);
-  const [upc, setUpc] = useState<string>();
+  const [upc, setUpc] = useState(initialUpc);
+  const [upcTagDecision, setUpcTagDecision] = useState<boolean>();
   const [typeId, setTypeId] = useState(initialNfcDraft?.typeId);
   const [typeDetail, setTypeDetail] = useState<TypeDetail>();
   const [customDraft, setCustomDraft] = useState(initialNfcDraft?.customDraft ?? {});
@@ -239,7 +245,12 @@ export function CaptureForm({
   const firstPhoto = photos[0];
   const captureLocation = cache?.locations.find(({ id }) => id === destination?.locationId);
   const nfcEntry =
-    isItem && !blankTagWaiting && !!captureLocation && captureLocation.role !== 'viewer' && !label;
+    isItem &&
+    !blankTagWaiting &&
+    !!captureLocation &&
+    captureLocation.role !== 'viewer' &&
+    !label &&
+    !upcTagDecision;
   const account = captureLocation?.ownerAccountId;
 
   const [batchEntryIds, setBatchEntryIds] = useState<string[]>([]);
@@ -858,10 +869,13 @@ export function CaptureForm({
       previewUrlsRef.current = [];
       setBatchEntryIds((ids) => [...ids, savedId]);
       if (!evidenceOnly) setLastSavedItem({ id: savedId, locationId: destination.locationId });
+      if (upc && upcTagDecision !== undefined)
+        await rememberUpcTagOffer(connection, adapters, savedId).catch(() => {});
       setName('');
       setNote('');
       setQuantity('');
       setUpc(undefined);
+      setUpcTagDecision(undefined);
       setTypeId(undefined);
       setCustomDraft({});
       // Action and categories stay for the next item: a bin is usually filled with similar things.
@@ -916,6 +930,31 @@ export function CaptureForm({
     detailRows.push(...lookupRows(foundOnline.facts, customRecord.fields, customDraft, note));
   }
   const canLabel = !!destination && !!captureLocation && captureLocation.role !== 'viewer';
+  const offerUpcTag =
+    isItem &&
+    upc &&
+    !label &&
+    upcTagDecision === undefined &&
+    canLabel &&
+    online &&
+    connection.origin.startsWith('https://') &&
+    captureLocation?.effectiveModules?.includes('labels');
+  const labelPicker = canLabel && destination && (
+    <ItemLabelPicker
+      key={`${labelSession}:${destination.locationId}`}
+      connection={connection}
+      cache={cache}
+      locationId={destination.locationId}
+      itemName={name}
+      online={online}
+      value={claimCode ? label : undefined}
+      blankTag={labelSession === 0 ? blankTag : undefined}
+      initiallyOpen={upcTagDecision === true}
+      onChange={setLabel}
+      onBusyChange={setLabelBusy}
+      disabled={busy}
+    />
+  );
   const upcButton =
     isItem && !label && !upc && onOpen && !scanningUpc ? (
       <Button
@@ -930,6 +969,7 @@ export function CaptureForm({
 
   return (
     <section className="grid gap-4">
+      {offerUpcTag && <UpcTagDialog onDecision={setUpcTagDecision} />}
       <ScreenHeader
         title={headerTitle}
         onBack={() => {
@@ -990,6 +1030,7 @@ export function CaptureForm({
         }}
       >
         {isItem && upc && <p>{t`UPC: ${upc}`}</p>}
+        {upcTagDecision && labelPicker}
         {isItem && nfcDraft && (
           <p role="status">
             <Trans>SheepKeep tag verified.</Trans> <bdi>{nfcDraft.code}</bdi>
@@ -1024,7 +1065,7 @@ export function CaptureForm({
             onClose={() => setScanningUpc(false)}
             onOpen={(target) => {
               setScanningUpc(false);
-              onOpen(target);
+              (onOpenUpc ?? onOpen)(target);
             }}
             onNew={(code, suggestedName) => {
               setScanningUpc(false);
@@ -1471,24 +1512,12 @@ export function CaptureForm({
                 </Label>
                 <TextArea className={inputClass} maxLength={500} rows={3} />
               </AriaTextField>
-              {canLabel && destination && (
+              {!upcTagDecision && labelPicker && (
                 <div className="grid gap-2">
                   <p className="m-0 text-small text-ink-2">
                     <Trans>Your item gets a QR code when it syncs. You can print it later.</Trans>
                   </p>
-                  <ItemLabelPicker
-                    key={`${labelSession}:${destination.locationId}`}
-                    connection={connection}
-                    cache={cache}
-                    locationId={destination.locationId}
-                    itemName={name}
-                    online={online}
-                    value={claimCode ? label : undefined}
-                    blankTag={labelSession === 0 ? blankTag : undefined}
-                    onChange={setLabel}
-                    onBusyChange={setLabelBusy}
-                    disabled={busy}
-                  />
+                  {labelPicker}
                 </div>
               )}
             </div>

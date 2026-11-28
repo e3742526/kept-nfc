@@ -1,4 +1,15 @@
-import { COMPACT_THERMAL_STOCK, hasQr, LABEL_STOCKS, usesThermalLabelEditor } from '@kept/shared';
+import {
+  COMPACT_THERMAL_STOCK,
+  defaultPrinterProfile,
+  hasQr,
+  isThermalLabelStock,
+  LABEL_STOCKS,
+  type LabelPrintSettings,
+  MICRO_THERMAL_STOCK,
+  supportsDrawerTemplate,
+  type ThermalBatchSpec,
+  usesThermalLabelEditor,
+} from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Nfc } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -9,14 +20,26 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { sep } from '@/lib/format';
 import { useStockText } from './stock-picker';
+import { DEFAULT_THERMAL_OPTIONS } from './thermal/document';
+import { printSpec } from './thermal/jobs';
 import { isNiimbotStock } from './thermal/niimbot';
 
 export type QueueTarget = { locationId: string; kind: 'thing' | 'place'; recordId: string };
-type Row = QueueTarget & { batchId: string | null; name: string | null; available: boolean };
+type Row = QueueTarget & {
+  batchId: string | null;
+  name: string | null;
+  available: boolean;
+  lastUsed?: LabelPrintSettings;
+};
 type Result = { items: Row[]; batchId?: string };
 type Action =
   | (QueueTarget & { action: 'add' | 'remove' })
-  | (Omit<QueueTarget, 'recordId'> & { action: 'prepare'; stock: string });
+  | (Omit<QueueTarget, 'recordId'> & {
+      action: 'prepare';
+      stock: string;
+      recordId?: string;
+      thermal?: ThermalBatchSpec;
+    });
 export type PrintQueueRequest = (action?: Action) => Promise<Result>;
 export const webPrintQueue: PrintQueueRequest = (action) =>
   action ? api.post(capturePaths.labelQueue, action) : api.get(capturePaths.labelQueue);
@@ -87,8 +110,24 @@ export function PrintQueue({
   const activeScan = useRef<AbortController | null>(null);
   const queueVersion = useRef(0);
   const [stock, setStock] = useState('letter_writable_12');
+  const [template, setTemplate] = useState<LabelPrintSettings['template']>('standard');
+  const [variant, setVariant] = useState<LabelPrintSettings['variant']>('standard');
   const [printer, setPrinter] = useState<'office' | 'thermal'>('office');
   const stockText = useStockText();
+  const allowDrawer = supportsDrawerTemplate(stock);
+  const showLabelType =
+    (stock === COMPACT_THERMAL_STOCK || stock === MICRO_THERMAL_STOCK) &&
+    (!allowDrawer || template !== 'drawer');
+  const selectedSettings: LabelPrintSettings = {
+    stock,
+    template: allowDrawer ? template : 'standard',
+    variant: showLabelType ? variant : 'standard',
+    layout:
+      isThermalLabelStock(stock) &&
+      ((allowDrawer && template === 'drawer') || (showLabelType && variant === 'identity'))
+        ? 'single'
+        : null,
+  };
   const stocks = LABEL_STOCKS.filter((entry) =>
     printerSettings
       ? printer === 'office'
@@ -162,6 +201,38 @@ export function PrintQueue({
       }
     });
   }
+
+  async function prepare(
+    locationId: string,
+    kind: QueueTarget['kind'],
+    settings: LabelPrintSettings,
+    recordId?: string,
+  ) {
+    const thermal = settings.layout
+      ? printSpec(
+          settings.stock,
+          settings.layout,
+          defaultPrinterProfile(),
+          {
+            ...DEFAULT_THERMAL_OPTIONS,
+            ...(settings.template === 'drawer' ? { template: 'drawer' } : {}),
+            variant: settings.variant,
+          },
+          '',
+          '',
+        )
+      : undefined;
+    const result = await request({
+      action: 'prepare',
+      locationId,
+      kind,
+      stock: settings.stock,
+      ...(recordId ? { recordId } : {}),
+      ...(thermal ? { thermal } : {}),
+    });
+    updateItems(result.items);
+    if (result.batchId) await openBatch(result.batchId);
+  }
   const groups = new Map<string, Row[]>();
   for (const row of items ?? []) {
     const key = `${row.locationId}:${row.kind}`;
@@ -215,16 +286,44 @@ export function PrintQueue({
         </p>
       )}
       {Boolean(items?.length) && (
-        <Select
-          label={t`Label stock`}
-          items={stocks}
-          selectedKey={stock}
-          onSelectionChange={(value) => {
-            if (value) setStock(String(value));
-          }}
-        >
-          {({ id, label }) => <SelectItem id={id}>{label}</SelectItem>}
-        </Select>
+        <>
+          <Select
+            label={t`Label stock`}
+            items={stocks}
+            selectedKey={stock}
+            onSelectionChange={(value) => {
+              if (value) setStock(String(value));
+            }}
+          >
+            {({ id, label }) => <SelectItem id={id}>{label}</SelectItem>}
+          </Select>
+          {allowDrawer && (
+            <Select
+              label={t`Label template`}
+              selectedKey={template}
+              items={[
+                { id: 'standard', label: t`Standard inventory label` },
+                { id: 'drawer', label: t`Small-parts drawer` },
+              ]}
+              onSelectionChange={(value) => setTemplate(value === 'drawer' ? value : 'standard')}
+            >
+              {({ id, label }) => <SelectItem id={id}>{label}</SelectItem>}
+            </Select>
+          )}
+          {showLabelType && (
+            <Select
+              label={t`Label type`}
+              selectedKey={variant}
+              items={[
+                { id: 'standard', label: t`Item name and tag indicators` },
+                { id: 'identity', label: t`Identification only` },
+              ]}
+              onSelectionChange={(value) => setVariant(value === 'identity' ? value : 'standard')}
+            >
+              {({ id, label }) => <SelectItem id={id}>{label}</SelectItem>}
+            </Select>
+          )}
+        </>
       )}
       {[...groups.entries()].map(([key, rows]) => {
         const first = rows[0];
@@ -239,37 +338,69 @@ export function PrintQueue({
               {kind === 'thing' ? t`Items` : t`Places`}
             </p>
             <ul className="grid gap-1">
-              {rows.map(({ recordId, name, available }) => (
-                <li className="flex flex-wrap items-center gap-2" key={recordId}>
-                  <bdi>{available ? name || t`Unnamed item` : t`Record unavailable`}</bdi>
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    isDisabled={busy}
-                    onPress={() =>
-                      void run(async () => {
-                        updateItems(
-                          (await request({ action: 'remove', locationId, kind, recordId })).items,
-                        );
-                      })
-                    }
-                  >
-                    <Trans>Remove</Trans>
-                  </Button>
-                </li>
-              ))}
+              {rows.map(({ recordId, name, available, lastUsed }) => {
+                const lastStock =
+                  lastUsed && LABEL_STOCKS.find(({ key }) => key === lastUsed.stock);
+                return (
+                  <li className="flex flex-wrap items-center gap-2" key={recordId}>
+                    <div className="grid gap-0.5">
+                      <bdi>{available ? name || t`Unnamed item` : t`Record unavailable`}</bdi>
+                      {available && !batchId && lastUsed && lastStock && (
+                        <p className="m-0 text-small text-ink-2">
+                          {stockText(lastStock).title}
+                          {lastUsed.template === 'drawer' && (
+                            <>
+                              {sep()}
+                              <Trans>Small-parts drawer</Trans>
+                            </>
+                          )}
+                          {lastUsed.variant === 'identity' && (
+                            <>
+                              {sep()}
+                              <Trans>Identification only</Trans>
+                            </>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                    {available && !batchId && lastUsed && lastStock && (
+                      <Button
+                        size="small"
+                        variant="secondary"
+                        isDisabled={busy}
+                        onPress={() =>
+                          void run(() => prepare(locationId, kind, lastUsed, recordId))
+                        }
+                      >
+                        <Trans>Use last print settings</Trans>
+                      </Button>
+                    )}
+                    <Button
+                      size="small"
+                      variant="ghost"
+                      isDisabled={busy}
+                      onPress={() =>
+                        void run(async () => {
+                          updateItems(
+                            (await request({ action: 'remove', locationId, kind, recordId })).items,
+                          );
+                        })
+                      }
+                    >
+                      <Trans>Remove</Trans>
+                    </Button>
+                  </li>
+                );
+              })}
             </ul>
             <div className="flex flex-wrap gap-2">
               <Button
                 isPending={busy}
                 isDisabled={!batchId && !rows.some((row) => row.available)}
                 onPress={() =>
-                  void run(async () => {
-                    if (batchId) return openBatch(batchId);
-                    const result = await request({ action: 'prepare', locationId, kind, stock });
-                    updateItems(result.items);
-                    if (result.batchId) await openBatch(result.batchId);
-                  })
+                  void run(async () =>
+                    batchId ? openBatch(batchId) : prepare(locationId, kind, selectedSettings),
+                  )
                 }
               >
                 {batchId ? <Trans>Open print batch</Trans> : <Trans>Prepare labels</Trans>}

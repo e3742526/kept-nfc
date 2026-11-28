@@ -131,6 +131,16 @@ export const StockCalibrationSchema = z.strictObject({
 });
 
 export const ThermalLayoutSchema = z.enum(['single', 'cut_4x3', 'cut_2x2', 'cut_2x1']);
+
+/** Portable print choices recovered from a confirmed batch, without its printer calibration. */
+export const LabelPrintSettingsSchema = z.object({
+  stock: z.string(),
+  template: z.enum(['standard', 'drawer']),
+  variant: z.enum(['standard', 'identity']),
+  layout: ThermalLayoutSchema.nullable(),
+});
+export type LabelPrintSettings = z.infer<typeof LabelPrintSettingsSchema>;
+
 export const WORKSHOP_ICON_CODES = [
   'BIT',
   'HEX',

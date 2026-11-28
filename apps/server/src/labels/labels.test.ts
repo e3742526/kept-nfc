@@ -659,6 +659,82 @@ describe('personal print queue', () => {
     });
     ok(await printed(ibrahim, String(result.batchId)));
   });
+
+  it('remembers the latest confirmed size, template and type for the record linked by NFC', async () => {
+    const thing = await createThing(t, ibrahim, home, { name: 'Label settings drawer' });
+    const spare = await createThing(t, ibrahim, home, { name: 'Unprinted spare' });
+    const url = '/api/v1/labels/queue';
+    const target = { recordId: thing.id, locationId: home.id, kind: 'thing' };
+    const prepare = { action: 'prepare', ...target, stock: 'thermal_50x20' };
+    const thermal = {
+      layout: 'single',
+      profile: { dpi: 203, orientation: 'portrait', scale: 100 },
+      options: {
+        qrSide: 'left',
+        handwriting: 0,
+        showName: true,
+        showLocation: true,
+        showContents: true,
+        showNfc: true,
+        identifierPt: 0,
+        variant: 'identity',
+      },
+    };
+    const enqueue = (recordId = thing.id) =>
+      call(t, url, { as: ibrahim, body: { action: 'add', ...target, recordId } });
+    const readQueue = () => call(t, url, { as: ibrahim });
+    expect(ok(await enqueue()).items).toMatchObject([target]);
+    const first = ok(await call(t, url, { as: ibrahim, body: { ...prepare, thermal } }));
+    expect(first.items).toMatchObject([{ ...target, batchId: first.batchId }]);
+    expect(first.items).not.toMatchObject([{ lastUsed: expect.anything() }]);
+    ok(await printed(ibrahim, String(first.batchId)));
+    expect(ok(await enqueue()).items).toMatchObject([
+      {
+        ...target,
+        lastUsed: {
+          stock: 'thermal_50x20',
+          template: 'standard',
+          variant: 'identity',
+          layout: 'single',
+        },
+      },
+    ]);
+    ok(await enqueue(spare.id));
+    const second = ok(
+      await call(t, url, {
+        as: ibrahim,
+        body: {
+          ...prepare,
+          stock: 'thermal_2x2in',
+          thermal: {
+            ...thermal,
+            options: { ...thermal.options, template: 'drawer', variant: 'standard' },
+          },
+        },
+      }),
+    );
+    expect(second.items).toMatchObject([
+      { ...target, batchId: second.batchId, lastUsed: { stock: 'thermal_50x20' } },
+      { recordId: spare.id, batchId: null },
+    ]);
+    ok(await printed(ibrahim, String(second.batchId)));
+    expect(ok(await readQueue()).items).toMatchObject([{ recordId: spare.id }]);
+    expect(ok(await enqueue()).items).toMatchObject([
+      { recordId: spare.id },
+      {
+        ...target,
+        lastUsed: {
+          stock: 'thermal_2x2in',
+          template: 'drawer',
+          variant: 'standard',
+          layout: 'single',
+        },
+      },
+    ]);
+    await call(t, url, { as: ibrahim, body: { action: 'remove', ...target } });
+    await call(t, url, { as: ibrahim, body: { action: 'remove', ...target, recordId: spare.id } });
+  });
+
   // catalogue: POST /api/v1/labels/queue
   it('shares the prepared batch across sessions for one user and keeps it until print confirmation', async () => {
     const thing = await createThing(t, ibrahim, home, { name: 'Queue clamp' });

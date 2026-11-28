@@ -108,9 +108,10 @@ flowchart TD
     start --> imageSearch["Search photos by text or example image"]
     imageSearch --> index["Query eligible indexed photos on the server"]
     index --> evidence["Show possible matches with photo evidence"]
-    start --> scan["Scan QR or tap NFC on iPhone"]
+    start --> scan["Scan QR, UPC or NFC on iPhone"]
     scan --> resolve{"Resolve the label with the server or cached codes"}
     resolve -->|"Assigned"| record["Open the item, box or place"]
+    record -->|"UPC match without an RFID tag"| offer["Offer NFC assignment once"]
     resolve -->|"Eligible blank"| claim["Offer to claim the label"]
     resolve -->|"Multiple matches"| matches["Choose a matching record"]
     resolve -->|"Unavailable or unresolved"| status["Show scan status"]
@@ -139,6 +140,8 @@ flowchart TD
     pdf -->|"Share QR and write NFC"| nfc["Inspect a tag for the same label link"]
     choice -->|"Batch"| batch["Open a label batch or prepare one from the print queue"]
     scan["Print queue · Scan an NFC tag"] -->|"Linked record"| queue["Add the record to the print queue"]
+    queue -->|"Optional"| remembered["Use size, template and type from the last confirmed print"]
+    remembered --> batch
     queue --> batch
     batch --> layout["Choose sheet layout or thermal stock"]
     layout --> print["Print or share the batch"]

@@ -795,6 +795,8 @@ export type ThingView = ThingRow & {
   model: string | null;
   serial: string | null;
   barcode: string | null;
+  /** Available on servers that report registered RFID tags. */
+  hasRfidTag?: boolean;
   colour: string | null;
   condition: Condition | null;
   notes: string | null;

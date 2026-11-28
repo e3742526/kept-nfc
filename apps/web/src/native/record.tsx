@@ -91,6 +91,7 @@ import { NativePlacePhotos } from './place-photos';
 import { useNativePrintQueue } from './print-queue';
 import { RecordHistory } from './record-history';
 import { PlaceCreateForm } from './rooms';
+import { StoredUpcTagOffer } from './upc-tag-offer';
 
 export type OpenBox = Destination & LabelBox;
 
@@ -261,6 +262,7 @@ export function RecordScreen({
   pending = [],
   syncing = false,
   online = true,
+  openedFromUpc = false,
   onClose,
   onOpen,
   onCreateBox,
@@ -278,6 +280,7 @@ export function RecordScreen({
   pending?: readonly PendingCapture[];
   syncing?: boolean;
   online?: boolean;
+  openedFromUpc?: boolean;
   onClose: () => void;
   onOpen: (target: Target) => void;
   onCreateBox: (place: Destination) => void;
@@ -495,6 +498,7 @@ export function RecordScreen({
           isContainer: false,
         }
       : null;
+  const upcLabel = labelledItem ?? (box?.shortCode ? box : null);
 
   const browsable = !!box || target.kind === 'place';
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh thumbnails after record mutations.
@@ -842,6 +846,21 @@ export function RecordScreen({
     (online && Boolean(thing || place));
   return (
     <section className="grid gap-4">
+      {openedFromUpc &&
+        online &&
+        !cachedNotice &&
+        !unavailable &&
+        canEdit &&
+        connection.origin.startsWith('https://') &&
+        currentLocation?.effectiveModules?.includes('labels') &&
+        thing?.hasRfidTag === false &&
+        upcLabel && (
+          <StoredUpcTagOffer
+            connection={connection}
+            id={target.id}
+            onAssign={() => onLabel('enroll', upcLabel)}
+          />
+        )}
       <ScreenHeader
         onBack={onClose}
         icon={

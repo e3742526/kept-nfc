@@ -1265,7 +1265,18 @@ describe('KeptPhone mobile workflows', () => {
     const box = env.serverThings.get(env.boxId);
     if (!box) throw new Error('Missing Winter Box fixture');
     const target = { kind: 'thing', recordId: box.id, locationId: box.locationId };
-    const row = { ...target, name: box.name, batchId: null, available: true };
+    const row = {
+      ...target,
+      name: box.name,
+      batchId: null,
+      available: true,
+      lastUsed: {
+        stock: 'thermal_50x20',
+        template: 'drawer',
+        variant: 'standard',
+        layout: 'single',
+      },
+    };
     const queued = vi.fn();
     let items: (typeof row)[] = [];
     let nextQueueRead: Promise<{ items: typeof items }> | undefined;
@@ -1322,13 +1333,24 @@ describe('KeptPhone mobile workflows', () => {
     ).toBeVisible();
     expect(queued).toHaveBeenCalledTimes(2);
 
+    await user.click(screen.getByRole('button', { name: 'Use last print settings' }));
+    expect(queued).toHaveBeenLastCalledWith({
+      action: 'prepare',
+      ...target,
+      stock: 'thermal_50x20',
+      thermal: expect.objectContaining({
+        layout: 'single',
+        options: expect.objectContaining({ template: 'drawer', variant: 'standard' }),
+      }),
+    });
+
     const pendingScan = Promise.withResolvers<TagReading>();
     scan.mockImplementationOnce(() => pendingScan.promise);
     await user.click(scanButton());
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(cancel).toHaveBeenCalledOnce();
     await act(async () => pendingScan.resolve(tag));
-    expect(queued).toHaveBeenCalledTimes(2);
+    expect(queued).toHaveBeenCalledTimes(3);
   });
 
   it('shares the current record label across the advanced tools and follows its replacement', async () => {
@@ -5520,6 +5542,12 @@ describe('KeptPhone mobile workflows', () => {
     await user.type(screen.getByLabelText('UPC digits'), '036000291452');
     await user.click(screen.getByRole('button', { name: 'Check UPC' }));
     expect(await screen.findByText('UPC: 036000291452')).toBeVisible();
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Assign an NFC tag?' })).getByRole(
+        'button',
+        { name: 'Not now' },
+      ),
+    );
 
     const addPicture = screen.getByRole('button', { name: 'Add Picture' });
     const actions = addPicture.closest('.kept-capture-actions');
@@ -5817,6 +5845,7 @@ describe('KeptPhone mobile workflows', () => {
       },
     });
     const request = env.adapters.transport.request;
+    const readChoice = vi.spyOn(env.adapters.outbox, 'getValue');
     const queued = vi.fn();
     let existing: { id: string; locationId: string; kind: 'thing' } | undefined;
     vi.spyOn(env.adapters.transport, 'request').mockImplementation(
@@ -5830,6 +5859,8 @@ describe('KeptPhone mobile workflows', () => {
           queued(options?.body);
           return { items: [] };
         }
+        if (existing && path === inventoryPaths.thing(existing.id))
+          return { ...(await request<ThingView>(connection, path, options)), hasRfidTag: false };
         if (path === capturePaths.syncOps) {
           const body = options?.body as
             | {
@@ -5853,6 +5884,12 @@ describe('KeptPhone mobile workflows', () => {
       await user.click(screen.getByRole('button', { name: 'Check UPC' }));
     };
     await enter('036000291452');
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Assign an NFC tag?' })).getByRole(
+        'button',
+        { name: 'Not now' },
+      ),
+    );
     await user.type(await screen.findByLabelText('Description'), 'UPC fixture');
     await user.click(screen.getByRole('button', { name: 'Save item' }));
     expect(await screen.findByText('Synced: 1')).toBeVisible();
@@ -5863,6 +5900,86 @@ describe('KeptPhone mobile workflows', () => {
     );
     await enter('0036000291452');
     expect(await screen.findByRole('heading', { name: 'UPC fixture' })).toBeVisible();
+    await waitFor(() =>
+      expect(readChoice).toHaveBeenCalledWith(
+        expect.objectContaining({ origin }),
+        `upc-tag-offered:${existing?.id}`,
+      ),
+    );
+    expect(screen.queryByRole('alertdialog', { name: 'Assign an NFC tag?' })).toBeNull();
+  });
+
+  it('offers NFC once for an untagged item opened from Scan and skips a registered tag', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const box = env.serverThings.get(env.boxId);
+    if (!box) throw new Error('Missing Winter Box fixture');
+    const request = env.adapters.transport.request;
+    const readChoice = vi.spyOn(env.adapters.outbox, 'getValue');
+    vi.spyOn(env.adapters.transport, 'request').mockImplementation(async (conn, path, options) => {
+      if (path === capturePaths.scanResolve) {
+        const text = (options?.body as { text?: string } | undefined)?.text;
+        if (text === '012345678905')
+          return { outcome: 'barcode', barcode: { code: text, lookupEnabled: false } };
+        const id = text === '036000291452' ? env.boxId : env.spareBoxId;
+        return { outcome: 'open', target: { kind: 'thing', id, locationId: box.locationId } };
+      }
+      if ([inventoryPaths.thing(env.boxId), inventoryPaths.thing(env.spareBoxId)].includes(path))
+        return {
+          ...(await request<ThingView>(conn, path, options)),
+          hasRfidTag: path === inventoryPaths.thing(env.spareBoxId),
+        };
+      return request(conn, path, options);
+    });
+    const user = userEvent.setup();
+    const view = env.renderApp();
+    async function scan(code: string) {
+      await user.click(
+        within(await screen.findByRole('navigation')).getByRole('button', { name: 'Scan' }),
+      );
+      await user.type(screen.getByLabelText('Type the code'), code);
+      await user.click(screen.getByRole('button', { name: 'Open label' }));
+    }
+    await scan('036000291452');
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Assign an NFC tag?' })).getByRole(
+        'button',
+        { name: 'Assign NFC tag' },
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'Inspect NFC tag' })).toBeVisible();
+
+    view.unmount();
+    readChoice.mockClear();
+    env.renderApp();
+    await scan('036000291452');
+    await screen.findByRole('heading', { name: 'Winter Box' });
+    await waitFor(() =>
+      expect(readChoice).toHaveBeenCalledWith(connection, `upc-tag-offered:${env.boxId}`),
+    );
+    expect(screen.queryByRole('alertdialog', { name: 'Assign an NFC tag?' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await scan('04252614');
+    await screen.findByRole('heading', { name: 'Spare Box' });
+    expect(screen.queryByRole('alertdialog', { name: 'Assign an NFC tag?' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await scan('012345678905');
+    await user.click(await screen.findByRole('button', { name: 'Add item' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Assign an NFC tag?' })).getByRole(
+        'button',
+        { name: 'Assign NFC tag' },
+      ),
+    );
+    expect(screen.getByText('UPC: 012345678905')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Write new NFC tag' })).toBeVisible();
   });
 
   it('gives a new item a scanned blank label or a newly written NFC tag, claimed at sync', async () => {

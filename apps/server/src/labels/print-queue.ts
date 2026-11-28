@@ -1,3 +1,4 @@
+import { LabelPrintSettingsSchema, resolveLabelTemplate, ThermalLayoutSchema } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
 import { actorOf } from '../audit/actor.js';
@@ -19,6 +20,8 @@ export const QueueAction = z.discriminatedUnion('action', [
     locationId: target.locationId,
     kind,
     stock: CreateBatchBody.shape.stock,
+    recordId: target.recordId.optional(),
+    thermal: CreateBatchBody.shape.thermal,
   }),
 ]);
 export const QueueEntry = z.object({
@@ -26,6 +29,7 @@ export const QueueEntry = z.object({
   batchId: z.uuid().nullable(),
   name: z.string().nullable(),
   available: z.boolean(),
+  lastUsed: LabelPrintSettingsSchema.optional(),
 });
 export const QueueResult = z.object({
   items: z.array(QueueEntry),
@@ -34,19 +38,54 @@ export const QueueResult = z.object({
 type Entry = z.infer<typeof QueueEntry>;
 
 export async function readPrintQueue(client: pg.ClientBase): Promise<Entry[]> {
-  const { rows } = await client.query<Entry>(
+  const { rows } = await client.query<
+    Omit<Entry, 'lastUsed'> & {
+      lastStock: string | null;
+      lastTemplate: string | null;
+      lastVariant: string | null;
+      lastLayout: string | null;
+    }
+  >(
     `SELECT q.location_id AS "locationId", q.kind, q.record_id AS "recordId",
             q.batch_id AS "batchId", coalesce(t.name, p.name) AS name,
-            (t.id IS NOT NULL OR p.id IS NOT NULL) AS available
+            (t.id IS NOT NULL OR p.id IS NOT NULL) AS available,
+            last.stock AS "lastStock", last.template AS "lastTemplate",
+            last.variant AS "lastVariant", last.layout AS "lastLayout"
        FROM public.label_print_queue q
        LEFT JOIN public.things t ON q.kind = 'thing' AND t.id = q.record_id
          AND t.location_id = q.location_id AND t.deleted_at IS NULL
        LEFT JOIN public.places p ON q.kind = 'place' AND p.id = q.record_id
          AND p.location_id = q.location_id AND p.deleted_at IS NULL
+       LEFT JOIN LATERAL (
+         SELECT b.stock, coalesce(b.template_key, b.thermal->'options'->>'template') AS template,
+                b.thermal->'options'->>'variant' AS variant, b.thermal->>'layout' AS layout
+           FROM public.short_ids s
+           JOIN public.label_batch_codes c ON c.code = s.code AND c.location_id = s.location_id
+           JOIN public.label_batches b ON b.id = c.batch_id
+          WHERE s.location_id = q.location_id AND s.state = 'assigned'
+            AND (s.thing_id = t.id OR s.place_id = p.id)
+            AND b.printed_confirmed_at IS NOT NULL
+          ORDER BY b.printed_confirmed_at DESC, b.id DESC
+          LIMIT 1
+       ) last ON true
       ORDER BY q.queued_at, q.record_id LIMIT $1`,
     [maxQueueSize],
   );
-  return rows;
+  return rows.map(({ lastStock, lastTemplate, lastVariant, lastLayout, ...row }) => {
+    if (!lastStock || !CreateBatchBody.shape.stock.safeParse(lastStock).success) return row;
+    return {
+      ...row,
+      lastUsed: {
+        stock: lastStock,
+        template: resolveLabelTemplate(
+          lastStock,
+          lastTemplate === 'drawer' ? { template: 'drawer' } : {},
+        ),
+        variant: lastVariant === 'identity' ? 'identity' : 'standard',
+        layout: ThermalLayoutSchema.safeParse(lastLayout).data ?? null,
+      },
+    };
+  });
 }
 
 export async function changePrintQueue(
@@ -66,15 +105,25 @@ export async function changePrintQueue(
   const items = await readPrintQueue(client);
   if (input.action === 'prepare') {
     const group = items.filter((row) => row.locationId === locationId && row.kind === input.kind);
+    const requested = input.recordId?.toLowerCase();
+    const selected = requested ? group.find((row) => row.recordId === requested) : undefined;
+    if (requested && !selected?.available) throw notFound();
     const ready = group.find((row) => row.batchId);
-    if (ready?.batchId) return { items, batchId: ready.batchId };
-    const ids = group.filter((row) => row.available).map((row) => row.recordId);
+    if (ready?.batchId) {
+      if (selected && selected.batchId !== ready.batchId)
+        throw new AppError('conflict', 409, 'Finish the prepared print batch first.');
+      return { items, batchId: ready.batchId };
+    }
+    const ids = selected
+      ? [selected.recordId]
+      : group.filter((row) => row.available).map((row) => row.recordId);
     if (!ids.length) throw notFound();
     const kind = input.kind === 'thing' ? 'things' : 'places';
     const result = await createBatch(ctx, publicUrl, {
       locationId,
       kind,
       stock: input.stock,
+      ...(input.thermal ? { thermal: input.thermal } : {}),
       ...(kind === 'things' ? { thingIds: ids } : { placeIds: ids }),
     });
     if (!('batch' in result)) throw new Error('Print queue did not create a batch');

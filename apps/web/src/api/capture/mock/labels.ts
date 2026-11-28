@@ -4,6 +4,7 @@ import {
   parseDeviceLabel,
   parseDeviceLabelReference,
   parseScan,
+  resolveLabelTemplate,
 } from '@kept/shared';
 /**
  * Mock handlers for label batches, blank sheets, "Printed OK?" and claims (T16). A thing without
@@ -60,7 +61,11 @@ const QUEUE_CAP = 500;
 type QueueTarget = { locationId: string; kind: 'thing' | 'place'; recordId: string };
 type QueueAction =
   | (QueueTarget & { action: 'add' | 'remove' })
-  | (Omit<QueueTarget, 'recordId'> & { action: 'prepare'; stock: string });
+  | (Omit<QueueTarget, 'recordId'> &
+      Pick<CreateLabelBatchBody, 'stock' | 'thermal'> & {
+        action: 'prepare';
+        recordId?: string;
+      });
 
 /** "Garage › Shelf A": the label's path line (unplaced areas included, as the server names them). */
 const pathText = (steps: PathStep[]) => steps.map((s) => s.name).join(' › ');
@@ -113,6 +118,26 @@ export function labelsRoutes(state: MockState): MockRoute[] {
   const queueItems = () =>
     myQueue().map(({ locationId, kind, recordId, batchId }) => {
       const record = queuedRecord({ locationId, kind, recordId });
+      const codes = new Set(
+        cap()
+          .codes.filter((code) => code.target?.id === recordId && code.target.kind === kind)
+          .map((code) => code.code),
+      );
+      if (record?.shortCode) codes.add(record.shortCode);
+      const last =
+        record &&
+        cap()
+          .labelBatches.filter(
+            (batch) =>
+              batch.locationId === locationId &&
+              batch.printedConfirmedAt &&
+              batch.labels.some((label) => codes.has(label.code)),
+          )
+          .sort(
+            (a, b) =>
+              String(b.printedConfirmedAt).localeCompare(String(a.printedConfirmedAt)) ||
+              b.id.localeCompare(a.id),
+          )[0];
       return {
         locationId,
         kind,
@@ -120,6 +145,15 @@ export function labelsRoutes(state: MockState): MockRoute[] {
         batchId,
         name: record?.name ?? null,
         available: record !== undefined,
+        ...(last && {
+          lastUsed: {
+            stock: last.stock,
+            template:
+              last.templateKey ?? resolveLabelTemplate(last.stock, last.thermal?.options ?? {}),
+            variant: last.thermal?.options.variant ?? 'standard',
+            layout: last.thermal?.layout ?? null,
+          },
+        }),
       };
     });
   /** POST /labels/batches, which "Prepare labels" calls as the server's queue calls createBatch. */
@@ -581,14 +615,25 @@ export function labelsRoutes(state: MockState): MockRoute[] {
       const queue = myQueue();
       if (input.action === 'prepare') {
         const group = queue.filter((q) => q.locationId === locationId && q.kind === kind);
+        const selected = input.recordId
+          ? group.find((q) => q.recordId === input.recordId)
+          : undefined;
+        if (input.recordId && (!selected || !queuedRecord(selected))) return notFound();
         const ready = group.find((q) => q.batchId)?.batchId;
-        if (ready) return { items: queueItems(), batchId: ready };
-        const ids = group.filter((q) => queuedRecord(q)).map((q) => q.recordId);
+        if (ready) {
+          if (selected && selected.batchId !== ready)
+            return err(409, 'conflict', 'Finish the prepared print batch first.');
+          return { items: queueItems(), batchId: ready };
+        }
+        const ids = selected
+          ? [selected.recordId]
+          : group.filter((q) => queuedRecord(q)).map((q) => q.recordId);
         if (!ids.length) return notFound();
         const made = createBatch({
           locationId,
           kind: kind === 'thing' ? 'things' : 'places',
           stock: input.stock,
+          ...(input.thermal ? { thermal: input.thermal } : {}),
           ...(kind === 'thing' ? { thingIds: ids } : { placeIds: ids }),
         });
         if (!(made instanceof MockReply) || made.status !== 201) return made;
