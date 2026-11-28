@@ -1165,6 +1165,11 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByText('Destination').closest('.kept-destination')).toHaveTextContent(
       'Home › Garage › Winter Box',
     );
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Snow boots');
+    expect(screen.getByRole('button', { name: 'Save item' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    await saveNewItem(user);
+    expect(await screen.findByText('Saved on device.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     const recentAgain = await screen.findByRole('region', { name: 'Recently used containers' });
     await user.click(await within(recentAgain).findByRole('button', { name: /^Winter Box/ }));
@@ -4154,7 +4159,22 @@ describe('KeptPhone mobile workflows', () => {
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
 
-    // Enroll: occupied tag belonging to Spare Box + interrupted write + Verify recovery.
+    // The combined action shares the selected QR size before it opens any NFC session.
+    const scanTag = vi.spyOn(env.adapters.nfc, 'scanTag');
+    await user.click(screen.getByRole('button', { name: /Label size/ }));
+    await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
+    await user.click(screen.getByRole('button', { name: 'Share QR and write NFC' }));
+    expect(env.events.sharedLabelPdfs).toEqual([
+      { url: `${conn.origin}/l/7KQ4MZ`, name: 'Winter Box', widthMm: 50.8, heightMm: 25.4 },
+    ]);
+    expect(scanTag).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: 'Skip NFC' }));
+    expect(screen.getByRole('button', { name: 'Share QR label PDF' })).toBeEnabled();
+    expect(scanTag).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Share QR and write NFC' }));
+    expect(env.events.sharedLabelPdfs[1]).toEqual(env.events.sharedLabelPdfs[0]);
+
+    // An occupied tag for Spare Box still needs overwrite confirmation and readback.
     env.pushScan(
       {
         status: 'inspected',
@@ -4177,14 +4197,19 @@ describe('KeptPhone mobile workflows', () => {
       },
     );
 
-    await user.click(screen.getByRole('button', { name: 'Inspect NFC tag' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue to NFC' }));
     expect(await screen.findByText(/Currently linked to:/)).toHaveTextContent('Spare Box');
     await user.click(screen.getByRole('button', { name: 'Overwrite NFC tag' }));
     expect(await screen.findByText(/Writing was interrupted/)).toBeInTheDocument();
+    expect(scanTag).toHaveBeenLastCalledWith(
+      conn,
+      expect.objectContaining({ mode: 'write', url: env.events.sharedLabelPdfs.at(-1)?.url }),
+    );
     await user.click(screen.getByRole('button', { name: 'Verify tag now' }));
     expect(
       await screen.findByText('This tag already contains the verified SheepKeep label.'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skip NFC' })).not.toBeInTheDocument();
 
     // Find mode: continuous session handles nonmatch, repeated, offline unresolved, timeout, and match.
     await user.click(screen.getByRole('button', { name: 'Back' }));
@@ -5213,6 +5238,39 @@ describe('KeptPhone mobile workflows', () => {
       }
     },
   );
+
+  it('offers scan and photo search on Home and falls back to text search after an unknown scan', async () => {
+    const origin = 'https://kept.example.com';
+    const env = createFakeEnvironment({
+      initialConnection: {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      },
+    });
+    env.adapters.visualSearch = {
+      status: vi.fn(),
+      upload: vi.fn(),
+      search: vi.fn(),
+      cancel: vi.fn(),
+      thumbnail: vi.fn(),
+    };
+    const user = userEvent.setup();
+    const view = env.renderApp();
+    const photo = await screen.findByRole('button', { name: 'Search with a photo' });
+    await waitFor(() => expect(photo).toBeEnabled());
+    view.unmount();
+    env.setOnline(false);
+    env.renderApp();
+    expect(await screen.findByRole('button', { name: 'Search with a photo' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Identify a label' }));
+    await user.type(screen.getByRole('textbox', { name: 'Type the code' }), '8PQ4MT');
+    await user.click(screen.getByRole('button', { name: 'Open label' }));
+    await user.click(await screen.findByRole('button', { name: 'Search inventory' }));
+    expect(await screen.findByRole('textbox', { name: 'Search' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Find in photos' })).toBeDisabled();
+  });
 
   it('opens photo search from Browse and keeps its result when returning from the matching bin', async () => {
     const connection = {

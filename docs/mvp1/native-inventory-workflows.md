@@ -89,7 +89,17 @@ labels by inventory location and record type, then open a batch to print.
 The app keeps a prepared batch available for retry and removes its entries
 when you confirm they printed successfully.
 
+Open **QR and NFC label** on a saved record to choose its **Label size**. **Share QR and write NFC**
+shares a single-label PDF. After you close the iPhone share sheet, select **Continue to NFC** to
+inspect a tag for the same label link. Approve the write and hold the phone near the tag for
+readback. If readback is interrupted, **Verify tag now** checks the tag before another write.
+**Skip NFC** returns to the label options.
+
 ## Browse contract
+
+The Home search field accepts text and has actions to search with a photo or identify a label.
+Photo search is disabled while offline. When a label is unavailable, the scanner lets you return
+to inventory text search. An eligible blank label keeps its claim action.
 
 Native Browse uses the existing `GET /api/v1/things` list with additive query fields. Repeated `roomId`, `binId`, `tagId`, `typeId`, and `brandId` select alternatives within their dimensions. `all=tagId` requires all selected categories. Active dimensions combine by intersection, or by union with `match=any`. Base visibility, deletion rules and inventory mode requirements apply in either mode.
 

@@ -417,7 +417,7 @@ export function Browse({
           <MessageSquare size={18} aria-hidden />
         </Button>
       </div>
-      <PhotoSearchActions onOpen={onPhotoSearch} />
+      <PhotoSearchActions online={online} onOpen={onPhotoSearch} />
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" aria-expanded={advanced} onPress={() => setAdvanced(!advanced)}>
           <Trans>Filters</Trans>

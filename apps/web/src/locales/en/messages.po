@@ -8473,6 +8473,10 @@ msgstr "Continue scanning"
 msgid "Continue the tour"
 msgstr "Continue the tour"
 
+#: src/native/label-panel.tsx
+msgid "Continue to NFC"
+msgstr "Continue to NFC"
+
 #: src/native/capture-ai.tsx
 msgid "Continue with ChatGPT"
 msgstr "Continue with ChatGPT"
@@ -27178,6 +27182,10 @@ msgid "Share logs"
 msgstr "Share logs"
 
 #: src/native/label-pdf-controls.tsx
+msgid "Share QR and write NFC"
+msgstr "Share QR and write NFC"
+
+#: src/native/label-pdf-controls.tsx
 msgid "Share QR label PDF"
 msgstr "Share QR label PDF"
 
@@ -28133,6 +28141,10 @@ msgstr "Skip for now"
 #: src/routes/_app/locations.new.tsx
 msgid "Skip keeps only Unplaced. You can add rooms later from the location."
 msgstr "Skip keeps only Unplaced. You can add rooms later from the location."
+
+#: src/native/label-panel.tsx
+msgid "Skip NFC"
+msgstr "Skip NFC"
 
 #: src/components/schedules/schedule-row.tsx
 msgid "Skip once"

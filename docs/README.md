@@ -21,6 +21,7 @@
 
 ## Engineering records
 
+- [Implementation and workflow diagrams](IMPLEMENTATION_DIAGRAMS.md)
 - [NFC MVP1 integration contract](mvp1/integration-contract.md) and [qualification status](mvp1/status.md)
 - [Native inventory workflows](mvp1/native-inventory-workflows.md), [iOS handoff](mvp1/ios-handoff.md), and [backend handoff](mvp1/backend-handoff.md)
 - [Visual retrieval plan and measurements](mvp1/visual-retrieval-plan.md)

@@ -48,6 +48,7 @@ and the [upgrade runbook](docs/runbooks/upgrade.md).
 - Build the companion app, set up signing, and test on a device. [iPhone setup](apps/ios/README.md)
 - Configure labels and run backup or restore procedures. [Operator runbooks](docs/README.md#operate-sheepkeep)
 - Set up the development database and run focused checks. [Contributor guide](CONTRIBUTING.md)
+- Follow inventory capture, sync, search, labels, and storage through the app. [Mermaid workflow diagrams](docs/IMPLEMENTATION_DIAGRAMS.md)
 - Find specifications, design references, and qualification records. [Documentation index](docs/README.md)
 
 ## Repository layout

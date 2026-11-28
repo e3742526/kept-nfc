@@ -20,9 +20,11 @@ const sizes: SizeOption[] = [
 export function LabelPdfControls({
   disabled,
   onShare,
+  onShareAndWrite,
 }: {
   disabled: boolean;
   onShare: (size: LabelSize) => void;
+  onShareAndWrite?: (size: LabelSize) => void;
 }) {
   const { t } = useLingui();
   const fmt = useFormat();
@@ -53,6 +55,15 @@ export function LabelPdfControls({
         <Share size={16} aria-hidden />
         <Trans>Share QR label PDF</Trans>
       </Button>
+      {onShareAndWrite && (
+        <Button
+          variant="secondary"
+          isDisabled={disabled}
+          onPress={() => onShareAndWrite({ widthMm: size.widthMm, heightMm: size.heightMm })}
+        >
+          <Trans>Share QR and write NFC</Trans>
+        </Button>
+      )}
     </div>
   );
 }

@@ -29,7 +29,7 @@ import { TextField } from '@/components/ui/text-field';
 import { isolate } from '@/lib/bidi';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
-import type { Connection, FindTagEvent, TagReading } from './bridge';
+import type { Connection, FindTagEvent, LabelPdf, TagReading } from './bridge';
 import { ClaimBinLabel } from './claim-bin-label';
 import type { InventoryCache } from './inventory';
 import { LabelPdfControls } from './label-pdf-controls';
@@ -72,10 +72,12 @@ export function LabelPanel({
   action,
   box,
   canEnroll = false,
+  online = true,
   placeOnly = false,
   onOpen,
   onClose,
   onProgram,
+  onSearchInventory,
   onClearFindTarget,
   onAuthError,
   onBlankTag,
@@ -87,6 +89,7 @@ export function LabelPanel({
   action: 'identify' | 'find' | 'enroll';
   box?: LabelBox;
   canEnroll?: boolean;
+  online?: boolean;
   placeOnly?: boolean;
   /**
    * Place picker only: the place a blank NFC tag scanned here is written for. Undefined means
@@ -96,6 +99,7 @@ export function LabelPanel({
   onOpen: ((target: Target) => void) | ((target: Target) => Promise<string | undefined>);
   onClose: () => void;
   onProgram?: () => void;
+  onSearchInventory?: () => void;
   onClearFindTarget?: () => void;
   onAuthError?: (reason: 'expired' | 'restored') => void;
   /** Scan found a blank NFC tag: start adding an item that gets it as its label. */
@@ -113,10 +117,13 @@ export function LabelPanel({
   const [claim, setClaim] = useState<{ code: string; locationId: string }>();
   const [typed, setTyped] = useState('');
   const [status, setStatus] = useState('');
+  const [offerTextSearch, setOfferTextSearch] = useState(false);
   const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
   const [inspection, setInspection] = useState<TagReading>();
   const [existingOwner, setExistingOwner] = useState<string | null>(null);
   const [unverifiedWrite, setUnverifiedWrite] = useState(false);
+  // The combined flow uses the exact link shared in the PDF, even if the label host changes.
+  const [sharedQrUrl, setSharedQrUrl] = useState<string>();
   const [nfcRegistrationPending, setNfcRegistrationPending] = useState(false);
   const [tagVersion, setTagVersion] = useState(0);
   const [matched, setMatched] = useState(false);
@@ -143,6 +150,7 @@ export function LabelPanel({
   );
   const base = useLabelBase(connection);
   const url = box?.shortCode ? labelUrl(base, box.shortCode) : null;
+  const activeLabelUrl = sharedQrUrl ?? url;
   // The URL a tag gets: on the label address once the server (or the remembered answer) names it.
   const tagUrl = async () =>
     box?.shortCode
@@ -258,6 +266,7 @@ export function LabelPanel({
     inFlight.current = true;
     setBusy(true);
     setStatus('');
+    setOfferTextSearch(false);
     setCandidates([]);
     setMatched(false);
     setBlankForPlace(undefined);
@@ -361,6 +370,7 @@ export function LabelPanel({
       setStatus(t`Multiple records match this code. Choose one to open.`);
       return;
     }
+    if (result.status !== 'unassigned' || !result.claim) setOfferTextSearch(true);
     if (result.status === 'foreign')
       setStatus(t`This tag belongs to a different SheepKeep server.`);
     else if (result.status === 'malformed')
@@ -500,6 +510,7 @@ export function LabelPanel({
       void adapters.nfc.cancelTag().catch(() => {});
     }
     setStatus('');
+    setOfferTextSearch(false);
     setCandidates([]);
     setClaim(undefined);
     setScanMode('qr');
@@ -648,6 +659,26 @@ export function LabelPanel({
     }
   }
 
+  function shareAndWrite(size: Pick<LabelPdf, 'widthMm' | 'heightMm'>) {
+    return run(async () => {
+      const link = await tagUrl();
+      if (!box || !link?.startsWith('https://') || !(await checkAssignment(link))) return;
+      await adapters.media.shareLabelPdf(connection, { url: link, name: box.name, ...size });
+      if (!live.current) return;
+      setInspection(undefined);
+      setExistingOwner(null);
+      setSharedQrUrl(link);
+    });
+  }
+
+  function cancelNfcSetup() {
+    setSharedQrUrl(undefined);
+    setInspection(undefined);
+    setExistingOwner(null);
+    setUnverifiedWrite(false);
+    setStatus('');
+  }
+
   /** A tag holding another label of this box (its numbered label's link, say) is already it. */
   async function holdsThisBox(tag: string) {
     if (!box) return false;
@@ -661,7 +692,7 @@ export function LabelPanel({
     return run(async () => {
       setInspection(undefined);
       setExistingOwner(null);
-      const url = await tagUrl();
+      const url = sharedQrUrl ?? (await tagUrl());
       if (!url || !(await checkAssignment(url))) return;
       const result = await adapters.nfc.scanTag(connection, { mode: 'inspect', url, messages });
       if (!live.current) return;
@@ -669,10 +700,11 @@ export function LabelPanel({
         setStatus(nfcStatus(result));
       } else if (
         result.url === url ||
-        (result.url && (await holdsThisBox(result.url).catch(() => false)))
+        (!sharedQrUrl && result.url && (await holdsThisBox(result.url).catch(() => false)))
       ) {
         if (!live.current) return;
         setUnverifiedWrite(false);
+        setSharedQrUrl(undefined);
         setStatus(t`This tag already contains the verified SheepKeep label.`);
         await registerVerifiedTag(result.url ?? url);
       } else if (!result.writable) {
@@ -692,7 +724,7 @@ export function LabelPanel({
 
   function write() {
     return run(async () => {
-      const url = await tagUrl();
+      const url = sharedQrUrl ?? (await tagUrl());
       if (!url || !inspection?.fingerprint || !(await checkAssignment(url))) return;
       const result = await adapters.nfc.scanTag(connection, {
         mode: 'write',
@@ -705,6 +737,7 @@ export function LabelPanel({
       setExistingOwner(null);
       if (result.status === 'written') {
         setUnverifiedWrite(false);
+        setSharedQrUrl(undefined);
         setStatus(t`SheepKeep tag verified.`);
         await registerVerifiedTag(url);
       } else {
@@ -740,7 +773,7 @@ export function LabelPanel({
       ? t`Identify a label`
       : action === 'find'
         ? t`Find this box`
-        : t`Write NFC tag`;
+        : t`QR and NFC label`;
 
   const headingIcon =
     action === 'identify' ? (
@@ -817,19 +850,24 @@ export function LabelPanel({
       )}
       {action === 'enroll' ? (
         <div className="kept-card justify-items-center">
-          {url && <QrCode value={url} label={t`SheepKeep QR label`} />}
+          {activeLabelUrl && <QrCode value={activeLabelUrl} label={t`SheepKeep QR label`} />}
           {url?.startsWith('https://') && box && (
-            <LabelPdfControls
-              disabled={busy}
-              onShare={(size) =>
-                void run(() =>
-                  adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }),
-                )
-              }
-            />
+            <div className="w-full max-w-xs" hidden={!!sharedQrUrl}>
+              <LabelPdfControls
+                disabled={busy}
+                onShare={(size) =>
+                  void run(() =>
+                    adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }),
+                  )
+                }
+                onShareAndWrite={
+                  canEnroll && online && !inspection && !unverifiedWrite ? shareAndWrite : undefined
+                }
+              />
+            </div>
           )}
           <div className="flex w-full flex-wrap justify-center gap-2">
-            {box && (
+            {box && !sharedQrUrl && (
               <details className="kept-details">
                 <summary>
                   <Trans>Thermal printing</Trans>
@@ -855,10 +893,27 @@ export function LabelPanel({
                 />
               </details>
             )}
-            {canEnroll && url?.startsWith('https://') && (
-              <Button isPending={busy} onPress={() => void inspect()}>
-                <Nfc size={16} aria-hidden />
-                {unverifiedWrite ? <Trans>Verify tag now</Trans> : <Trans>Inspect NFC tag</Trans>}
+            {canEnroll &&
+              activeLabelUrl?.startsWith('https://') &&
+              (!sharedQrUrl || !inspection) && (
+                <Button
+                  isPending={busy}
+                  isDisabled={!online && !!sharedQrUrl}
+                  onPress={() => void inspect()}
+                >
+                  <Nfc size={16} aria-hidden />
+                  {unverifiedWrite ? (
+                    <Trans>Verify tag now</Trans>
+                  ) : sharedQrUrl ? (
+                    <Trans>Continue to NFC</Trans>
+                  ) : (
+                    <Trans>Inspect NFC tag</Trans>
+                  )}
+                </Button>
+              )}
+            {(sharedQrUrl || inspection || unverifiedWrite) && (
+              <Button variant="secondary" isDisabled={busy} onPress={cancelNfcSetup}>
+                <Trans>Skip NFC</Trans>
               </Button>
             )}
           </div>
@@ -888,7 +943,11 @@ export function LabelPanel({
                   <bdi>{inspection.url}</bdi>
                 </p>
               )}
-              <Button isPending={busy} onPress={() => void write()}>
+              <Button
+                isPending={busy}
+                isDisabled={!online && !!sharedQrUrl}
+                onPress={() => void write()}
+              >
                 <Nfc size={16} aria-hidden />
                 {inspection.occupied ? (
                   <Trans>Overwrite NFC tag</Trans>
@@ -1092,6 +1151,17 @@ export function LabelPanel({
         <p role="status" className="rounded-xl bg-sunken p-3 text-ink-2">
           {status}
         </p>
+      )}
+      {action === 'identify' && offerTextSearch && onSearchInventory && (
+        <Button
+          variant="secondary"
+          onPress={() => {
+            stopNfc();
+            onSearchInventory();
+          }}
+        >
+          <Trans>Search inventory</Trans>
+        </Button>
       )}
     </section>
   );

@@ -1632,16 +1632,31 @@ export function Inventory({
               },
             }}
           />
-          {!searchingHome && adapters.visualSearch && (
+          {adapters.visualSearch && (
             <Button
               variant="secondary"
               className="kept-search-action"
               aria-label={t`Search with a photo`}
+              aria-describedby={online ? undefined : 'kept-home-photo-search-offline'}
+              isDisabled={!online}
               onPress={() => openPhotoSearch('photo')}
             >
               <Camera size={18} aria-hidden />
             </Button>
           )}
+          {adapters.visualSearch && !online && (
+            <span id="kept-home-photo-search-offline" className="sr-only">
+              <Trans>Photo search needs a connection.</Trans>
+            </span>
+          )}
+          <Button
+            variant="secondary"
+            className="kept-search-action"
+            aria-label={t`Identify a label`}
+            onPress={() => pushScreen({ kind: 'identify' })}
+          >
+            <QrCode size={18} aria-hidden />
+          </Button>
           <Button
             variant="secondary"
             className="kept-search-action"
@@ -1704,7 +1719,7 @@ export function Inventory({
           )}
           {searchingHome && (
             <>
-              <PhotoSearchActions onOpen={openPhotoSearch} />
+              <PhotoSearchActions online={online} showPhoto={false} onOpen={openPhotoSearch} />
               {canWrite && (
                 <Button
                   variant="secondary"
@@ -1972,6 +1987,7 @@ export function Inventory({
           }}
           onClose={goBack}
           onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
+          onSearchInventory={cache ? () => openBrowse('all') : undefined}
           onBlankTag={
             canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined
           }
@@ -1997,6 +2013,7 @@ export function Inventory({
           cache={cacheForLocation(screen.box.locationId)}
           action={screen.kind}
           box={screen.box}
+          online={online}
           onOpen={open}
           canEnroll={
             authoritativeCache?.locations.some(
