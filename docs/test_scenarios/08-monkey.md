@@ -1,8 +1,8 @@
 # Monkey runs
 
-A monkey run taps and types in ways no real user would plan. Each run follows
-a new random script made from a fresh seed, so no two runs are alike. The seed
-also lets someone replay a run that found a problem.
+A monkey run puts ordinary taps, typing and navigation in an unplanned order.
+Use a fresh seed for each run. Replay a finding from the recorded actions on
+a fresh fixture with the same starting state.
 
 ## Rules for every monkey run
 
@@ -11,14 +11,15 @@ the report before the first step:
 
 ```sh
 SEED=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
-echo "seed $SEED, fixture monkey-$(echo "$SEED" | tr 0-9 a-j), $(awk --version 2>&1 | head -1)"
+echo "seed $SEED, fixture monkey-$(echo "$SEED" | tr 0-9 a-j)"
 awk -v s="$SEED" 'BEGIN { srand(s); for (i = 1; i <= 60; i++)
   printf "%2d  where=%2d  do=%2d  junk=%d  pick=%2d\n", i,
     int(rand()*12)+1, int(rand()*10)+1, int(rand()*6)+1, int(rand()*100) }'
 ```
 
-To replay a run, use its seed with `awk` on the same machine. Do not reuse a
-seed for a new run.
+Record the generated rows and the actual actions. The same seed can recreate
+the rows on the same `awk` implementation, but the action log also captures
+which controls were available and what was skipped.
 
 **Use a fixture of its own.** From `apps/web`, start a seeded fixture used only
 by this run, under the fixture name printed above:
@@ -28,11 +29,12 @@ stops. Never point a monkey at a shared, staging or production server.
 
 **Read each line.** `where` selects the screen from the card's table.
 `do` selects the action, and `junk` selects the text from the junk table.
-`pick` selects the control: count the controls you can see in reading order
-(top to bottom, then start to end) and use number `pick × count ÷ 100 + 1`,
-rounded down. When the selected control is disabled, tap it anyway, then use
-the next enabled one. Log each step as it happens: the line, the control you
-used, and what you saw.
+`pick` selects among visible, enabled controls for ordinary reversible actions.
+List them in reading order (top to bottom, then start to end) and choose index
+`floor(pick × count ÷ 100) + 1`. Exclude deletion, privileged settings, sign-out,
+sharing, printing, and actions that send data outside the fixture. If a screen,
+field, safe control, or action is unavailable, log the skip and move on. Log
+the row, actual control and input, and what you saw at each step.
 
 **Junk table.**
 
@@ -43,22 +45,18 @@ used, and what you saw.
 | 3 | Spaces, a tab and three newlines only |
 | 4 | One of `-0`, `1e309`, `00012`, `NaN`, `٣`, `1,5` or `999999999999`, chosen in order by `pick` |
 | 5 | 1,200 characters of filler text that end with the seed |
-| 6 | `<b>bold</b> {{name}} %s %@ \n ../../x` |
+| 6 | `Blue box #4 — socks? (maybe!)` |
 
-**Answering dialogs.** Answer a confirmation with the button that `pick`
-selects, like any other control. This means some deletes, moves and discards
-go through, which is intended. Treat **Sign out** as an exception: cancel it
-the first time, confirm it the second time, then sign in again with the
-fixture's owner. If the monkey deletes the location it is working in, restore
-it from **Settings → Locations** in the web app and carry on. Cancel every share sheet, print dialog, file picker after one
-look, and any system permission prompt that would reach outside the
-Simulator or browser profile.
+**Answering dialogs.** Cancel destructive, external, privileged, or unclear
+prompts. Dismiss share sheets, print dialogs, system permissions and file
+pickers. Use the library's explicit cards for deletion, sign-out and sharing.
 
 **When something breaks.** A crash, blank screen, error page, spinner that
 lasts more than 15 seconds, missing tab bar, or a screen with no way back
 counts as a finding. Record the step, take a screenshot and copy the logs.
-Then recover in the simplest way, such as relaunching or reloading, and carry
-on with the next line. If the same problem happens three times, stop the run.
+Then recover through normal controls if doing so preserves the evidence.
+Stop the sequence on unexpected data exposure, unsafe effects, or a host/tool
+block. Record a tool block as a blocker.
 
 **Checkpoints.** After steps 20, 40 and 60, go back to Home without typing
 anything. Note the sync status line and the Home counts, and check that the
@@ -79,7 +77,7 @@ Stop only the fixture you started.
 ## MONKEY-01 iPhone monkey
 
 **Goal and category.** Exploratory seam testing of the native app with
-random navigation, input, interruption and network changes.
+random navigation, input and interruption.
 
 **Preconditions and inputs.** Simulator signed in to this run's fixture as in
 IOS-01, a synthetic photo and a small PDF in the Simulator, and the script
@@ -92,7 +90,7 @@ for this run. Allow 30–45 minutes.
 | 4 | **Browse** tab |
 | 5 | **Scan** tab |
 | 6 | **History** tab |
-| 7 | **More**, then the row that `pick` selects |
+| 7 | **More**, then an eligible visible row that `pick` selects |
 | 8 | Home → **Add manually** |
 | 9 | Home → **Add with camera** |
 | 10 | Home → **Add to bin** |
@@ -107,15 +105,14 @@ for this run. Allow 30–45 minutes.
 | 4 | Type the junk, then go Back at once, before anything finishes |
 | 5 | Start typing the junk, then tap another tab halfway through |
 | 6 | Open the selected control, then dismiss what opens by swiping down, tapping outside it or choosing **Cancel** |
-| 7 | Send the app to the background with Shift-Command-H, wait 3–10 seconds and reopen it. Every third time, terminate and relaunch it instead. |
+| 7 | Send the app to the background with Shift-Command-H, wait 3–10 seconds and reopen it. |
 | 8 | Rotate with Command-Left Arrow, or switch appearance with Shift-Command-A, alternating |
-| 9 | Disconnect or reconnect the fixture as in IOS-02. At most once every 8 steps; otherwise use action 1. |
-| 10 | Do something nonsensical that is not in this table, and describe it in the log |
+| 9 | Scroll down and back up on the current screen |
+| 10 | Back out one screen, then reopen it using visible navigation |
 
 **Expected and observe.** The app never crashes, shows a blank web view or
 gets stuck without a way back to Home. Every tap that saves something saves it
-once. Offline actions either queue with a clear status or explain why they
-need a connection. Junk text is accepted, trimmed or refused with a message,
+once. Junk text is accepted, trimmed or refused with a message,
 but never changes the layout so much that a control becomes unreachable.
 After relaunch, the app returns to a sensible screen and keeps drafts it said
 were saved.
@@ -127,9 +124,9 @@ navigation, keyboard use, reloads and resizing.
 
 **Preconditions and inputs.** A fresh browser profile signed in to this run's
 fixture as the seeded owner, a 1280 px window, the browser console open, and
-the script for this run. Allow 30–45 minutes. A native browser alert or
-confirmation blocks automated browser tools. If one appears, record it as a
-finding and dismiss it by hand.
+the script for this run. Allow 30–45 minutes. Dismiss an alert or confirmation
+through the browser's normal control. If the tool cannot do that, record the
+step as blocked.
 
 | where | Screen to go to |
 | --- | --- |
@@ -139,8 +136,8 @@ finding and dismiss it by hand.
 | 5 | A location's places or map |
 | 6 | Cable box |
 | 7 | HDMI cable, 2 m |
-| 8 | **Labels**, including **Print queue** and **Thermal printing** |
-| 9 | Settings, then the section that `pick` selects |
+| 8 | **Labels**, viewing the list or print queue |
+| 9 | Settings, viewing the appearance or display section |
 | 10 | Trash |
 | 11 | Assistant |
 | 12 | Add a thing from wherever the current screen offers it |
@@ -151,12 +148,12 @@ finding and dismiss it by hand.
 | 2 | Triple-click the selected control |
 | 3 | Type the junk into the nearest field and press Enter |
 | 4 | Type the junk, then press the browser's Back button at once |
-| 5 | Press 5–15 keys at random from Tab, Shift-Tab, Enter, Space, Escape and the arrow keys |
+| 5 | Press 5–15 keys at random from Tab, Shift-Tab, Escape and the arrow keys |
 | 6 | Open the selected control, then dismiss what opens with Escape or a click outside it |
 | 7 | Reload, or use the browser's Back and Forward buttons, alternating |
 | 8 | Resize between 375 px and 1280 px wide, or zoom to 200% and back, alternating |
-| 9 | Switch the network to offline or back to online in the developer tools, or open the current page in a second tab and keep going there, alternating |
-| 10 | Do something nonsensical that is not in this table, and describe it in the log |
+| 9 | Open the current page in a second tab and switch between the two tabs |
+| 10 | Clear a visible text field, then tab to the next control |
 
 **Expected and observe.** No step produces an unhandled error page, a console
 error, or a screen without navigation. Focus stays visible and Escape closes

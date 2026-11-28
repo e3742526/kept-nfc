@@ -23,6 +23,7 @@ test. Record the server, account and record identifier at creation. Reversals
 apply only to the marked records or stated seed fixtures. Stop only the
 processes started for the run. Use a fresh browser profile and no production
 service, live data, external inference, or physical NFC programming.
+Exercise visible controls with ordinary inputs and fixture data.
 
 | Order | Cards | Surface |
 | --- | --- | --- |
@@ -33,7 +34,7 @@ service, live data, external inference, or physical NFC programming.
 | 5 | [ADD-01–06](05-iphone-add.md) | One-screen Add item, AI suggestions, Add box contents and destinations |
 | 6 | [LBL-01–04](06-labels.md) | Labels while adding, UPCs, print queue and thermal printer settings |
 | 7 | [HOME-01–03](07-iphone-home.md) | Add to bin, missing items, places and location settings |
-| 8 | [MONKEY-01–02](08-monkey.md) | Random taps, typing, interruptions and network changes from a new seed each run |
+| 8 | [MONKEY-01–02](08-monkey.md) | Seeded random taps, harmless typing, navigation and interruptions through visible controls |
 
 Run every card in order for a full pass. Record observations, results and
 screenshots or reproducible evidence in a separate report under `docs/audits/`.
