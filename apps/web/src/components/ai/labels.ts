@@ -39,6 +39,8 @@ export function useTaskLabel(): (task: LedgerTask) => string {
         return t`Room photos merged`;
       case 'extract_plan':
         return t`Floor plans`;
+      case 'extract_item_lookup':
+        return t`Online item lookup`;
     }
   };
 }
@@ -68,6 +70,8 @@ export function useActionLabel(): (task: LedgerTask) => string {
         return t`Semantic search`;
       case 'connection_test':
         return t`"Test connection"`;
+      case 'extract_item_lookup':
+        return t`Each online item lookup`;
       default:
         return task(x);
     }

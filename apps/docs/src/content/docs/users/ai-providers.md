@@ -87,7 +87,9 @@ some. Under **This month**, a bar per limit shows the spend so far.
   that asks the provider to search the web for the product and return published facts, each
   with its source link, for you to review before anything is saved. It works with OpenAI and
   OpenRouter only, because the search runs at the provider, and the provider may charge for the
-  search on top of the tokens. The usage pages list it as **Photo**.
+  search on top of the tokens. The usage pages list it as **Online item lookup**, counted
+  against the photo budget. SheepKeep prices its tokens only: the provider's search fee isn't in
+  the cost shown.
 
 **AI usage** pages list every call: **My AI usage** for everyone, a location's usage for its admins
 and owner, the account's for its owner, and the instance's under Admin → AI. Each shows totals,

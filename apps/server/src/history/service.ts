@@ -113,7 +113,8 @@ export const HistoryEventSchema = z.object({
   /** A thing's history: an event of a thing merged into it (D36), "merged from <name>". */
   mergedFrom: z.object({ id: z.uuid(), name: z.string().nullable() }).optional(),
   /** Step 6 (D206): an AI call about the thing (`action: 'ai.call'`). */
-  aiCall: CallSummary.extend({ task: z.enum(LEDGER_TASKS) }).optional(),
+  // Any text: a rolled-back release still renders a newer release's tasks (CallSchema).
+  aiCall: CallSummary.extend({ task: z.enum(LEDGER_TASKS).or(z.string()) }).optional(),
 });
 
 export type HistoryEvent = Omit<RenderedAuditEvent, 'actor' | 'entity'> &

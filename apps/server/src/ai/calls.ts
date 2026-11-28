@@ -88,7 +88,9 @@ export const CallSchema = z.object({
   at: z.string(),
   requestId: z.string(),
   attempt: z.number(),
-  task: z.enum(LEDGER_TASKS),
+  // Any text, not only this release's tasks: a release rolled back to reads the ledger a newer
+  // one wrote (CONTRIBUTING: one-version rollback).
+  task: z.enum(LEDGER_TASKS).or(z.string()),
   providerKind: z.enum(PROVIDER_KINDS),
   model: z.string(),
   location: z.object({ id: z.uuid(), name: z.string() }).optional(),

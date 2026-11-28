@@ -1,0 +1,2 @@
+ALTER TABLE "llm_calls" DROP CONSTRAINT "llm_calls_task_chk";--> statement-breakpoint
+ALTER TABLE "llm_calls" ADD CONSTRAINT "llm_calls_task_chk" CHECK ("task" IN ('extract_thing', 'extract_receipt', 'extract_label', 'extract_reading', 'assistant_turn', 'assistant_followup', 'embed_thing', 'embed_query', 'connection_test', 'enrich_aliases', 'extract_room', 'extract_room_merge', 'extract_plan', 'extract_item_lookup'));

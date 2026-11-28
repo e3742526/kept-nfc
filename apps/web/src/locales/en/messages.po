@@ -10951,6 +10951,10 @@ msgstr "Each one is saved and findable on this phone now. AI fills in details af
 msgid "Each one is saved and findable on this phone now. Unnamed ones wait in the Inbox for a name."
 msgstr "Each one is saved and findable on this phone now. Unnamed ones wait in the Inbox for a name."
 
+#: src/components/ai/labels.ts
+msgid "Each online item lookup"
+msgstr "Each online item lookup"
+
 #: src/components/registries/account-switcher.tsx
 msgid "Each owner's locations share one set of types and lists."
 msgstr "Each owner's locations share one set of types and lists."
@@ -20855,6 +20859,10 @@ msgstr "One with a sale still ends sold."
 #: src/routes/signin/code.tsx
 msgid "One-time code"
 msgstr "One-time code"
+
+#: src/components/ai/labels.ts
+msgid "Online item lookup"
+msgstr "Online item lookup"
 
 #: src/native/capture-ai.tsx
 msgid "Online search needs OpenAI or OpenRouter configured for this location."

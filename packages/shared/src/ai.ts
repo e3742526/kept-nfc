@@ -355,6 +355,10 @@ export const LEDGER_TASKS = [
   'extract_room_merge',
   // 1.14.3 (D266): the rooms of a floor plan, read on the map.
   'extract_plan',
+  // 1.14.18 (audit DF-2): a product's published details looked up on the web at capture. Its own
+  // task, so usage doesn't count it as a captured photo; `extract_` keeps it on the extraction
+  // budget (budgetTaskOf, and llm_calls.budget_task's generated expression).
+  'extract_item_lookup',
 ] as const;
 export type LedgerTask = (typeof LEDGER_TASKS)[number];
 

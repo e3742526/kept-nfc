@@ -153,6 +153,13 @@ describe('native online item lookup', () => {
     expect(JSON.stringify(body.input)).toContain('036000291452');
     expect(JSON.stringify(body.input)).toContain('min_age');
     expect(JSON.stringify(body.input)).not.toContain('private_code');
+    // Its own ledger task (audit DF-2): not counted as a captured photo, still on the extraction
+    // budget.
+    const calls = await own<{ task: string; budget_task: string }>(
+      db,
+      `SELECT task, budget_task FROM public.llm_calls ORDER BY at DESC LIMIT 1`,
+    );
+    expect(calls).toEqual([{ task: 'extract_item_lookup', budget_task: 'extraction' }]);
   });
 
   it('rejects viewers, browser-only requests, and an invalid UPC before using the provider', async () => {
