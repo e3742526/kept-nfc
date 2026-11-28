@@ -51,6 +51,9 @@ type Props = {
   cache?: InventoryCache;
   defaultLocationId?: string;
   threadId?: string;
+  /** Sent once as the screen opens, in a new thread (a search that found nothing). */
+  autoAsk?: string;
+  onAutoAsked?: () => void;
   draft: string;
   onDraftChange: (text: string) => void;
   onThreadChange: (id?: string) => void;
@@ -79,6 +82,8 @@ function AssistantConversation({
   cache,
   defaultLocationId,
   threadId,
+  autoAsk,
+  onAutoAsked,
   draft,
   onDraftChange: setDraft,
   onThreadChange,
@@ -237,6 +242,17 @@ function AssistantConversation({
   const recent = threads.data?.items.filter((thread) => thread.title) ?? [];
   const threadLoading = !!threadId && !detail.data;
   const blocked = ask.isPending || live || threadLoading || removeThread.isPending;
+  // A search that found nothing opened this screen with its words (assist-offer.tsx): ask them
+  // once, in the new thread the caller started.
+  const autoAsked = useRef<string>(undefined);
+  const { mutate: askNow } = ask;
+  useEffect(() => {
+    if (!autoAsk || !online || blocked || threadId || autoAsked.current === autoAsk) return;
+    autoAsked.current = autoAsk;
+    onAutoAsked?.();
+    setError(null);
+    askNow(autoAsk);
+  }, [autoAsk, online, blocked, threadId, onAutoAsked, askNow]);
   const text = draft.trim() || (inputs.photo ? t`Describe this photo` : '');
   const applyFeedback = async (changed: boolean) => {
     if (changed) onInventoryChanged();

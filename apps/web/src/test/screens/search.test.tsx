@@ -96,6 +96,31 @@ describe('search', () => {
     expect(type?.parentElement).toHaveTextContent(/Cable.*Home › Office › Desk drawer/);
   });
 
+  it('with nothing found and the assistant on, offers an AI assist that asks at once', async () => {
+    const { user, mock } = await renderApp('/search?q=hmdi', {
+      setup: (m) => {
+        for (const l of m.state.locations) l.effectiveModules = ['labels', 'ai_assistant'];
+      },
+    });
+    expect(await screen.findByText('Would you like an AI assist?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ask the assistant' }));
+    await waitFor(() =>
+      expect(
+        mock.calls.find((c) => c.method === 'POST' && c.path.endsWith('/turns'))?.body,
+      ).toMatchObject({ text: 'hmdi' }),
+    );
+  });
+
+  it('with nothing found and the assistant off, offers no AI assist', async () => {
+    await renderApp('/search?q=hmdi', {
+      setup: (m) => {
+        for (const l of m.state.locations) l.effectiveModules = ['labels'];
+      },
+    });
+    await screen.findByText(/No match for/);
+    expect(screen.queryByText('Would you like an AI assist?')).not.toBeInTheDocument();
+  });
+
   it('with nothing found, says so and offers did-you-mean', async () => {
     const { user, router } = await renderApp('/search?q=hmdi');
     expect(await screen.findByText(/No match for/)).toHaveTextContent('No match for ‘hmdi’');

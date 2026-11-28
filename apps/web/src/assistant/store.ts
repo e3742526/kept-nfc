@@ -19,6 +19,9 @@ export type AssistantUi = {
   draft: string;
   /** Bumped when words are handed over (⌘K), so the composer takes focus with them. */
   handoff: number;
+  /** The draft is to be sent as soon as the conversation can (askAssistant: a search that found
+   * nothing, where the person already said yes to asking). */
+  sendPending: boolean;
   /**
    * The page context the person removed (its key, ./context.ts), so asking from this page sends
    * `context: none`; another page brings its own chip back.
@@ -37,6 +40,7 @@ const INITIAL: AssistantUi = {
   view: 'thread',
   draft: '',
   handoff: 0,
+  sendPending: false,
   removedContext: null,
   floating: false,
 };
@@ -87,6 +91,23 @@ export function openAssistant(question?: string): void {
     ...(state.open ? {} : { floating: false }),
     ...(q ? { threadId: null, draft: q, handoff: state.handoff + 1 } : {}),
   });
+}
+
+/**
+ * Open the assistant and ask `question` at once, in a new thread: the answer to "Would you like
+ * an AI assist?" under a search that found nothing (components/search/results.tsx). The
+ * conversation sends it when it can; if it can't (offline, AI paused), it stays in the composer.
+ */
+export function askAssistant(question: string): void {
+  const q = question.trim().slice(0, 2000);
+  if (!q) return;
+  openAssistant(q);
+  set({ sendPending: true });
+}
+
+/** The conversation took the pending send (sent it, or left it in the composer). */
+export function clearSendPending(): void {
+  if (state.sendPending) set({ sendPending: false });
 }
 
 export function closeAssistant(): void {

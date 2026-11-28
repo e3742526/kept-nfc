@@ -23,7 +23,7 @@ import { assistantOff } from './button';
 import { Composer } from './composer';
 import { contextBody, type PageContext } from './context';
 import { AssistantInputs, AssistantPhotoError, useAssistantInputs } from './inputs';
-import { assistantStore, setDraft, useAssistantUi } from './store';
+import { assistantStore, clearSendPending, setDraft, useAssistantUi } from './store';
 import { ThreadView } from './thread';
 import { useConversation } from './use-turn';
 
@@ -155,6 +155,25 @@ export function Conversation({
       },
     );
   };
+
+  // askAssistant() (a search that found nothing): send the handed-over words once the
+  // conversation can. A reason it can't (offline, off here, paused) leaves them in the composer,
+  // under that reason.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const blocked = !!disabled;
+  const busy = conversation.live || ask.isPending || held || (!!threadId && thread.isPending);
+  useEffect(() => {
+    if (!ui.sendPending) return;
+    const text = ui.draft.trim();
+    if (!text || blocked) {
+      clearSendPending();
+      return;
+    }
+    if (busy) return;
+    clearSendPending();
+    sendRef.current(text);
+  }, [ui.sendPending, ui.draft, blocked, busy]);
 
   // Try Kept (D246): no AI is called; the demo answers from a few written samples.
   const privateNote = TRY ? (

@@ -12,6 +12,7 @@ import { Select, SelectItem } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 import { sep } from '@/lib/format';
 import { usePlatform } from './adapters';
+import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
 import { CategoryEditor } from './category-editor';
@@ -178,6 +179,7 @@ export function Browse({
   onPhotoSearch,
   onRooms,
   onAssistant,
+  onAskAssistant,
   onAuthError,
   onInventoryChanged,
 }: {
@@ -193,6 +195,8 @@ export function Browse({
   onPhotoSearch: (mode: VisualSearchIntent['mode']) => void;
   onRooms: () => void;
   onAssistant: () => void;
+  /** Asks the assistant with these words; absent when it can't answer now. */
+  onAskAssistant?: (question: string) => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
   onInventoryChanged: () => void;
 }) {
@@ -639,6 +643,9 @@ export function Browse({
           <Trans>No matching items</Trans>
         </p>
       )}
+      {count === 0 && f.q.trim() && onAskAssistant ? (
+        <AssistOffer onAsk={() => onAskAssistant(f.q.trim())} />
+      ) : null}
       {error && online ? <p role="alert">{errorText(error)}</p> : null}
       <ul className={f.grid ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
         {rows.map((row) => {

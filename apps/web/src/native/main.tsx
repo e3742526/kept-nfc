@@ -50,6 +50,7 @@ import { sep, useBytes } from '@/lib/format';
 import { setThemePref, type ThemePref, usePrefs, watchSystemTheme } from '@/lib/prefs';
 import { HistoryScreen, type LocalLogEntry, LogsScreen } from './activity';
 import { NativePlatformProvider, usePlatform } from './adapters';
+import { AssistOffer } from './assist-offer';
 import { AssistantScreen } from './assistant';
 import { ScreenHeader } from './back-button';
 import { BoxPhotos } from './box-photos';
@@ -612,6 +613,8 @@ export function Inventory({
   );
   const [assistantThreadId, setAssistantThreadId] = useState<string>();
   const [assistantDraft, setAssistantDraft] = useState('');
+  /** A question to send as the assistant opens: the words of a search that found nothing. */
+  const [assistantAsk, setAssistantAsk] = useState<string>();
   const [preferredLocationId, setPreferredLocationId] = useState<string>();
   const [preferredAI, setPreferredAI] = useState<CaptureAIProvider>();
   const [photoPreferenceLoaded, setPhotoPreferenceLoaded] = useState(false);
@@ -740,6 +743,17 @@ export function Inventory({
   const pushScreen = (next: Screen) => {
     backStack.current = [...backStack.current.slice(-9), screen];
     setScreen(next);
+  };
+  // A search that found nothing can ask the assistant (assist-offer.tsx): online, with the
+  // assistant on in one of the person's locations.
+  const assistantOn =
+    online && !!cache?.locations.some((l) => l.effectiveModules?.includes('ai_assistant'));
+  const askAssistant = (question: string) => {
+    if (!question) return;
+    setAssistantThreadId(undefined);
+    setAssistantDraft('');
+    setAssistantAsk(question);
+    pushScreen({ kind: 'assistant' });
   };
   const goBack = () => {
     const previous = backStack.current.pop();
@@ -1793,9 +1807,12 @@ export function Inventory({
             things.length === 0 &&
             !found?.places.length &&
             !found?.documents.items.length && (
-              <p className="text-ink-2">
-                <Trans>No matching inventory.</Trans>
-              </p>
+              <>
+                <p className="text-ink-2">
+                  <Trans>No matching inventory.</Trans>
+                </p>
+                {assistantOn ? <AssistOffer onAsk={() => askAssistant(query.trim())} /> : null}
+              </>
             )}
         </section>
       )}
@@ -2101,6 +2118,7 @@ export function Inventory({
             setAssistantDraft((draft) => draft || browseFilters.q.trim());
             pushScreen({ kind: 'assistant' });
           }}
+          onAskAssistant={assistantOn ? askAssistant : undefined}
           onRooms={() => pushScreen({ kind: 'rooms' })}
           onInventoryChanged={() => {
             void refresh();
@@ -2116,6 +2134,8 @@ export function Inventory({
           online={online}
           defaultLocationId={defaultLocationId}
           threadId={assistantThreadId}
+          autoAsk={assistantAsk}
+          onAutoAsked={() => setAssistantAsk(undefined)}
           draft={assistantDraft}
           onDraftChange={setAssistantDraft}
           onThreadChange={setAssistantThreadId}

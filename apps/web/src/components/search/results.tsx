@@ -33,6 +33,7 @@ import type {
   VendorResult,
 } from '@/api/inventory/types';
 import { useAllLocations } from '@/api/queries';
+import { askAssistant } from '@/assistant/store';
 import { BuildingIcon, ChevronEndIcon, PersonIcon, SearchIcon } from '@/components/icons';
 import { LabelTape } from '@/components/id-chip';
 import { ListSurface } from '@/components/list-surface';
@@ -157,7 +158,12 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
     return (
       <div className="grid gap-5">
         <SemanticNote semantic={first.semantic} />
-        <NoMatch q={params.q ?? ''} didYouMean={first.didYouMean} onSuggest={onSuggest} />
+        <NoMatch
+          q={params.q ?? ''}
+          didYouMean={first.didYouMean}
+          onSuggest={onSuggest}
+          canAsk={!!locations.data?.some((l) => assistantOn(l))}
+        />
       </div>
     );
 
@@ -506,10 +512,13 @@ function NoMatch({
   q,
   didYouMean,
   onSuggest,
+  canAsk,
 }: {
   q: string;
   didYouMean: string[];
   onSuggest: (q: string) => void;
+  /** The assistant is on in one of the person's locations: offer to ask it instead. */
+  canAsk: boolean;
 }) {
   return (
     <EmptyState
@@ -541,6 +550,28 @@ function NoMatch({
       }
     >
       <Trans>Try fewer words, another spelling, or clear a filter.</Trans>
+      {q.trim() && canAsk ? (
+        <span className="mt-4 grid justify-items-center gap-2">
+          <span className="font-semibold text-ink">
+            <Trans>Would you like an AI assist?</Trans>
+          </span>
+          <Button variant="secondary" size="small" onPress={() => askAssistant(q)}>
+            <Trans>Ask the assistant</Trans>
+          </Button>
+        </span>
+      ) : null}
     </EmptyState>
   );
+}
+
+/** The assistant answers in this location: on after gating where the server says so, else
+ * switched on with a provider (an older server's location). */
+function assistantOn(l: {
+  modules: readonly string[];
+  effectiveModules?: readonly string[] | undefined;
+  providerResolved?: boolean | undefined;
+}): boolean {
+  return l.effectiveModules
+    ? l.effectiveModules.includes('ai_assistant')
+    : l.modules.includes('ai_assistant') && !!l.providerResolved;
 }
