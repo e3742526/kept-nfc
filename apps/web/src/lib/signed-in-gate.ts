@@ -54,9 +54,15 @@ export async function signedInGate({
   const loaded = qc.getQueryData(keys.setup) && qc.getQueryData(keys.me);
   if (!loaded && browserOffline() && (await startFromPhone(qc))) return;
   try {
-    const setup = await qc.ensureQueryData({ queryKey: keys.setup, queryFn: getSetupStatus });
-    if (setup.needed) throw redirect({ to: '/setup', replace: true });
-    await qc.ensureQueryData({ queryKey: keys.me, queryFn: getMe });
+    const setupRequest = qc.ensureQueryData({ queryKey: keys.setup, queryFn: getSetupStatus });
+    // Observe failure immediately but let setup take precedence over a signed-out /me.
+    const sessionRequest = qc.ensureQueryData({ queryKey: keys.me, queryFn: getMe }).then(
+      () => ({ ok: true as const }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    if ((await setupRequest).needed) throw redirect({ to: '/setup', replace: true });
+    const session = await sessionRequest;
+    if (!session.ok) throw session.error;
   } catch (e) {
     if (isApiError(e) && e.code === 'unauthenticated') {
       // D181, D210: a 401 clears the phone's cached copy, even one this tab never opened; the

@@ -10,7 +10,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 import type { Env } from '../config/env.js';
-import { betterAuthTables } from '../db/schema/auth.js';
+import {
+  accountRelations,
+  betterAuthTables,
+  sessionRelations,
+  userRelations,
+} from '../db/schema/auth.js';
 import { cimdFetch } from '../oauth/cimd-fetch.js';
 import { type OAuthServerOptions, oauthPlugins } from '../oauth/plugin.js';
 import { endRefreshTokens } from '../oauth/refresh-tokens.js';
@@ -367,11 +372,12 @@ export function createAuth(deps: AuthDeps) {
         }
       : {}),
     secret: env.KEPT_AUTH_SECRET,
-    database: drizzleAdapter(drizzle(pool, { schema: betterAuthTables }), {
-      provider: 'pg',
-      schema: betterAuthTables,
-      transaction: true,
-    }),
+    database: drizzleAdapter(
+      drizzle(pool, {
+        schema: { ...betterAuthTables, userRelations, sessionRelations, accountRelations },
+      }),
+      { provider: 'pg', schema: betterAuthTables, transaction: true },
+    ),
     emailAndPassword: {
       enabled: true,
       // Links go to the web page, token in the fragment; the reset itself is a POST to
@@ -453,7 +459,8 @@ export function createAuth(deps: AuthDeps) {
     advanced: {
       // Secure cookies (and the __Secure- prefix) exactly when the public URL is https (D181).
       useSecureCookies: https,
-      database: { generateId: () => uuidv7() },
+      // Load the session and its user in one query. The live MFA/deletion lookup still runs.
+      database: { generateId: () => uuidv7(), joins: true },
       // One single-value header that SheepKeep's request conversion always sets from the socket
       // (auth/client-ip.ts). Better Auth's own `trustedProxies` is deliberately not used: it
       // walks X-Forwarded-For without knowing the socket, so a client connecting directly could

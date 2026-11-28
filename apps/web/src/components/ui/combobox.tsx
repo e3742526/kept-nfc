@@ -78,7 +78,7 @@ function ChoiceInput(props: InputProps) {
     const note = () => {
       scrolledAt.current = performance.now();
     };
-    window.addEventListener('scroll', note, true);
+    window.addEventListener('scroll', note, { capture: true, passive: true });
     return () => window.removeEventListener('scroll', note, true);
   }, [isOpen]);
   // A tap brings up the keyboard and the browser scrolls the box clear of it, and React Aria closes
@@ -97,7 +97,7 @@ function ChoiceInput(props: InputProps) {
       now - scrolledAt.current < CLOSED_BY_SCROLL_MS
     )
       state?.open(null, 'manual');
-  });
+  }, [isOpen, state]);
   return (
     <Input
       {...props}

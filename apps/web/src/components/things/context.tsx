@@ -28,7 +28,7 @@ export type ThingCtx = {
   /** The caller's display name (readings "logged by me"). */
   me: string;
   /** Refetch the thing and everything that lists it. */
-  refresh: () => Promise<void>;
+  refresh: (saved?: ThingView) => Promise<void>;
 };
 
 const Ctx = createContext<ThingCtx | null>(null);
@@ -47,7 +47,7 @@ export function makeCtx(
   thing: ThingView,
   location: LocationDetail,
   me: string,
-  refresh: () => Promise<void>,
+  refresh: (saved?: ThingView) => Promise<void>,
 ): ThingCtx {
   const on = new Set<ModuleId>(
     location.effectiveModules ??

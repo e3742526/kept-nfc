@@ -93,6 +93,7 @@ public final class Outbox {
     private let fs = FileManager.default
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private let perFileLimit = 25 * 1024 * 1024
+    public static let stagingChunkLimit = 512 * 1024
     private let chunkLimit = 256 * 1024
     private let cacheQuotaBytes = 32 * 1024 * 1024
 
@@ -164,7 +165,7 @@ public final class Outbox {
 
     public func stage(context: String, draft: String, file: String, offset: Int, data: Data) throws {
         guard UUID(uuidString: file) != nil, offset >= 0, !data.isEmpty,
-              data.count <= chunkLimit, offset <= perFileLimit - data.count
+              data.count <= Self.stagingChunkLimit, offset <= perFileLimit - data.count
         else { throw OutboxError.invalid }
         let folder = try captureFolder(context: context, id: draft, staged: true)
         do {

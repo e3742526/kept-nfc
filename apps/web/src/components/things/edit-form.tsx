@@ -111,10 +111,14 @@ export function useThingEditor() {
       return;
     }
     try {
-      const { auditEvents } = await inventoryApi.updateThing(s.base.id, patch, s.base.rowVersion);
+      const { body: saved, auditEvents } = await inventoryApi.updateThing(
+        s.base.id,
+        patch,
+        s.base.rowVersion,
+      );
       setSession(null);
       setPending(null);
-      await refresh();
+      await refresh(saved);
       offerUndo(
         {
           title: t`Saved`,

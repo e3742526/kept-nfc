@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Env } from '../config/env.js';
 import type { BlobStore, FileStorage } from './blob-store.js';
+import { ImageLimiter } from './derivatives.js';
 import { LocalBlobStore } from './local.js';
 import { createUrlSigner, type UrlSigner } from './signed-url.js';
 import { sweepStaleTemps } from './sweep.js';
@@ -42,6 +43,7 @@ export async function createFileStorage(env: Env): Promise<FileStorage> {
     signer,
     maxFileBytes: env.KEPT_MAX_FILE_MB * MIB,
     imageConcurrency: env.KEPT_IMAGE_CONCURRENCY,
+    imageLimiter: new ImageLimiter(env.KEPT_IMAGE_CONCURRENCY),
     tmpDir,
   };
 }

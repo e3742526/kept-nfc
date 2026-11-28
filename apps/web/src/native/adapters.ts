@@ -85,6 +85,11 @@ export type PlatformSyncQueue = {
     ops: { idempotencyKey: string; item: string }[],
   ): Promise<SyncOpRow[]>;
   list(connection: Connection): Promise<SyncOpRow[]>;
+  listByCapture?(connection: Connection, capture: string): Promise<SyncOpRow[]>;
+  settleBatch?(
+    connection: Connection,
+    answers: { key: string; state: string; result: string }[],
+  ): Promise<void>;
   setState(connection: Connection, seqs: number[], state: string): Promise<void>;
   settle(connection: Connection, key: string, state: string, result: string): Promise<void>;
   /** Takes back ops still `pending` or `blocked`; answers the keys removed. */
@@ -196,7 +201,7 @@ export type PlatformAdapters = {
 const callOutbox = (
   connection: Connection,
   action: string,
-  fields: Record<string, string | number> = {},
+  fields: Record<string, string | number | object[]> = {},
 ) => native.outbox({ context: connection.id, action, ...fields }).catch(networkError);
 
 async function photoJpeg(file: File): Promise<string> {
@@ -374,8 +379,15 @@ export const capacitorAdapters: PlatformAdapters = {
         return JSON.parse(data ?? '[]') as SyncOpRow[];
       },
       async list(connection) {
-        const { data } = await callOutbox(connection, 'queueList');
-        return JSON.parse(data ?? '[]') as SyncOpRow[];
+        const { rows, data } = await callOutbox(connection, 'queueList');
+        return rows ?? (JSON.parse(data ?? '[]') as SyncOpRow[]);
+      },
+      async listByCapture(connection, capture) {
+        const { rows } = await callOutbox(connection, 'queueListByCapture', { capture });
+        return rows ?? [];
+      },
+      async settleBatch(connection, answers) {
+        await callOutbox(connection, 'queueSettleBatch', { answers });
       },
       async setState(connection, seqs, state) {
         await callOutbox(connection, 'queueSetState', { seqs: JSON.stringify(seqs), state });

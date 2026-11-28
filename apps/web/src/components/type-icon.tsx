@@ -10,7 +10,6 @@
  * shipped), so an unknown `tabler:*` falls back to the generic box. Decorative: the row or
  * control that holds the icon carries the name.
  */
-import { IconEngine, IconHanger } from '@tabler/icons-react';
 import {
   AlarmSmoke,
   Archive,
@@ -86,6 +85,39 @@ function KeptSafe(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Keep the stored Tabler references when rendering the two built-in silhouettes locally. */
+function Engine(props: SVGProps<SVGSVGElement>) {
+  return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative; TypeIcon passes aria-hidden
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M3 10v7m0-3h3m4-9h5m-2.5 0v3M6 11h2l2-3h5l2 3h4v7h-3l-1-2h-2v4h-4l-3-3H6z" />
+    </svg>
+  );
+}
+
+function Hanger(props: SVGProps<SVGSVGElement>) {
+  return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative; TypeIcon passes aria-hidden
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M10 6a2 2 0 1 1 4 0c0 2-2 2-2 4l9 5v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2l9-5" />
+    </svg>
+  );
+}
+
 const lucide = (C: LucideIcon): IconComponent => C as unknown as IconComponent;
 
 /** Every built-in icon, by its `set:name` reference. Keep in step with builtin-types.ts. */
@@ -114,7 +146,7 @@ export const STATIC_ICONS: Record<string, IconComponent> = {
   'lucide:car': lucide(Car),
   'lucide:motorbike': lucide(Motorbike),
   'lucide:bike': lucide(Bike),
-  'tabler:engine': IconEngine as unknown as IconComponent,
+  'tabler:engine': Engine,
   'lucide:hard-hat': lucide(HardHat),
   'lucide:shield-plus': lucide(ShieldPlus),
   'lucide:fire-extinguisher': lucide(FireExtinguisher),
@@ -133,7 +165,7 @@ export const STATIC_ICONS: Record<string, IconComponent> = {
   'lucide:layers': lucide(Layers),
   'lucide:door-open': lucide(DoorOpen),
   'lucide:square-dashed': lucide(SquareDashed),
-  'tabler:hanger': IconHanger as unknown as IconComponent,
+  'tabler:hanger': Hanger,
   'lucide:library-big': lucide(LibraryBig),
   'lucide:grid-2x2': lucide(Grid2x2),
   'lucide:rows-3': lucide(Rows3),

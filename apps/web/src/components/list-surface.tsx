@@ -20,7 +20,7 @@
 import type { ListSurface as Surface } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '@/api/inventory/types';
 import {
   DisplayButton,
@@ -134,7 +134,10 @@ export function ListSurface<T>({
 }: ListSurfaceProps<T>) {
   const { t } = useLingui();
   const [list, setList] = useListState();
-  const items = query.data?.pages.flatMap((pg) => pg.items) ?? [];
+  const pages = query.data?.pages;
+  const items = useMemo(() => pages?.flatMap((pg) => pg.items) ?? [], [pages]);
+  // Keep all rows available to browser Find and assistive technology while skipping offscreen layout.
+  const skipOffscreen = items.length >= 100;
   const narrowed = list.q !== '' || Object.keys(list.filters).length > 0;
   const tileSize: TileSize | null = tiles === true ? 'medium' : tiles || null;
 
@@ -274,7 +277,12 @@ export function ListSurface<T>({
                     <li
                       data-list-row=""
                       tabIndex={-1}
-                      className={cn(rowClass, 'grid min-w-0 content-start gap-2 rounded-[10px]')}
+                      className={cn(
+                        rowClass,
+                        'grid min-w-0 content-start gap-2 rounded-[10px]',
+                        skipOffscreen &&
+                          '[content-visibility:auto] [contain-intrinsic-block-size:auto_144px] focus-within:[content-visibility:visible]',
+                      )}
                     >
                       {renderRow(item)}
                     </li>
@@ -287,7 +295,13 @@ export function ListSurface<T>({
                 key={getKey(item)}
                 data-list-row=""
                 tabIndex={-1}
-                className={cn(rowClass, 'border-line not-first:border-t')}
+                className={cn(
+                  rowClass,
+                  'border-line not-first:border-t',
+                  skipOffscreen &&
+                    !head &&
+                    '[content-visibility:auto] [contain-intrinsic-block-size:auto_56px] focus-within:[content-visibility:visible]',
+                )}
               >
                 {head}
                 {isFolded ? null : renderRow(item)}

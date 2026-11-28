@@ -37,6 +37,11 @@ export function isHouseholdChunk(pathname: string): boolean {
   return pathname.startsWith('/assets/household/');
 }
 
+/** Optional IBM Plex subsets outside the offline font set. */
+export function isOptionalFont(pathname: string): boolean {
+  return /^\/assets\/ibm-plex-[^/]+-(?:cyrillic-ext|greek)-[^/]+\.woff2$/.test(pathname);
+}
+
 /** Chunks the worker caches on first use rather than at install. */
 export function isRuntimeCachedChunk(pathname: string): boolean {
   return isIconChunk(pathname) || isLocaleChunk(pathname) || isHouseholdChunk(pathname);

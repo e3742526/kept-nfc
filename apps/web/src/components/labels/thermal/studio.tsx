@@ -53,7 +53,7 @@ import {
   saveThermalPdf,
   ThermalPreview,
 } from './output';
-import { loadThermalPdf, thermalPdf } from './pdf';
+import { thermalPdf } from './pdf';
 import { Choices, PrintNumber, ThermalSettings } from './settings';
 import {
   batchLabels,
@@ -172,10 +172,6 @@ export function ThermalStudio({
   const draftCategory = mode === 'category' || batch ? category.trim() : '';
   const draftContents = contents.trim();
   const spec = printSpec(stock, layout, profile, options, draftCategory, draftContents);
-
-  useEffect(() => {
-    if (online) void loadThermalPdf().catch(() => {});
-  }, [online]);
 
   useEffect(
     () => () => {
@@ -381,20 +377,18 @@ export function ThermalStudio({
   ]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setPdf(null);
     if (selectedDocument) {
-      void thermalPdf(selectedDocument)
+      void thermalPdf(selectedDocument, controller.signal)
         .then((bytes) => {
-          if (active) setPdf(bytes);
+          if (!controller.signal.aborted) setPdf(bytes);
         })
         .catch(() => {
-          if (active) setProblem(t`Couldn’t prepare the PDF.`);
+          if (!controller.signal.aborted) setProblem(t`Couldn’t prepare the PDF.`);
         });
     }
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [selectedDocument, t]);
 
   const show = async (prepared: Prepared, physicalStock = stock) => {

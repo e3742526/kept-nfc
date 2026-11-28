@@ -1,8 +1,16 @@
-import { can, canonicalMoney, type FieldKind, type ModuleId, type Role } from '@kept/shared';
+import {
+  can,
+  canonicalMoney,
+  effectiveModules,
+  type FieldKind,
+  type ModuleId,
+  type Preset,
+  type Role,
+} from '@kept/shared';
 import { sql } from 'drizzle-orm';
 import type { Scope, Tx } from '../db/scope.js';
 import { notFound } from '../http/errors.js';
-import { locationModuleSet } from '../http/modules.js';
+import { configuredLocationModules } from '../http/modules.js';
 
 // Response gates (D13, D110, D116, D157). Money and secret
 // values leave the server only through here:
@@ -57,17 +65,28 @@ const cache = new WeakMap<Scope, Map<string, Promise<Gate>>>();
 async function loadGate(tx: Tx, locationId: string): Promise<Gate> {
   // Read under the caller's own policies: a location they can't see has no membership row for
   // them here, and is a 404 like any row they can't see.
-  const { rows } = await tx.execute<{ role: Role; money_visible_to_viewers: boolean }>(sql`
-    SELECT m.role, l.money_visible_to_viewers
+  const { rows } = await tx.execute<{
+    role: Role;
+    preset: Preset;
+    money_visible_to_viewers: boolean;
+    module: string | null;
+    enabled: boolean | null;
+  }>(sql`
+    SELECT m.role, l.preset, l.money_visible_to_viewers, lm.module, lm.enabled
       FROM public.memberships m
       JOIN public.locations l ON l.id = m.location_id
+      LEFT JOIN public.location_modules lm ON lm.location_id = l.id
      WHERE m.location_id = ${locationId}
        AND m.user_id = kept.current_user_id()
        AND (m.expires_at IS NULL OR m.expires_at > now())`);
   const row = rows[0];
   if (!row) throw notFound();
-  const modules = await locationModuleSet(tx, locationId);
-  if (!modules) throw notFound();
+  const overrides = rows.flatMap((r) =>
+    r.module === null || r.enabled === null ? [] : [{ module: r.module, enabled: r.enabled }],
+  );
+  const modules = effectiveModules(configuredLocationModules(row.preset, overrides), {
+    providerResolved: false,
+  });
   return gateOf({
     locationId,
     role: row.role,

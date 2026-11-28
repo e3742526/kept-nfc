@@ -227,12 +227,12 @@ export async function rowsOf(
   );
   const byId = new Map(rows.map((r) => [r.id, r]));
   const keys = await rowThumbKeys(client, files, rows);
-  const out: ThingRow[] = [];
-  for (const id of ids) {
-    const r = byId.get(id);
-    if (r) out.push(await rowOf(files, keys, r));
-  }
-  return out;
+  return Promise.all(
+    ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [rowOf(files, keys, row)] : [];
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

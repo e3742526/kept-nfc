@@ -246,7 +246,7 @@ const ON_DEMAND_ENTRIES = [
   '/src/components/labels/print-queue.tsx',
   // Open the thermal editor once online to cache it and its optional PDF exporter.
   '/src/components/labels/thermal/studio.tsx',
-  '/pdf-lib/es/index.js',
+  '/src/components/labels/thermal/pdf-renderer.ts',
   '/src/components/hints/driver-kit.ts',
   // 1.x (D250): the spreadsheet view; it reads and writes the server only (sheet/lazy.tsx).
   '/src/components/sheet/sheet-view.tsx',
@@ -500,7 +500,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   // The import's CSV worker (components/import/parse.ts) is on demand like the import itself, and
-  // so is the scan sessions' decoder (camera/scan.worker.ts, #168): cached on first use; where it
+  // so are the thermal PDF exporter and the scan sessions' decoder. Cached on first use; where it
   // can't load (offline before its first use), the scanner decodes on the main thread.
   worker: {
     rolldownOptions: {

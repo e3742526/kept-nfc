@@ -126,7 +126,14 @@ async function ingestChunk(
       const received = await receive(stream, deps.files.tmpDir, deps.files.maxFileBytes);
       tmp = received.file;
       const result = await ingestFile(
-        { pools: deps.pools, files: deps.files, limiter, log: deps.log, jobs: deps.jobs },
+        {
+          pools: deps.pools,
+          files: deps.files,
+          limiter,
+          waitForImage: true,
+          log: deps.log,
+          jobs: deps.jobs,
+        },
         scope,
         {
           file: received.file,
@@ -275,7 +282,7 @@ export async function runHomeboxImport(
       return { ops: plan.ops, look };
     });
 
-    const limiter = new ImageLimiter(Math.max(1, files.imageConcurrency));
+    const limiter = files.imageLimiter ?? new ImageLimiter(Math.max(1, files.imageConcurrency));
     const fileIds = new Map<string, string>();
     const titles = new PaperlessTitles(() =>
       paperlessSource(deps, locationId, look.paperless?.baseUrl),

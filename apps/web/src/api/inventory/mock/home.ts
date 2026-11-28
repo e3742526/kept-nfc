@@ -67,6 +67,17 @@ export function homeRoutes(state: MockState): MockRoute[] {
     thingCount: inv().things.filter((t) => t.locationId === l.id && !t.deletedAt).length,
   });
 
+  const inboxCount = () => {
+    const access = accessOf(state);
+    // open inbox items where you can write (a trashed draft's item is hidden).
+    return state.capture.inbox.filter(
+      (i) =>
+        i.resolvedAt === null &&
+        access.canWrite(i.locationId) &&
+        !(i.thingId && inv().things.find((t) => t.id === i.thingId)?.deletedAt),
+    ).length;
+  };
+
   return [
     // Step 1's location routes (api/mock/server.ts) answer a fixed thingCount; these override
     // them with the live count.
@@ -83,6 +94,7 @@ export function homeRoutes(state: MockState): MockRoute[] {
       const found = state.locations.find((l) => l.id === params.id);
       return found ? counted(found) : notFound();
     }),
+    route('GET', p.homeInboxCount, () => sessionGate(state) ?? { inbox: inboxCount() }),
     route('GET', p.home, () => {
       const gate = sessionGate(state);
       if (gate) return gate;
@@ -97,14 +109,7 @@ export function homeRoutes(state: MockState): MockRoute[] {
       const invitedMember = administers.length === 0;
       const essentialsOnly = state.locations.every((l) => l.preset === 'essentials');
       const hint = (key: string) => inv().hints.find((h) => h.key === key);
-      const access = accessOf(state);
-      // Step 3: open inbox items where you can write (a trashed draft's item is hidden).
-      const inbox = state.capture.inbox.filter(
-        (i) =>
-          i.resolvedAt === null &&
-          access.canWrite(i.locationId) &&
-          !(i.thingId && inv().things.find((t) => t.id === i.thingId)?.deletedAt),
-      ).length;
+      const inbox = inboxCount();
       const printedSet = printedCodesOf(state);
       const unprintedLabels = things.filter(
         (t) => t.shortCode && !printedSet.has(t.shortCode),

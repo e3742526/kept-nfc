@@ -313,7 +313,8 @@ async function applyFiles(s: Session, count: number, originals: Originals): Prom
   const ingest: IngestDeps = {
     pools: s.deps.pools,
     files: s.deps.files,
-    limiter: s.deps.limiter ?? new ImageLimiter(1, 1000),
+    limiter: s.deps.limiter ?? s.deps.files.imageLimiter ?? new ImageLimiter(1, 1000),
+    waitForImage: true,
     log: s.deps.log,
     jobs: s.deps.jobs ?? null,
   };

@@ -106,6 +106,7 @@ export async function placeRoutes(app: KeptApp, deps: InventoryDeps): Promise<vo
   app.get(
     '/api/v1/locations/:locationId/places',
     {
+      compress: { threshold: 1024 },
       schema: {
         params: LocationParams,
         response: {

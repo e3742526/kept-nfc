@@ -228,6 +228,30 @@ describe('S3BlobStore presigned URLs (offline)', () => {
     expect(url.toString()).not.toContain('unit-secret');
   });
 
+  it('reuses inline signatures within a minute without extending their lifetime', async () => {
+    const key = derivativeKey(newId(), 'thumb');
+    const opts = {
+      disposition: 'inline' as const,
+      filename: 'photo.jpg',
+      contentType: 'image/jpeg',
+      expiresIn: 300,
+      reuseExpiry: true,
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-28T12:00:01Z'));
+      const first = await store.signedUrl(key, opts);
+      vi.setSystemTime(new Date('2026-11-28T12:00:59Z'));
+      expect(await store.signedUrl(key, opts)).toBe(first);
+      expect(new URL(first).searchParams.get('X-Amz-Date')).toBe('20261128T120000Z');
+      expect(new URL(first).searchParams.get('X-Amz-Expires')).toBe('300');
+      vi.setSystemTime(new Date('2026-11-28T12:01:00Z'));
+      expect(await store.signedUrl(key, opts)).not.toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([0, -5, 1.5, 86_401])('refuses a lifetime of %j seconds', async (expiresIn) => {
     await expect(
       store.signedUrl(originalKey(newId(), newId()), {

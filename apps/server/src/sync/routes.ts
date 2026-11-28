@@ -191,7 +191,10 @@ export async function syncRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
 
   app.get(
     '/api/v1/sync/snapshot',
-    { schema: { querystring: SnapshotQuery, response: { 200: SnapshotResponse } } },
+    {
+      compress: { threshold: 1024 },
+      schema: { querystring: SnapshotQuery, response: { 200: SnapshotResponse } },
+    },
     async (req) => {
       const { cursor, limit, typesHash, tagsHash } = req.query;
       const state = cursor === undefined ? FIRST_SYNC : verifyCursor(key, cursor);

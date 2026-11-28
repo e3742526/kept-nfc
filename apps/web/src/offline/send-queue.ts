@@ -24,6 +24,7 @@ export type SendStore = Pick<
   SyncStore,
   'entries' | 'unuploadedSeqs' | 'setState' | 'settle' | 'clearOutdated'
 > & {
+  settleMany?(results: SyncOpResult[]): Promise<void>;
   addNotice(notice: Omit<SyncNotice, 'id' | 'at'>): Promise<void>;
 };
 
@@ -89,7 +90,8 @@ export async function sendQueue(
       max,
     );
     let send = batch.send;
-    for (const e of batch.parentDropped) await store.settle(localDrop(e, 'parent_dropped'));
+    const dropped = batch.parentDropped.map((e) => localDrop(e, 'parent_dropped'));
+    if (dropped.length) await settleMany(store, dropped);
     if (send.length === 0) {
       const blocked = all.some((e) => e.state === 'blocked');
       return blocked ? (opts.blockedCode?.() ?? 'client_outdated') : null;
@@ -133,11 +135,8 @@ export async function sendQueue(
     }
     opts.onAnswered?.();
     await store.clearOutdated();
-    const answered = new Set<string>();
-    for (const r of res.results) {
-      await store.settle(r);
-      answered.add(r.idempotencyKey);
-    }
+    await settleMany(store, res.results);
+    const answered = new Set(res.results.map((r) => r.idempotencyKey));
     const unanswered = send.filter((e) => !answered.has(e.idempotencyKey));
     if (unanswered.length > 0) {
       // The server stopped part-way (a 500 in one op): the rest go again, same keys.
@@ -148,4 +147,9 @@ export async function sendQueue(
       throw new ApiError(500, 'internal', 'The server answered part of the batch.');
     }
   }
+}
+
+async function settleMany(store: SendStore, results: SyncOpResult[]): Promise<void> {
+  if (store.settleMany) await store.settleMany(results);
+  else for (const result of results) await store.settle(result);
 }

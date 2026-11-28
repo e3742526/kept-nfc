@@ -22,7 +22,7 @@ import { api } from '@/api/client';
 import { inventoryPaths } from '@/api/inventory/paths';
 import { inventoryApi, inventoryKeys, usePlace } from '@/api/inventory/queries';
 import type { AttachmentView, BuiltinPlaceKind, PlaceView } from '@/api/inventory/types';
-import { useLocation } from '@/api/queries';
+import { useRecordLocation } from '@/api/queries';
 import type { LocationDetail } from '@/api/types';
 import { captureRoomSearch } from '@/components/capture/links';
 import { OwnCodesSection } from '@/components/codes/own-codes';
@@ -138,7 +138,7 @@ function PlaceScreen({ id, param }: { id: string; param: string }) {
   const { t } = useLingui();
   const place = usePlace(id);
   useCanonicalAddress('place', param, place.data);
-  const location = useLocation(place.data?.locationId ?? '');
+  const location = useRecordLocation(place.data?.locationId);
   // Offline, or the server out of reach: the phone's copy, "as of last sync".
   const offline = useOfflinePage(place);
   if (offline) return <OfflinePlacePage id={id} />;
@@ -148,13 +148,13 @@ function PlaceScreen({ id, param }: { id: string; param: string }) {
         <ErrorState error={place.error} onRetry={() => void place.refetch()} />
       </Page>
     );
-  if (place.isPending || location.isPending)
+  if (!place.data || (!location.data && !location.error))
     return (
       <Page title={t`Place`} back="/">
         <LoadingRows />
       </Page>
     );
-  if (location.error)
+  if (!location.data)
     return (
       <Page title={t`Place`} back="/">
         <ErrorState error={location.error} onRetry={() => void location.refetch()} />

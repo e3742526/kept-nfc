@@ -25,7 +25,7 @@ import { ImageLimiter } from '../storage/derivatives.js';
 // An early trial showed an SVG rendered
 // from a buffer loads no external, `file:` or relative resource, refuses external entities and
 // entity expansion, and fails a huge canvas on `limitInputPixels`; anything sharp can't render
-// is a 415. Rendering runs in its own image limiter (one at a time).
+// is a 415. Rendering uses the process's image limiter.
 //
 // Set and removed by the account's admins (0058's policies), who manage its brands; read by
 // whoever sees its brands. Each change is an account-level `brand` event (0044's policy lets an
@@ -98,7 +98,7 @@ const view = (brandId: string, r: LogoRow): BrandLogo => ({
 
 export async function logoRoutes(app: KeptApp, deps: InventoryDeps): Promise<void> {
   const { pools } = deps;
-  const limiter = new ImageLimiter(1);
+  const limiter = deps.files?.imageLimiter ?? new ImageLimiter(1);
 
   app.get('/api/v1/brands/:id/logo', { schema: { params: Id } }, async (req, reply) => {
     const brandId = req.params.id.toLowerCase();

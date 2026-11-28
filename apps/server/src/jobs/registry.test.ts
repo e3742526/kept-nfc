@@ -164,10 +164,12 @@ describe('a tenant job', () => {
     const name = `tenant-many-${randomUUID()}`;
     await boss.createQueue(name);
     let reads = 0;
+    let inserts = 0;
     await withScope(db.pools.app, { userId: a.userId, mfa: false }, async (_tx, client) => {
       const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
       (client as unknown as { query: unknown }).query = (...args: unknown[]) => {
         if (String(args[0]).includes("current_setting('app.user_id'")) reads += 1;
+        if (/INSERT INTO pgboss\.job/.test(String(args[0]))) inserts += 1;
         return query(...args);
       };
       try {
@@ -180,6 +182,7 @@ describe('a tenant job', () => {
       }
     });
     expect(reads).toBe(1);
+    expect(inserts).toBe(1);
     const { rows } = await db.pools.system.query<{ key: string; data: unknown }>(
       'SELECT singleton_key AS key, data FROM pgboss.job WHERE name = $1 ORDER BY singleton_key',
       [name],
@@ -248,7 +251,7 @@ describe('policies and schedules', () => {
       'reminder-digest': '*/15 * * * *',
       'purge-exports': '23 * * * *',
       'prune-imports': '53 3 * * *',
-      'assistant-maintenance': '15 3 * * *',
+      'assistant-maintenance': '*/10 * * * *',
       'embed-backfill': '30 * * * *',
       'ops-watch': '37 * * * *',
       // Hourly; it asks GitHub once a day at this instance's own hour (updates/job.ts).
@@ -376,6 +379,7 @@ describe('policies and schedules', () => {
       retryDelay: 30,
       retryBackoff: true,
       expireInSeconds: 90,
+      pollingIntervalSeconds: 15,
     });
     expect(JOB_POLICIES['embed-backfill']).toEqual({
       retryLimit: 3,

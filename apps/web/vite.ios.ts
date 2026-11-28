@@ -39,5 +39,29 @@ export default defineConfig({
     babel({ presets: [linguiTransformerBabelPreset({ linguiConfig }, { configPath })] }),
     tailwindcss(),
   ],
+  css: {
+    postcss: {
+      plugins: [
+        {
+          postcssPlugin: 'native-woff2',
+          AtRule: {
+            'font-face': (face) => {
+              face.walkDecls('src', (source) => {
+                if (!source.value.includes('ibm-plex-') || !source.value.includes('.woff2')) return;
+                if (/-(?:cyrillic-ext|greek)-/.test(source.value)) {
+                  face.remove();
+                  return false;
+                }
+                source.value = source.value.replace(
+                  /,\s*url\([^)]*\.woff\)\s*format\([^)]*\)/g,
+                  '',
+                );
+              });
+            },
+          },
+        },
+      ],
+    },
+  },
   build: { outDir: path('./dist-ios'), emptyOutDir: true, assetsInlineLimit: 0 },
 });

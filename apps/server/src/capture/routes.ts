@@ -94,8 +94,7 @@ export async function captureRoutes(app: KeptApp, deps: InventoryDeps): Promise<
     if (!deps.files) throw new AppError('internal', 503, 'File storage is not configured.');
     return deps.files;
   };
-  // Its own small queue: a phone's display is at most a 2048 px JPEG, cheap next to an upload's.
-  const limiter = new ImageLimiter(1);
+  const limiter = deps.files?.imageLimiter ?? new ImageLimiter(1);
 
   app.post(
     '/api/v1/captures',

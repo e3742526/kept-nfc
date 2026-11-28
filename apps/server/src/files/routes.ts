@@ -170,7 +170,7 @@ export async function fileRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
     if (!files) throw new AppError('internal', 503, 'File storage is not configured.');
     return files;
   };
-  const limiter = new ImageLimiter(files?.imageConcurrency ?? 1);
+  const limiter = files?.imageLimiter ?? new ImageLimiter(files?.imageConcurrency ?? 1);
   const slots = new UploadSlots();
 
   // --- the upload, in a context of its own: its body is the raw stream, whatever its type ----

@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/check-bundle.mjs",
-    "build:ios": "vite build --config vite.ios.ts",
+    "build": "vite build && node scripts/check-bundle.mjs && node scripts/precompress.mjs",
+    "build:ios": "vite build --config vite.ios.ts && node scripts/check-ios-bundle.mjs",
     "preview": "vite preview",
     "build:demo": "VITE_KEPT_DEMO=1 vite build --outDir dist-demo",
     "preview:demo": "vite preview --outDir dist-demo",
@@ -30,7 +30,6 @@
     "@lingui/react": "6.8.0",
     "@serwist/window": "9.5.12",
     "@simplewebauthn/browser": "13.3.0",
-    "@tabler/icons-react": "3.48.0",
     "@tanstack/react-query": "5.103.2",
     "@tanstack/react-router": "1.170.39",
     "@visx/axis": "4.0.0",

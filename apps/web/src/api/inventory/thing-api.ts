@@ -143,24 +143,57 @@ export const useTypeDetail = (id: string | null) =>
     enabled: !!id,
   });
 
+/** Negative and unscoped location filters can still include the write. */
+export function queryIncludesLocation(
+  queryKey: readonly unknown[],
+  locations: ReadonlySet<string>,
+): boolean {
+  for (const part of queryKey) {
+    if (!part || typeof part !== 'object' || !('locationId' in part)) continue;
+    if ('not' in part && Array.isArray(part.not) && part.not.includes('locationId')) return true;
+    const filter = part.locationId;
+    if (typeof filter === 'string' && filter) return locations.has(filter);
+    if (Array.isArray(filter) && filter.length) return filter.some((id) => locations.has(id));
+  }
+  return true;
+}
+
 /**
  * Everything a thing write can change: the thing, the lists, search and history. `gone` is a
  * thing the write ended (trashed, turned into a place): its own queries go stale without a refetch
  * (`ownQueries`), so the page can move on at once.
  */
-function invalidateThing(qc: QueryClient, id?: string, gone?: string): Promise<unknown> {
+function invalidateThing(
+  qc: QueryClient,
+  id?: string,
+  gone?: string,
+  saved?: ThingView,
+): Promise<unknown> {
   const own = gone ? ownQueries(gone) : () => false;
-  const rest = (queryKey: readonly unknown[]) =>
-    qc.invalidateQueries({ queryKey, predicate: (q) => !own(q) });
+  const locations = saved ? new Set([saved.locationId]) : null;
   return Promise.all([
-    rest(keys.things.all),
-    rest(keys.places.all),
+    qc.invalidateQueries({
+      predicate: (q) => {
+        const key = q.queryKey;
+        const root = key[0];
+        if (own(q) || (locations && !queryIncludesLocation(key, locations))) return false;
+        if (root === 'things') {
+          if (saved && key[1] === 'detail' && key[2] === saved.id) return false;
+          if (saved && (key[1] === 'history' || key[1] === 'attachments')) return key[2] === id;
+          return true;
+        }
+        if (root === 'places' && key[1] === 'tree' && locations && typeof key[2] === 'string')
+          return locations.has(key[2]);
+        return (
+          root === 'places' ||
+          root === 'search' ||
+          root === 'home' ||
+          root === 'meters' ||
+          root === 'activity'
+        );
+      },
+    }),
     ...(gone ? [qc.invalidateQueries({ predicate: own, refetchType: 'none' })] : []),
-    qc.invalidateQueries({ queryKey: ['search'] }),
-    qc.invalidateQueries({ queryKey: keys.home }),
-    qc.invalidateQueries({ queryKey: ['meters'] }),
-    qc.invalidateQueries({ queryKey: ['activity'] }),
-    ...(id ? [qc.invalidateQueries({ queryKey: keys.things.history(id) })] : []),
   ]);
 }
 
@@ -168,8 +201,15 @@ function invalidateThing(qc: QueryClient, id?: string, gone?: string): Promise<u
 export function useInvalidateThing() {
   const qc = useQueryClient();
   return useCallback(
-    async (id?: string) => {
-      await invalidateThing(qc, id);
+    async (id?: string, saved?: ThingView) => {
+      if (saved) {
+        const queryKey = keys.things.detail(saved.id);
+        await qc.cancelQueries({ queryKey, exact: true });
+        qc.setQueryData<ThingView>(queryKey, (current) =>
+          current && current.rowVersion > saved.rowVersion ? current : saved,
+        );
+      }
+      await invalidateThing(qc, id, undefined, saved);
     },
     [qc],
   );

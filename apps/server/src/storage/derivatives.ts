@@ -96,8 +96,9 @@ export class ImageLimiter {
     return this.#active;
   }
 
-  async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.full) throw new ImageBusyError();
+  async run<T>(fn: () => Promise<T>, waitForBackgroundJob = false): Promise<T> {
+    // A worker already runs one image at a time. Keep it queued when uploads reach their limit.
+    if (this.full && !waitForBackgroundJob) throw new ImageBusyError();
     if (this.#active >= this.size) {
       await new Promise<void>((resolve) => this.#waiting.push(resolve));
     } else {

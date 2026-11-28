@@ -20,8 +20,9 @@
 import { INBOX_KEYMAP, type InboxAction, type InboxKind } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { liveQuery } from 'dexie';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox, Dialog, DialogTrigger, Popover, Radio, RadioGroup } from 'react-aria-components';
 import { captureApi, captureKeys, useInbox } from '@/api/capture/queries';
@@ -37,7 +38,7 @@ import { EmptyState, Notice } from '@/components/page';
 import { usePlaceName } from '@/components/places/labels';
 import { Button, buttonClass } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
-import { sep, useFormat } from '@/lib/format';
+import { conjunctionList, sep, useFormat } from '@/lib/format';
 import { useKeyHints } from '@/lib/key-hints';
 import { useLocationName } from '@/lib/labels';
 import { useMediaQuery } from '@/lib/media';
@@ -642,7 +643,8 @@ function useRowStatus() {
     if (item.kind !== 'draft') return kindLabels[item.kind].pill;
     const waiting = item.suggestions ?? [];
     if (waiting.length) {
-      const list = new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(
+      const list = conjunctionList(
+        i18n.locale,
         waiting.map((s) => fieldName(s.field)),
       );
       return t`To confirm: ${list}`;
@@ -771,12 +773,14 @@ function ShortcutsButton() {
 /** Captures on this phone the server hasn't had yet: readable, not reviewable. */
 function LocalDrafts({ local }: { local: LocalQueue }) {
   const { t } = useLingui();
-  const pending = useQuery({
-    queryKey: ['offline', 'pending-captures'],
-    queryFn: () => local.pending(),
-    refetchInterval: 5000,
-  });
-  const drafts = (pending.data ?? []).filter((e) => e.op === 'create_thing');
+  const [drafts, setDrafts] = useState<Awaited<ReturnType<LocalQueue['pending']>>>([]);
+  useEffect(() => {
+    // Dexie observes the indexed queue across tabs, including drafts arriving between sync runs.
+    const subscription = liveQuery(async () =>
+      (await local.pending()).filter((e) => e.op === 'create_thing'),
+    ).subscribe({ next: setDrafts, error: () => setDrafts([]) });
+    return () => subscription.unsubscribe();
+  }, [local]);
   if (drafts.length === 0) return null;
   return (
     <section aria-label={t`On this phone · waiting to sync`} className="grid gap-2">

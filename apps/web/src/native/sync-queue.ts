@@ -66,7 +66,9 @@ export class NativeSyncQueue implements SendStore {
   /** The queued ops of one capture, by idempotency key. */
   async ofCapture(capture: string): Promise<Map<string, QueueEntry>> {
     const id = capture.toLowerCase();
-    const rows = (await this.rows.list(this.connection)).filter((row) => row.capture === id);
+    const rows = this.rows.listByCapture
+      ? await this.rows.listByCapture(this.connection, id)
+      : (await this.rows.list(this.connection)).filter((row) => row.capture === id);
     return new Map(rows.map((row) => [row.idempotencyKey, toEntry(row)]));
   }
 
@@ -83,6 +85,21 @@ export class NativeSyncQueue implements SendStore {
 
   async settle(result: SyncOpResult, state: QueueState = result.outcome): Promise<void> {
     await this.rows.settle(this.connection, result.idempotencyKey, state, JSON.stringify(result));
+  }
+
+  async settleMany(results: SyncOpResult[]): Promise<void> {
+    if (!this.rows.settleBatch) {
+      for (const result of results) await this.settle(result);
+      return;
+    }
+    for (let at = 0; at < results.length; at += STATE_BATCH) {
+      const answers = results.slice(at, at + STATE_BATCH).map((result) => ({
+        key: result.idempotencyKey,
+        state: result.outcome,
+        result: JSON.stringify(result),
+      }));
+      await this.rows.settleBatch(this.connection, answers);
+    }
   }
 
   /** The app shows a failed capture on the capture itself, not as a sync notice. */

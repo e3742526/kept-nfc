@@ -40,7 +40,7 @@ export const JOB_POLICIES = {
   },
   // Rebuilds search and path caches for a location, sent by requests (a type
   // rename, a registry merge) and by `kept admin`; large locations take a while.
-  reindex: { ...MAINTENANCE, expireInSeconds: 900 },
+  reindex: { ...MAINTENANCE, expireInSeconds: 900, pollingIntervalSeconds: 15 },
   // Empties the trash and purges deleted locations and unattached files, daily;
   // a big backlog takes a while, and the next day's run carries on where it stopped.
   purge: { ...MAINTENANCE, expireInSeconds: 1800 },
@@ -106,8 +106,20 @@ export const JOB_POLICIES = {
   // paid call is never repeated; 200 s covers the turn's 180 s bound (TURN_LIMITS).
   'assistant-turn': { retryLimit: 1, retryDelay: 5, retryBackoff: false, expireInSeconds: 200 },
   // A thing's embedding: one provider request, like an extraction's.
-  'embed-thing': { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 90 },
-  'visual-index': { retryLimit: 2, retryDelay: 30, retryBackoff: true, expireInSeconds: 90 },
+  'embed-thing': {
+    retryLimit: 3,
+    retryDelay: 30,
+    retryBackoff: true,
+    expireInSeconds: 90,
+    pollingIntervalSeconds: 15,
+  },
+  'visual-index': {
+    retryLimit: 2,
+    retryDelay: 30,
+    retryBackoff: true,
+    expireInSeconds: 90,
+    pollingIntervalSeconds: 15,
+  },
   // Hourly and on demand: the backlog of things without a current vector, in batches.
   'embed-backfill': { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 },
   // A write's fan-out to the location's webhooks: rows and jobs only, no HTTP.

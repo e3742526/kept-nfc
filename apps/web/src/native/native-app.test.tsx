@@ -1149,7 +1149,7 @@ describe('KeptPhone mobile workflows', () => {
       within(recent).getByText('Containers you open or add items to will appear here.'),
     ).toBeVisible();
     await openWinterBox(user);
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: 'Back' }));
     await user.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Home' }));
     expect(
       await within(screen.getByRole('region', { name: 'Recently used containers' })).findByRole(
@@ -1162,7 +1162,7 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     const offline = await screen.findByRole('region', { name: 'Recently used containers' });
     await user.click(await within(offline).findByRole('button', { name: 'Add to Winter Box' }));
-    expect(screen.getByText('Destination').closest('.kept-destination')).toHaveTextContent(
+    expect((await screen.findByText('Destination')).closest('.kept-destination')).toHaveTextContent(
       'Home › Garage › Winter Box',
     );
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Snow boots');
@@ -1189,7 +1189,7 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add to container' }));
     await user.click(await screen.findByRole('button', { name: 'Add to Winter Box' }));
-    expect(screen.getByText('Destination').closest('.kept-destination')).toHaveTextContent(
+    expect((await screen.findByText('Destination')).closest('.kept-destination')).toHaveTextContent(
       'Winter Box',
     );
   });
@@ -1239,7 +1239,7 @@ describe('KeptPhone mobile workflows', () => {
 
     await openSettings(user);
     await user.click(screen.getByRole('button', { name: 'Printer settings' }));
-    expect(screen.getByRole('heading', { name: 'Printer settings' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Printer settings' })).toBeVisible();
     expect(niimbot).toHaveBeenCalledWith(connection);
     await user.click(await screen.findByRole('button', { name: 'Find nearby printers' }));
     await user.click(await screen.findByRole('button', { name: device.name }));
@@ -1248,7 +1248,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
-    await user.click(screen.getByRole('button', { name: 'Thermal printing' }));
+    await user.click(await screen.findByRole('button', { name: 'Thermal printing' }));
     const printer = await screen.findByRole('button', { name: /Printer profile$/ });
     await waitFor(() => expect(printer).toHaveTextContent(device.name));
   });
@@ -1515,7 +1515,7 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: /Places$/ }));
-    await user.click(screen.getByRole('button', { name: /^Garage/ }));
+    await user.click(await screen.findByRole('button', { name: /^Garage/ }));
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
     expect(await screen.findByText(code)).toBeInTheDocument();
     expect(issue).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }));
@@ -2185,7 +2185,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(tabs.at(-1)).toHaveTextContent('More');
     await user.click(await screen.findByRole('button', { name: 'Assistant' }));
     expect(screen.queryByRole('button', { name: /^Location/ })).not.toBeInTheDocument();
-    const question = screen.getByRole('textbox', { name: 'Ask the assistant' });
+    const question = await screen.findByRole('textbox', { name: 'Ask the assistant' });
     await user.type(question, 'Add two socket wrenches');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Socket wrench')).toBeVisible();
@@ -5074,7 +5074,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard draft' }),
     );
-    expect(screen.queryByLabelText('Description')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText('Description')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Add container' })).toHaveAttribute(
       'aria-pressed',
       'true',

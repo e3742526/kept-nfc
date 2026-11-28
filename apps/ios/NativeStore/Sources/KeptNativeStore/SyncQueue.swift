@@ -104,6 +104,15 @@ extension Outbox {
         )
     }
 
+    /// Only the queued ops belonging to this capture, using the context/capture index.
+    public func syncOps(context: String, capture: String) throws -> [SyncOpRow] {
+        guard validContext(context), validCapture(capture) else { throw OutboxError.invalid }
+        return try query(
+            "SELECT \(Self.syncColumns) FROM sync_ops WHERE context = ? AND capture = ? ORDER BY seq",
+            [context, capture.lowercased()], map: syncRow
+        )
+    }
+
     /// Moves ops between the unanswered states. Answers go through `settleSyncOp`.
     public func setSyncOpState(context: String, seqs: [Int], state: String) throws {
         guard validContext(context), let next = SyncOpState(rawValue: state),
@@ -131,6 +140,16 @@ extension Outbox {
         try sql("""
             UPDATE sync_ops SET state = ?, result = ? WHERE context = ? AND idempotency_key = ?
             """, [answer.rawValue, result, context, idempotencyKey])
+    }
+
+    /// Store a server batch atomically. An interruption keeps its original replay keys.
+    public func settleSyncOps(context: String, answers: [(key: String, state: String, result: String)]) throws {
+        guard validContext(context), answers.count <= Self.syncBatchLimit else { throw OutboxError.invalid }
+        try transaction {
+            for answer in answers {
+                try settleSyncOp(context: context, idempotencyKey: answer.key, state: answer.state, result: answer.result)
+            }
+        }
     }
 
     /// Takes back ops the server has never seen (`pending` or `blocked`), and answers the keys

@@ -951,7 +951,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 case "stage":
                     guard let id = call.getString("id"), let file = call.getString("file"),
                           let offset = call.getInt("offset"), let encoded = call.getString("data"),
-                          encoded.utf8.count <= 350_000, let data = Data(base64Encoded: encoded)
+                          encoded.utf8.count <= (Outbox.stagingChunkLimit + 2) / 3 * 4,
+                          let data = Data(base64Encoded: encoded)
                     else { throw KeptNativeError.invalidRequest }
                     try store.stage(context: context, draft: id, file: file, offset: offset, data: data)
                 case "save":
@@ -1014,7 +1015,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 case "deleteValue":
                     guard let key = call.getString("key") else { throw KeptNativeError.invalidRequest }
                     try store.deleteValue(context: context, key: key)
-                // The /sync/ops queue (SyncQueue.swift): JSON in, JSON out.
+                // The /sync/ops queue (SyncQueue.swift). Items retain their frozen wire JSON.
                 case "queueEnqueue":
                     struct Op: Decodable { let idempotencyKey: String; let item: String }
                     guard let capture = call.getString("capture"), let raw = call.getString("ops"),
@@ -1025,9 +1026,22 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                         context: context, capture: capture, ops: ops.map { ($0.idempotencyKey, $0.item) }
                     )
                     return ["data": String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)]
-                case "queueList":
-                    let rows = try store.syncOps(context: context)
-                    return ["data": String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)]
+                case "queueList", "queueListByCapture":
+                    let rows: [SyncOpRow]
+                    if call.getString("action") == "queueListByCapture" {
+                        guard let capture = call.getString("capture") else { throw KeptNativeError.invalidRequest }
+                        rows = try store.syncOps(context: context, capture: capture)
+                    } else {
+                        rows = try store.syncOps(context: context)
+                    }
+                    return ["rows": rows.map { row -> JSObject in
+                        var entry: JSObject = [
+                            "seq": row.seq, "capture": row.capture, "idempotencyKey": row.idempotencyKey,
+                            "state": row.state, "item": row.item,
+                        ]
+                        if let result = row.result { entry["result"] = result }
+                        return entry
+                    }]
                 case "queueSetState":
                     guard let raw = call.getString("seqs"), let state = call.getString("state"),
                           raw.utf8.count <= 4_096
@@ -1039,6 +1053,16 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                           let result = call.getString("result")
                     else { throw KeptNativeError.invalidRequest }
                     try store.settleSyncOp(context: context, idempotencyKey: key, state: state, result: result)
+                case "queueSettleBatch":
+                    guard let values = call.getArray("answers", JSObject.self), values.count <= 100
+                    else { throw KeptNativeError.invalidRequest }
+                    let answers = try values.map { value in
+                        guard let key = value["key"] as? String, let state = value["state"] as? String,
+                              let result = value["result"] as? String
+                        else { throw KeptNativeError.invalidRequest }
+                        return (key: key, state: state, result: result)
+                    }
+                    try store.settleSyncOps(context: context, answers: answers)
                 case "queueUnqueue":
                     guard let raw = call.getString("keys"), raw.utf8.count <= 32_768
                     else { throw KeptNativeError.invalidRequest }

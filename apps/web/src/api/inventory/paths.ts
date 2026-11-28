@@ -151,6 +151,7 @@ export const inventoryPaths = {
 
   // ----- home and hints (task 22) -----
   home: `${V1}/home`,
+  homeInboxCount: `${V1}/home/inbox-count`,
   /** Home's own read (1.6, D240): the location cards, the tiles' first items, the teaser. */
   homeOverview: `${V1}/home/overview`,
   hints: `${V1}/me/hints`,
@@ -268,6 +269,7 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   undo: ['POST'],
   undoTogether: ['POST'],
   home: ['GET'],
+  homeInboxCount: ['GET'],
   homeOverview: ['GET'],
   hints: ['GET'],
   hint: ['PUT'],

@@ -1,40 +1,43 @@
 import type { ThermalDocument } from './document';
 
-export const loadThermalPdf = () => import('pdf-lib');
+type RenderResult = { bytes: ArrayBuffer } | { error: string };
 
-export async function thermalPdf(document: ThermalDocument): Promise<Uint8Array<ArrayBuffer>> {
-  const { degrees, PDFDocument, StandardFonts, rgb } = await loadThermalPdf();
-  const pdf = await PDFDocument.create();
-  const font = await pdf.embedFont(StandardFonts.Courier);
-  const bold = await pdf.embedFont(StandardFonts.CourierBold);
-  const black = rgb(0, 0, 0);
-  const dot = 72 / document.dpi;
-  const points = (mm: number) => Number(((mm * 72) / 25.4).toFixed(9));
-  const width = points(document.mm.w);
-  const height = points(document.mm.h);
-  for (const drawing of document.pages) {
-    const page = pdf.addPage([width, height]);
-    for (const rect of drawing.ink) {
-      page.drawRectangle({
-        x: dot * rect.x,
-        y: height - dot * (rect.y + rect.h),
-        width: dot * rect.w,
-        height: dot * rect.h,
-        color: black,
-        borderWidth: 0,
-      });
-    }
-    for (const text of drawing.text) {
-      page.drawText(text.value, {
-        x: dot * text.x,
-        y: height - dot * text.y,
-        size: dot * text.size,
-        font: text.bold ? bold : font,
-        ...(text.rotate ? { rotate: degrees(-text.rotate) } : {}),
-        color: black,
-      });
-    }
+async function workerPdf(
+  document: ThermalDocument,
+  signal?: AbortSignal,
+): Promise<RenderResult | null> {
+  if (typeof Worker === 'undefined') return null;
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
   }
-  // Copy so callers can pass the bytes to the Blob/Capacitor APIs that require an ArrayBuffer.
-  return Uint8Array.from(await pdf.save());
+  let abort: (() => void) | undefined;
+  try {
+    return await new Promise<RenderResult | null>((resolve, reject) => {
+      abort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', abort, { once: true });
+      worker.onmessage = (event: MessageEvent<RenderResult>) => resolve(event.data);
+      worker.onerror = () => resolve(null);
+      worker.onmessageerror = () => resolve(null);
+      worker.postMessage(document);
+    });
+  } finally {
+    if (abort) signal?.removeEventListener('abort', abort);
+    worker.terminate();
+  }
+}
+
+export async function thermalPdf(
+  document: ThermalDocument,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  signal?.throwIfAborted();
+  const result = await workerPdf(document, signal);
+  if (result && 'error' in result) throw new Error(result.error);
+  if (result) return new Uint8Array(result.bytes);
+  const { renderThermalPdf } = await import('./pdf-renderer');
+  signal?.throwIfAborted();
+  return renderThermalPdf(document);
 }

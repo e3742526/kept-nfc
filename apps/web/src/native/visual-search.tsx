@@ -1,7 +1,7 @@
 import type { VisualSearchCoverage, VisualSearchMatch, VisualSearchResult } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, ChevronRight, Image, Images, ScanSearch } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileTrigger } from 'react-aria-components';
 import { isApiError } from '@/api/client';
 import { PlaceEvidenceDetails } from '@/components/places/place-evidence';
@@ -15,61 +15,12 @@ import { type Connection, nativeErrorCode } from './bridge';
 import { type InventoryCache, loadDetail, previewUrl } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import type { VisualSearchIntent } from './photo-search-actions';
 import {
   NATIVE_VISUAL_SOURCE_MAX_BYTES,
   type VisualSearchAdapter,
   VisualSearchProtocolError,
 } from './visual-search-api';
-
-export type VisualSearchIntent = {
-  mode: 'text' | 'photo';
-  text: string;
-  locationId?: string;
-};
-
-export function PhotoSearchActions({
-  online,
-  showPhoto = true,
-  onOpen,
-}: {
-  online: boolean;
-  showPhoto?: boolean;
-  onOpen: (mode: VisualSearchIntent['mode']) => void;
-}) {
-  const offlineReasonId = useId();
-  const { visualSearch } = usePlatform();
-  if (!visualSearch) return null;
-  const unavailable = online ? undefined : offlineReasonId;
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        variant="secondary"
-        isDisabled={!online}
-        aria-describedby={unavailable}
-        onPress={() => onOpen('text')}
-      >
-        <ScanSearch size={16} aria-hidden />
-        <Trans>Find in photos</Trans>
-      </Button>
-      {showPhoto && (
-        <Button
-          variant="secondary"
-          isDisabled={!online}
-          aria-describedby={unavailable}
-          onPress={() => onOpen('photo')}
-        >
-          <Camera size={16} aria-hidden />
-          <Trans>Search with a photo</Trans>
-        </Button>
-      )}
-      {!online && (
-        <span id={offlineReasonId} className="sr-only">
-          <Trans>Photo search needs a connection.</Trans>
-        </span>
-      )}
-    </div>
-  );
-}
 
 type Failure = 'incompatible' | 'offline' | 'permission' | 'unavailable' | 'invalid' | 'expired';
 type Status = { coverage: VisualSearchCoverage } | { failure: Failure };

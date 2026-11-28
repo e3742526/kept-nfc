@@ -439,8 +439,7 @@ export async function paperlessRoutes(app: KeptApp, deps: InventoryDeps): Promis
   const { pools } = deps;
   const thumbs = new TtlCache<Buffer>(THUMB_TTL_MS, 8 << 20, (b) => b.length);
   const statuses = new TtlCache<z.infer<typeof Status>>(STATUS_TTL_MS, 500);
-  // Copies go one at a time: a Pi-sized server resizes one image at once (storage/derivatives.ts).
-  const limiter = new ImageLimiter(1);
+  const limiter = deps.files?.imageLimiter ?? new ImageLimiter(1);
 
   function keysOf(): SecretKeys {
     if (!deps.secretKeys) {

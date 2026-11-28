@@ -4,11 +4,11 @@
  * from the component. Offline, the frame draws from what it has, the phone's last-known copy on a
  * cold start (offline/shell.ts).
  */
-import { createFileRoute, Outlet, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useMatchRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
 import { isApiError } from '@/api/client';
 import { useNotificationCount } from '@/api/household/queries';
-import { useHome } from '@/api/inventory/queries';
+import { useHome, useHomeInboxCount } from '@/api/inventory/queries';
 import { useLocations, useMe, useSetupStatus } from '@/api/queries';
 import { MainShell, sidebarWidth, useHasInbox } from '@/components/app-shell';
 import { AccountDeletionPending } from '@/components/delete-account';
@@ -51,13 +51,16 @@ function SignedInFrame() {
   const locations = useLocations();
   const navigate = useNavigate();
   const code = isApiError(me.error) ? me.error.code : null;
-  // The Inbox badge (D198, T22): the open items of every location you can write to, from Home's
-  // counts. Nobody signed in yet, or a viewer everywhere: no count.
+  // The Inbox badge (D198, T22): the open items of every location you can write to, from
+  // the lightweight Home count. Nobody signed in yet, or a viewer everywhere: no count.
   const inboxOn = useHasInbox();
   // An account waiting to be deleted (D225) sees only AccountDeletionPending: nothing else asks.
   const leaving = !!me.data?.deletion;
-  const home = useHome(!!me.data && !!setup.data && inboxOn && !leaving);
-  const inbox = home.data?.counts?.inbox ?? 0;
+  const onHome = !!useMatchRoute()({ to: '/', fuzzy: false });
+  const canReadInbox = !!me.data && !!setup.data && inboxOn && !leaving;
+  const home = useHome(canReadInbox && onHome);
+  const count = useHomeInboxCount(canReadInbox && !onHome);
+  const inbox = (onHome ? home.data?.counts.inbox : count.data?.inbox) ?? 0;
   // The notifications' unread count (D198, T24): the same polled query as the header's bell.
   const notifications =
     useNotificationCount(!!me.data && !!setup.data && !leaving).data?.unread ?? 0;

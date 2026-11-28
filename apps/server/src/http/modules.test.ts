@@ -13,8 +13,8 @@ const db = await testDb();
 const pools = db.pools as Pools;
 
 const VISIBLE = newId();
-const fakeLoader: ModuleLoader = async (_req, locationId) =>
-  locationId === VISIBLE ? new Set<ModuleId>(['money']) : null;
+const fakeLoader: ModuleLoader = async (_req, _module, resolve) =>
+  (await resolve()) === VISIBLE ? new Set<ModuleId>(['money']) : null;
 
 async function appWith(loader?: ModuleLoader, userId?: () => string | null): Promise<KeptApp> {
   const app = await buildApp({

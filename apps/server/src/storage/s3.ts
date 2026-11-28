@@ -20,6 +20,7 @@ import {
   type SignedUrlOptions,
 } from './blob-store.js';
 import { contentDisposition } from './disposition.js';
+import { INLINE_EXPIRY_BUCKET_SECONDS } from './signed-url.js';
 
 // Moved to disposition.ts so /f/<token> can use it without loading the AWS SDK; re-exported.
 export { contentDisposition };
@@ -186,6 +187,13 @@ export class S3BlobStore implements BlobStore {
     ) {
       throw new RangeError(`a signed URL's lifetime is 1 to ${MAX_TTL_SECONDS} seconds`);
     }
+    const bucketMs = INLINE_EXPIRY_BUCKET_SECONDS * 1000;
+    const signingDate =
+      opts.reuseExpiry &&
+      opts.disposition === 'inline' &&
+      opts.expiresIn >= INLINE_EXPIRY_BUCKET_SECONDS * 2
+        ? new Date(Math.floor(Date.now() / bucketMs) * bucketMs)
+        : undefined;
     return getSignedUrl(
       this.presigner,
       new GetObjectCommand({
@@ -196,7 +204,7 @@ export class S3BlobStore implements BlobStore {
         // The same caching as `/f/<token>` (T17): the URL dies in minutes, so must the copy.
         ResponseCacheControl: `private, max-age=${opts.expiresIn}`,
       }),
-      { expiresIn: opts.expiresIn },
+      { expiresIn: opts.expiresIn, ...(signingDate ? { signingDate } : {}) },
     );
   }
 

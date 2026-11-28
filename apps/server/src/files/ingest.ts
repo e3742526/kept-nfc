@@ -56,6 +56,7 @@ export type IngestDeps = {
   pools: Pick<Pools, 'app' | 'system'>;
   files: FileStorage;
   limiter: ImageLimiter;
+  waitForImage?: boolean;
   log: { error: (obj: object, msg: string) => void };
   /** Where a PDF's `pdf-text` job is sent; absent or null: no text is read (tests). */
   jobs?: JobQueue | null;
@@ -144,7 +145,7 @@ export async function ingestFile(
 
     let derived: Derived;
     try {
-      derived = await limiter.run(() => derive(input.file, sniffed));
+      derived = await limiter.run(() => derive(input.file, sniffed), deps.waitForImage);
     } catch (err) {
       if (err instanceof ImageBusyError) throw imagesBusy();
       throw err;

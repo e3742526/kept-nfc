@@ -116,7 +116,7 @@ export async function thingRoutes(app: KeptApp, deps: InventoryDeps): Promise<vo
 
   app.get(
     '/api/v1/things',
-    { schema: { querystring: ListQuery, response: { 200: Page } } },
+    { compress: { threshold: 1024 }, schema: { querystring: ListQuery, response: { 200: Page } } },
     (req) => scopedRead(pools, req, (_tx, client) => listThings(client, deps.files, req.query)),
   );
 

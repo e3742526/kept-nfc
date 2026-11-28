@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import fastifyCompress from '@fastify/compress';
 import helmet from '@fastify/helmet';
 import swagger from '@fastify/swagger';
 import { KEPT_VERSION, newId } from '@kept/shared';
@@ -339,6 +340,12 @@ export async function buildApp(opts: AppOptions): Promise<KeptApp> {
       reportError(err, { requestId: req.id, route: req.routeOptions?.url ?? null });
     } else req.log.info({ code: body.code, status }, 'request refused');
     return reply.code(status).send(body);
+  });
+
+  await app.register(fastifyCompress, {
+    global: false,
+    threshold: 1024,
+    encodings: ['br', 'gzip'],
   });
 
   const web = opts.web ?? null;

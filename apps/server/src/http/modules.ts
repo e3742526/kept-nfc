@@ -1,6 +1,7 @@
 import {
   effectiveModules,
   isModuleId,
+  MODULES,
   type ModuleId,
   type Preset,
   presetModules,
@@ -24,7 +25,7 @@ declare module 'fastify' {
     /** For routes whose location isn't in `params.locationId`, the body's `location_id` /
      * `locationId` or `query.locationId` (direct access such as `/api/v1/things/{id}`): resolve
      * it, or return null when there is none the user can see. See locationOfThing() and co. */
-    moduleLocation?: (req: FastifyRequest) => string | null | Promise<string | null>;
+    moduleLocation?: (req: FastifyRequest, tx?: Tx) => string | null | Promise<string | null>;
   }
   interface FastifyRequest {
     /** The signed-in user's scope, set by the session preHandler; null when none. */
@@ -35,18 +36,21 @@ declare module 'fastify' {
 /** The location's effective modules, or null when the user can't see the location. */
 export type ModuleLoader = (
   req: FastifyRequest,
-  locationId: string,
+  module: ModuleId,
+  resolve: (tx?: Tx) => Promise<string | null>,
 ) => Promise<ReadonlySet<ModuleId> | null>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type ModuleLocation = NonNullable<import('fastify').FastifyContextConfig['moduleLocation']>;
+const txAwareLocations = new WeakSet<ModuleLocation>();
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** The location a gated request is about: the route's own resolver, else `params.locationId`,
  * then the body's `location_id` or `locationId` (step 2's JSON is camelCase), then
  * `query.locationId` (a list filtered to one location). */
-async function targetLocation(req: FastifyRequest): Promise<string | null> {
+async function targetLocation(req: FastifyRequest, tx?: Tx): Promise<string | null> {
   const custom = req.routeOptions.config.moduleLocation;
-  if (custom) return custom(req);
+  if (custom) return custom(req, tx);
   const params = req.params as { locationId?: unknown } | undefined;
   const body = req.body as { location_id?: unknown; locationId?: unknown } | undefined;
   const query = req.query as { locationId?: unknown } | undefined;
@@ -63,7 +67,7 @@ const LOCATED = {
 
 /**
  * A `moduleLocation` resolver for routes addressed by a row id (`/api/v1/things/:id`): reads the
- * row's location as the request's user, in its own short scoped transaction, so a row the user
+ * row's location as the request's user, so a row the user
  * can't see resolves to null (a plain 404, never `module_off`). `param` names the route param
  * holding the id.
  */
@@ -71,17 +75,20 @@ export function locationOf(
   pools: Pick<Pools, 'app'>,
   table: keyof typeof LOCATED,
   param = 'id',
-): (req: FastifyRequest) => Promise<string | null> {
-  return async (req) => {
+): ModuleLocation {
+  const resolve: ModuleLocation = async (req, txn) => {
     const id = (req.params as Record<string, unknown> | undefined)?.[param];
     if (!req.scope || typeof id !== 'string' || !UUID.test(id)) return null;
-    return withScope(pools.app, req.scope, async (tx) => {
+    const read = async (tx: Tx) => {
       const { rows } = await tx.execute<{ location_id: string }>(
         sql`SELECT location_id FROM ${LOCATED[table]} WHERE id = ${id.toLowerCase()}`,
       );
       return rows[0]?.location_id ?? null;
-    });
+    };
+    return txn ? read(txn) : withScope(pools.app, req.scope, read);
   };
+  txAwareLocations.add(resolve);
+  return resolve;
 }
 
 export const locationOfThing = (pools: Pick<Pools, 'app'>, param = 'id') =>
@@ -98,9 +105,10 @@ export function modulePreHandler(load: ModuleLoader): preHandlerAsyncHookHandler
     if (!isModuleId(module)) {
       throw new Error(`route ${req.routeOptions.url} declares unknown module ${module}`);
     }
-    const locationId = await targetLocation(req);
-    if (!locationId || !UUID.test(locationId)) throw notFound();
-    const on = await load(req, locationId.toLowerCase());
+    const on = await load(req, module, async (tx) => {
+      const locationId = await targetLocation(req, tx);
+      return locationId && UUID.test(locationId) ? locationId.toLowerCase() : null;
+    });
     if (!on) throw notFound();
     if (!on.has(module)) {
       throw READS.has(req.method)
@@ -150,33 +158,56 @@ export async function locationModuleSet(
   locationId: string,
   providerResolved: ProviderResolver = noProvider,
 ): Promise<Set<ModuleId> | null> {
-  const [loc] = await tx
-    .select({ preset: locations.preset })
-    .from(locations)
-    .where(eq(locations.id, locationId));
-  if (!loc) return null;
   const rows = await tx
-    .select({ module: locationModules.module, enabled: locationModules.enabled })
-    .from(locationModules)
-    .where(eq(locationModules.locationId, locationId));
-  return effectiveModules(configuredLocationModules(loc.preset as Preset, rows), {
+    .select({
+      preset: locations.preset,
+      module: locationModules.module,
+      enabled: locationModules.enabled,
+    })
+    .from(locations)
+    .leftJoin(locationModules, eq(locationModules.locationId, locations.id))
+    .where(eq(locations.id, locationId));
+  const loc = rows[0];
+  if (!loc) return null;
+  const overrides = rows.flatMap((row) =>
+    row.module === null || row.enabled === null
+      ? []
+      : [{ module: row.module, enabled: row.enabled }],
+  );
+  return effectiveModules(configuredLocationModules(loc.preset as Preset, overrides), {
     providerResolved: await providerResolved(tx, locationId, 'extraction'),
     assistantResolved: await providerResolved(tx, locationId, 'assistant'),
   });
 }
 
-/**
- * The production loader: reads the location as the request's user, in its own short scoped
- * transaction. (Once task 17 gives each request one transaction, this can read in that one.)
- */
+/** Resolve the record and its module gate under the same scoped transaction. */
 export function dbModuleLoader(
   pools: Pick<Pools, 'app'>,
   providerResolved: ProviderResolver = dbProviderResolved,
 ): ModuleLoader {
-  return async (req, locationId) => {
+  return async (req, module, resolve) => {
     if (!req.scope) throw unauthenticated();
-    return withScope(pools.app, req.scope, (tx) =>
-      locationModuleSet(tx, locationId, providerResolved),
-    );
+    // Existing custom resolvers may acquire their own connection. Let those finish before
+    // opening the gate's transaction so a busy pool can't deadlock on nested acquisitions.
+    const custom = req.routeOptions.config.moduleLocation;
+    const resolved = custom && !txAwareLocations.has(custom) ? await resolve() : undefined;
+    if (resolved === null) return null;
+    return withScope(pools.app, req.scope, async (tx) => {
+      const locationId = resolved ?? (await resolve(tx));
+      if (!locationId) return null;
+      const tasks = new Set<'extraction' | 'assistant'>();
+      const pending = [module];
+      const visited = new Set<ModuleId>();
+      for (const id of pending) {
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const { deps, providerTask } = MODULES[id];
+        if (providerTask) tasks.add(providerTask);
+        pending.push(...deps);
+      }
+      return locationModuleSet(tx, locationId, (db, id, task = 'extraction') =>
+        tasks.has(task) ? providerResolved(db, id, task) : Promise.resolve(false),
+      );
+    });
   };
 }

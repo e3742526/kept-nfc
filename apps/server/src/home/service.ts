@@ -209,6 +209,14 @@ type Facts = {
   metered: number;
 };
 
+const inboxCountSql = `SELECT count(*)::int FROM public.inbox_items i
+  WHERE ${LIVE_SUBJECT} AND ${notHidden('i.location_id')}`;
+
+export async function homeInboxCount(client: pg.ClientBase): Promise<number> {
+  const { rows } = await client.query<{ count: number }>(inboxCountSql);
+  return rows[0]?.count ?? 0;
+}
+
 async function facts(client: pg.ClientBase, labelsOn: readonly string[]): Promise<Facts> {
   const { rows } = await client.query<Facts>(
     `SELECT
@@ -224,8 +232,7 @@ async function facts(client: pg.ClientBase, labelsOn: readonly string[]): Promis
        coalesce((SELECT h.dismissed FROM public.user_hints h
                   WHERE h.user_id = kept.current_user_id() AND h.hint_key = $2), false)
          AS dismissed,
-       (SELECT count(*)::int FROM public.inbox_items i
-         WHERE ${LIVE_SUBJECT} AND ${notHidden('i.location_id')}) AS inbox,
+       (${inboxCountSql}) AS inbox,
        (SELECT count(*)::int FROM public.things t
          WHERE t.deleted_at IS NULL AND t.location_id = ANY ($4::uuid[])
            AND EXISTS (SELECT 1 FROM public.short_ids s

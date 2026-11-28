@@ -26,7 +26,7 @@ import {
   Tags,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { capturePaths } from '@/api/capture/paths';
 import type { CaptureBatch, InboxPage } from '@/api/capture/types';
@@ -36,7 +36,6 @@ import type { Page, SearchResponse, ThingRow } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import type { Me } from '@/api/types';
 import { AppMark, BrandLockup } from '@/components/brand';
-import { PrinterSettingsPanel } from '@/components/labels/thermal/printer-settings';
 import { PhotoImage } from '@/components/photo-image';
 import { PlaceEvidenceDetails } from '@/components/places/place-evidence';
 import { ProjectNotice } from '@/components/project-notice';
@@ -51,9 +50,7 @@ import { setThemePref, type ThemePref, usePrefs, watchSystemTheme } from '@/lib/
 import { HistoryScreen, type LocalLogEntry, LogsScreen } from './activity';
 import { NativePlatformProvider, usePlatform } from './adapters';
 import { AssistOffer } from './assist-offer';
-import { AssistantScreen } from './assistant';
 import { ScreenHeader } from './back-button';
-import { BoxPhotos } from './box-photos';
 import {
   type CaptureAIProvider,
   type CompletionState,
@@ -62,9 +59,7 @@ import {
   type StorageStats,
   type TagReading,
 } from './bridge';
-import { Browse, browseDefaults } from './browse';
-import { CaptureAISettings } from './capture-ai';
-import { CaptureForm, NewBoxForm } from './capture-form';
+import { browseDefaults } from './browse-filters';
 import { addDestination, type Destination, writableLocations } from './destination';
 import { HomeDashboard } from './home';
 import {
@@ -81,9 +76,7 @@ import {
   withPendingPlaces,
 } from './inventory';
 import { FIND_TARGET_KEY, type LabelBox, LabelPanel } from './label-panel';
-import { LabelSheets } from './label-sheets';
 import { loadLabelAddress, resolveLabel, type Target } from './labels';
-import { LocationSettings } from './location-settings';
 import { destinationForNfcDraft, findNfcDraft, type NfcCaptureDraft } from './nfc-capture-draft';
 import {
   canRetarget,
@@ -102,18 +95,41 @@ import {
   syncOutbox,
 } from './outbox';
 import { applyPalette, type PaletteId, setPalette, usePalette } from './palette';
-import { PhotoReview } from './photo-review';
+import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 import {
   readLastAddDestination,
   rememberDestination,
   rememberLastAddDestination,
   rememberRecentBox,
 } from './recent-destinations';
-import { RecordScreen } from './record';
-import { Places } from './rooms';
-import { Trash } from './trash';
-import { PhotoSearchActions, type VisualSearchIntent, VisualSearchScreen } from './visual-search';
 import './native.css';
+
+const CaptureAISettings = lazy(() =>
+  import('./capture-ai').then((m) => ({ default: m.CaptureAISettings })),
+);
+const CaptureForm = lazy(() => import('./capture-form').then((m) => ({ default: m.CaptureForm })));
+const NewBoxForm = lazy(() => import('./capture-form').then((m) => ({ default: m.NewBoxForm })));
+const Places = lazy(() => import('./rooms').then((m) => ({ default: m.Places })));
+const VisualSearchScreen = lazy(() =>
+  import('./visual-search').then((m) => ({ default: m.VisualSearchScreen })),
+);
+const Browse = lazy(() => import('./browse').then((m) => ({ default: m.Browse })));
+const AssistantScreen = lazy(() =>
+  import('./assistant').then((m) => ({ default: m.AssistantScreen })),
+);
+const LabelSheets = lazy(() => import('./label-sheets').then((m) => ({ default: m.LabelSheets })));
+const LocationSettings = lazy(() =>
+  import('./location-settings').then((m) => ({ default: m.LocationSettings })),
+);
+const Trash = lazy(() => import('./trash').then((m) => ({ default: m.Trash })));
+const BoxPhotos = lazy(() => import('./box-photos').then((m) => ({ default: m.BoxPhotos })));
+const PhotoReview = lazy(() => import('./photo-review').then((m) => ({ default: m.PhotoReview })));
+const RecordScreen = lazy(() => import('./record').then((m) => ({ default: m.RecordScreen })));
+const PrinterSettingsPanel = lazy(() =>
+  import('@/components/labels/thermal/printer-settings').then((m) => ({
+    default: m.PrinterSettingsPanel,
+  })),
+);
 
 type Screen =
   | { kind: 'home' }
@@ -2496,7 +2512,15 @@ export function KeptPhone() {
   return (
     <main className="kept-phone">
       {connection ? (
-        <Inventory key={connection.id} connection={connection} onSignOut={signOut} />
+        <Suspense
+          fallback={
+            <p role="status">
+              <Trans>Loading</Trans>
+            </p>
+          }
+        >
+          <Inventory key={connection.id} connection={connection} onSignOut={signOut} />
+        </Suspense>
       ) : (
         <>
           <header className="mb-6 flex flex-col items-center gap-2 pt-6 text-center">

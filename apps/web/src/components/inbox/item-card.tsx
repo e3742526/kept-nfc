@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { DialogFooter } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
-import { sep } from '@/lib/format';
+import { conjunctionList, sep } from '@/lib/format';
 import { useKeyHints } from '@/lib/key-hints';
 import { cn } from '@/lib/utils';
 import { undoEventsOf, useInboxRun } from './actions';
@@ -82,9 +82,7 @@ function useAcceptedText() {
       (f) => fieldStatus[f]?.state === 'extracted',
     );
     if (fields.length === 0) return null;
-    const list = new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(
-      fields.map(fieldName),
-    );
+    const list = conjunctionList(i18n.locale, fields.map(fieldName));
     return list;
   };
 }

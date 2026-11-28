@@ -36,6 +36,25 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(try store.syncOps(context: "https://other.example.com|account|epoch"), [])
     }
 
+    func testCaptureLookupAndSettleBatchAreScopedAndAtomic() throws {
+        let (store, _) = try outbox()
+        let first = capture()
+        let second = capture()
+        _ = try store.enqueueSyncOps(context: context, capture: first, ops: [("a", "{}"), ("b", "{}")])
+        _ = try store.enqueueSyncOps(context: context, capture: second, ops: [("c", "{}")])
+        XCTAssertEqual(try store.syncOps(context: context, capture: first.uppercased()).map(\.idempotencyKey), ["a", "b"])
+
+        XCTAssertThrowsError(try store.settleSyncOps(context: context, answers: [
+            ("a", "applied", "{}"), ("b", "pending", "{}"),
+        ]))
+        XCTAssertEqual(try store.syncOps(context: context, capture: first).map(\.state), ["pending", "pending"])
+        try store.settleSyncOps(context: context, answers: [
+            ("a", "applied", "{}"), ("b", "needs_review", "{}"),
+        ])
+        XCTAssertEqual(try store.syncOps(context: context, capture: first).map(\.state), ["applied", "needs_review"])
+        XCTAssertEqual(try store.syncOps(context: context, capture: second).map(\.state), ["pending"])
+    }
+
     func testRefusesAKeyQueuedForAnotherCapture() throws {
         let (store, _) = try outbox()
         _ = try store.enqueueSyncOps(context: context, capture: capture(), ops: [("a", "{}")])

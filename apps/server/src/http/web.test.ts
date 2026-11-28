@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pools } from '../db/pools.js';
 import { buildApp, type KeptApp } from './app.js';
@@ -15,7 +16,7 @@ const INDEX = `<!doctype html>
 <html><head>
     <script>${PREPAINT}</script>
     <script type="module" crossorigin src="/assets/index-abc123.js"></script>
-</head><body><div id="root"></div></body></html>
+</head><body><div id="root"></div><!-- ${'fixture '.repeat(600)} --></body></html>
 `;
 const sha = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
 
@@ -30,6 +31,9 @@ beforeAll(async () => {
   await mkdir(path.join(dir, 'assets'));
   await writeFile(path.join(dir, 'index.html'), INDEX);
   await writeFile(path.join(dir, 'assets', 'index-abc123.js'), 'console.log(1);\n');
+  const largeAsset = 'console.log("static fixture");\n'.repeat(100);
+  await writeFile(path.join(dir, 'assets', 'large.js'), largeAsset);
+  await writeFile(path.join(dir, 'assets', 'large.js.br'), brotliCompressSync(largeAsset));
   await writeFile(path.join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   await writeFile(path.join(dir, '.secret'), 'nope');
   await writeFile(path.join(dir, 'sw.js'), 'self.__SW_MANIFEST;\n');
@@ -75,6 +79,34 @@ describe('serving the web bundle', () => {
       `default-src 'self';script-src 'self' 'wasm-unsafe-eval' ${sha(PREPAINT)};style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=' 'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg=';worker-src 'self';img-src 'self' blob:;media-src 'self' blob:;manifest-src 'self';frame-ancestors 'none'`,
     );
     expect(csp).not.toMatch(/unsafe-inline/);
+  });
+
+  it('serves compressed text and varies identity responses on encoding', async () => {
+    const root = await app.inject({ url: '/', headers: { 'accept-encoding': 'gzip' } });
+    expect(root.headers['content-encoding']).toBe('gzip');
+    expect(root.headers.vary).toContain('accept-encoding');
+    expect(gunzipSync(root.rawPayload).toString()).toBe(INDEX);
+
+    const asset = await app.inject({
+      url: '/assets/large.js',
+      headers: { 'accept-encoding': 'br' },
+    });
+    expect(asset.headers['content-encoding']).toBe('br');
+    expect(asset.headers.vary).toContain('accept-encoding');
+    expect(brotliDecompressSync(asset.rawPayload).toString()).toBe(
+      'console.log("static fixture");\n'.repeat(100),
+    );
+    expect(asset.headers['content-type']).toMatch(/javascript/);
+  });
+
+  it('revalidates the public shell across SPA paths', async () => {
+    const root = await app.inject('/');
+    const etag = root.headers.etag as string;
+    expect(etag).toMatch(/^W\//);
+    const next = await app.inject({ url: '/settings', headers: { 'if-none-match': etag } });
+    expect(next.statusCode).toBe(304);
+    expect(next.headers.etag).toBe(etag);
+    expect(next.body).toBe('');
   });
 
   it('answers client-side routes with index.html (GET and HEAD)', async () => {

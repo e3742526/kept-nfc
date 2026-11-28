@@ -46,6 +46,7 @@ import {
   isHouseholdChunk,
   isIconChunk,
   isLocaleChunk,
+  isOptionalFont,
   NAVIGATE_FALLBACK_DENYLIST,
 } from './pwa/sw-routes';
 
@@ -136,6 +137,13 @@ const serwist = new Serwist({
       handler: new CacheFirst({
         cacheName: 'kept-household',
         plugins: [new ExpirationPlugin({ maxEntries: 160 })],
+      }),
+    },
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && isOptionalFont(url.pathname),
+      handler: new CacheFirst({
+        cacheName: 'kept-optional-fonts',
+        plugins: [new ExpirationPlugin({ maxEntries: 24 })],
       }),
     },
     {

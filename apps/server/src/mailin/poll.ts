@@ -186,11 +186,12 @@ async function captureMail(
   const parts = await receiptFiles(mail, dir);
   if (parts.length === 0) return null;
   const jobs = queueOf(deps);
-  const limiter = new ImageLimiter(Math.max(1, deps.files.imageConcurrency));
+  const limiter =
+    deps.files.imageLimiter ?? new ImageLimiter(Math.max(1, deps.files.imageConcurrency));
   const fileIds: string[] = [];
   for (const p of parts) {
     const up = await ingestFile(
-      { pools: deps.pools, files: deps.files, limiter, log: deps.log, jobs },
+      { pools: deps.pools, files: deps.files, limiter, waitForImage: true, log: deps.log, jobs },
       scope,
       {
         file: p.file,

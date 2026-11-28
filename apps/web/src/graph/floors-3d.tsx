@@ -102,18 +102,28 @@ export function Floors3D({
   }, [reduced]);
   useEffect(() => {
     if (!spinning) return;
-    let id: ReturnType<typeof setInterval> | undefined;
-    const followVisibility = () => {
-      clearInterval(id);
-      if (document.visibilityState !== 'hidden') {
-        id = setInterval(() => setYaw((y) => y + SPIN * 0.05), 50);
+    let frame = 0;
+    let last: number | undefined;
+    const spin = (now: number) => {
+      last ??= now;
+      const elapsed = now - last;
+      // Project the graph at most 20 times per second, in sync with the browser's paint.
+      if (elapsed >= 50) {
+        setYaw((y) => y + (SPIN * Math.min(elapsed, 100)) / 1000);
+        last = now;
       }
+      frame = requestAnimationFrame(spin);
+    };
+    const followVisibility = () => {
+      cancelAnimationFrame(frame);
+      last = undefined;
+      if (document.visibilityState !== 'hidden') frame = requestAnimationFrame(spin);
     };
     followVisibility();
     document.addEventListener('visibilitychange', followVisibility);
     return () => {
       document.removeEventListener('visibilitychange', followVisibility);
-      clearInterval(id);
+      cancelAnimationFrame(frame);
     };
   }, [spinning]);
   // Going in (or up) frames that node.

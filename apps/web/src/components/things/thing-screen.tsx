@@ -19,7 +19,7 @@ import { inventoryPaths } from '@/api/inventory/paths';
 import { useThing } from '@/api/inventory/queries';
 import { useInvalidateThing } from '@/api/inventory/thing-api';
 import type { ThingView } from '@/api/inventory/types';
-import { useLocation, useMe } from '@/api/queries';
+import { useMe, useRecordLocation } from '@/api/queries';
 import { HistoryTimeline } from '@/components/history/timeline';
 import { ChevronStartIcon, LinkIcon, PencilIcon } from '@/components/icons';
 import { ErrorState, LinkButton, LoadingRows, Page, Pill } from '@/components/page';
@@ -150,10 +150,10 @@ export function ThingScreen({
 }) {
   const { t } = useLingui();
   const thing = useThing(id);
-  const location = useLocation(thing.data?.locationId ?? '');
+  const location = useRecordLocation(thing.data?.locationId);
   const me = useMe();
   const invalidate = useInvalidateThing();
-  const refresh = useCallback(() => invalidate(id), [invalidate, id]);
+  const refresh = useCallback((saved?: ThingView) => invalidate(id, saved), [invalidate, id]);
   const thingData = thing.data;
   const locationData = location.data;
   const displayName = me.data?.user.displayName ?? '';

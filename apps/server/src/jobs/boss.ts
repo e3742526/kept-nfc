@@ -1,5 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { type ConstructorOptions, type Db, PgBoss, type SendOptions } from 'pg-boss';
+import {
+  type ConstructorOptions,
+  type Db,
+  type JobInsert,
+  PgBoss,
+  type SendOptions,
+} from 'pg-boss';
 import type { Pools } from '../db/pools.js';
 import { type Scope, ScopeError, type Tx, withScope } from '../db/scope.js';
 import { PGBOSS_SCHEMA } from './install.js';
@@ -175,8 +182,8 @@ export async function sendTenantJob(
   return sendInTx(boss, client, name, payload, options);
 }
 
-/** sendTenantJob() for several jobs of one queue, the scope read once (a bulk write's
- * re-embeds: the spreadsheet's save of 200 rows). Each job is its own send, with its options. */
+/** A bulk write's jobs, on the same transaction. Retry singleton conflicts via send()
+ * so pg-boss still owns the next-slot calculation. */
 export async function sendTenantJobs(
   boss: PgBoss,
   client: pg.ClientBase,
@@ -185,9 +192,33 @@ export async function sendTenantJobs(
 ): Promise<void> {
   if (jobs.length === 0) return;
   const scope = await tenantScopeOf(client);
-  for (const job of jobs) {
-    const payload: TenantPayload = { ...scope, data: job.data };
-    await sendInTx(boss, client, name, payload, job.options ?? {});
+  const pending = jobs.map((job) => ({ ...job, data: { ...scope, data: job.data } }));
+  const canBatch =
+    pending.length > 1 &&
+    pending.every(({ options }) =>
+      Object.keys(options ?? {}).every((key) =>
+        ['singletonKey', 'singletonSeconds', 'singletonNextSlot', 'startAfter'].includes(key),
+      ),
+    );
+  if (!canBatch) {
+    for (const job of pending) await sendInTx(boss, client, name, job.data, job.options);
+    return;
+  }
+  const batch: (JobInsert & { id: string })[] = pending.map(({ data, options }) => ({
+    id: randomUUID(),
+    data,
+    ...(options?.singletonKey ? { singletonKey: options.singletonKey } : {}),
+    ...(options?.singletonSeconds ? { singletonSeconds: options.singletonSeconds } : {}),
+    ...(options?.startAfter ? { startAfter: options.startAfter } : {}),
+  }));
+  const inserted = new Set(
+    await boss.insert(name, batch, { db: clientDb(client), returnId: true }),
+  );
+  for (const [index, job] of pending.entries()) {
+    const id = batch[index]?.id;
+    if (id && !inserted.has(id) && job.options?.singletonNextSlot) {
+      await sendInTx(boss, client, name, job.data, job.options);
+    }
   }
 }
 
@@ -248,7 +279,11 @@ export async function registerJobs(
     if (job.kind === 'system' && job.schedule) {
       await boss.schedule(job.name, job.schedule, null, { tz: 'UTC' });
     }
-    const interval = opts.pollingIntervalSeconds ?? job.policy.pollingIntervalSeconds;
+    const scheduled = job.kind === 'system' && job.schedule;
+    const interval =
+      opts.pollingIntervalSeconds ??
+      job.policy.pollingIntervalSeconds ??
+      (scheduled ? 30 : undefined);
     const workOptions = {
       includeMetadata: true as const,
       ...(interval === undefined ? {} : { pollingIntervalSeconds: interval }),

@@ -27,6 +27,7 @@ import { Checkbox, Input, Label, TextField } from 'react-aria-components';
 import { assistantApi, assistantKeys } from '@/api/assistant/queries';
 import type { ConfirmItem, ConfirmResult, Proposal } from '@/api/assistant/types';
 import { usePlaces, useThings } from '@/api/inventory/queries';
+import { queryIncludesLocation } from '@/api/inventory/thing-api';
 import type { MoveTarget } from '@/api/inventory/types';
 import { useLocation } from '@/api/queries';
 import { useMoney } from '@/components/ai/labels';
@@ -52,7 +53,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { toast } from '@/components/ui/toast';
 import { isolate } from '@/lib/bidi';
-import { sep, useFormat } from '@/lib/format';
+import { conjunctionList, sep, useFormat } from '@/lib/format';
 import { useOnline } from '@/lib/online';
 import { formatLocale, usePrefs } from '@/lib/prefs';
 import { useLengths } from '@/lib/units';
@@ -372,7 +373,7 @@ function ValueView({ v }: { v: Val }) {
       );
     case 'list':
       return v.v.length ? (
-        <bdi>{new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(v.v)}</bdi>
+        <bdi>{conjunctionList(i18n.locale, v.v)}</bdi>
       ) : (
         <span className="text-ink-3">{t`Nothing`}</span>
       );
@@ -816,11 +817,53 @@ export function ConfirmCard({
     ([, e]) => !e || (e.name.trim() !== '' && toNumber(e.quantity) >= 1),
   );
 
-  const invalidate = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: assistantKeys.all }),
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'assistant' }),
+  const invalidate = (done: CardRow[]) => {
+    // Movement, conversion and an unknown tool may also change descendants or another location.
+    const known = done.length > 0 && done.every((row) => row.verb !== 'other');
+    const scopeKnown = done.every((row) => !['move', 'box', 'boxes'].includes(row.verb));
+    const locations = new Set(done.map((row) => row.locationId));
+    const data = new Set([
+      'activity',
+      'agenda',
+      'box-check',
+      'consumables',
+      'documents',
+      'fuel',
+      'home',
+      'household',
+      'inbox',
+      'insights',
+      'labels',
+      'lending',
+      'loans',
+      'locations',
+      'map',
+      'meters',
+      'notifications',
+      'paperwork',
+      'places',
+      'purchases',
+      'registry',
+      'reports',
+      'schedules',
+      'search',
+      'tags',
+      'things',
+      'trash',
+      'vehicles',
     ]);
+    return Promise.all([
+      qc.invalidateQueries({ queryKey: assistantKeys.all }),
+      qc.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] !== 'assistant' &&
+          (!known ||
+            (typeof queryKey[0] === 'string' &&
+              data.has(queryKey[0]) &&
+              (!scopeKnown || queryIncludesLocation(queryKey, locations)))),
+      }),
+    ]);
+  };
 
   /** #313: the words "Turn places into boxes" says in the app, for the boxes made (one event
    * each: a place that stayed a place made none). */
@@ -836,7 +879,7 @@ export function ConfirmCard({
       return n > 1 ? t`${f.num(n)}× ${isolate(name)}` : isolate(name);
     };
     if (done.length > 0 && done.every((r) => r.verb === 'add'))
-      return t`Added ${new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(done.map(nameOf))}`;
+      return t`Added ${conjunctionList(i18n.locale, done.map(nameOf))}`;
     const one = done[0];
     if (done.length === 1 && one?.verb === 'move') {
       const to = one.fields.find((x) => x.key === 'to')?.after;
@@ -900,7 +943,7 @@ export function ConfirmCard({
       else if (!confirmed.length) setOutcome({ kind: 'failed' });
       if (res.results.some((r) => r.status === 'failed'))
         toast({ title: t`Some changes couldn't be saved. Ask again.`, tone: 'danger' });
-      if (confirmed.length) await invalidate();
+      if (confirmed.length) await invalidate(done);
       else await qc.invalidateQueries({ queryKey: assistantKeys.all });
     },
     onError: (e) => toast({ title: errorText(e), tone: 'danger' }),

@@ -15,6 +15,7 @@ import { usePlatform } from './adapters';
 import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
+import { type BrowseFilters, browseDefaults, type Sort } from './browse-filters';
 import { CategoryEditor } from './category-editor';
 import type { Destination } from './destination';
 import {
@@ -26,46 +27,12 @@ import {
 } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
-import { PhotoSearchActions, type VisualSearchIntent } from './visual-search';
+import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
+
+export { browseDefaults } from './browse-filters';
 
 type Option = { id: string; name: string };
 type BrowsePage = Page<ThingRow> & { total?: number; categoryInheritedIds?: string[] };
-type Sort = 'name' | 'recorded' | 'updated' | 'lastSeen' | 'location';
-export type BrowseFilters = {
-  q: string;
-  rooms: string[];
-  tags: string[];
-  bins: string[];
-  types: string[];
-  brands: string[];
-  categoryMode: 'any' | 'all';
-  groupMode: 'any' | 'all';
-  nested: boolean;
-  inherit: boolean;
-  untagged: boolean;
-  state: 'all' | 'unplaced' | 'uncertain' | 'archived';
-  mode: 'all' | 'bins' | 'categories';
-  sort: Sort;
-  grid: boolean;
-};
-export const browseDefaults: BrowseFilters = {
-  q: '',
-  rooms: [],
-  tags: [],
-  bins: [],
-  types: [],
-  brands: [],
-  categoryMode: 'any',
-  groupMode: 'all',
-  nested: true,
-  inherit: false,
-  untagged: false,
-  state: 'all',
-  mode: 'all',
-  sort: 'name',
-  grid: false,
-};
-
 function ancestry(cache: InventoryCache, thing: SnapThing, chain = new Set<string>()) {
   const bins: SnapThing[] = [];
   let found = thing;

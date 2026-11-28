@@ -231,7 +231,7 @@ export default function Bars(props: BarsProps) {
   // Without ResizeObserver (old browsers, tests) the chart takes a fixed width.
   if (typeof ResizeObserver === 'undefined') return <Chart {...props} width={FALLBACK_WIDTH} />;
   return (
-    <ParentSize debounceTime={0} style={{ blockSize: height }}>
+    <ParentSize debounceTime={50} style={{ blockSize: height }}>
       {({ width }) => (width > 0 ? <Chart {...props} width={width} /> : null)}
     </ParentSize>
   );

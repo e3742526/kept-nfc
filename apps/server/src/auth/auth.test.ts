@@ -1,7 +1,9 @@
 import pg from 'pg';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { testAuth } from '../../test/auth.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cookieHeader, testAuth } from '../../test/auth.js';
 import { type TestDb, testDb } from '../../test/db.js';
+
+import { resolveSession } from './session.js';
 
 // Better Auth on the Drizzle adapter, in schema `auth`, logged in as kept_auth,
 // issuing UUIDv7 ids.
@@ -43,6 +45,34 @@ describe('Better Auth as kept_auth in schema auth', () => {
     ]);
     expect(sessions.rows).toHaveLength(1);
     expect(sessions.rows[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+  });
+
+  it('joins the session and account user while checking live MFA and deletion state', async () => {
+    const auth = testAuth(db);
+    const { headers } = await auth.api.signUpEmail({
+      body: { email: 'count@example.com', password: 'correct horse battery', name: 'Count' },
+      returnHeaders: true,
+    });
+    const query = vi.spyOn(db.pools.auth, 'query');
+    try {
+      const resolution = await resolveSession(
+        auth,
+        db.pools.auth,
+        new Headers({
+          cookie: cookieHeader(headers),
+        }),
+      );
+      expect(resolution.session).toMatchObject({ mfa: false, deletionPending: null });
+      const reads = query.mock.calls.map(([statement]) => {
+        const sql = statement as string | { text: string };
+        return typeof sql === 'string' ? sql : sql.text;
+      });
+      expect(reads).toHaveLength(2);
+      expect(reads[0]).toContain('join lateral');
+      expect(reads[1]).toContain('auth.session_mfa');
+    } finally {
+      query.mockRestore();
+    }
   });
 
   it('gives kept_auth nothing outside schema auth', async () => {

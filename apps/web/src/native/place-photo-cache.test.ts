@@ -56,6 +56,22 @@ function harness() {
 }
 
 describe('offline place photos', () => {
+  it('writes concurrent place refreshes together without losing either photo', async () => {
+    const { adapters, request, settled, cached, stored } = harness();
+    request
+      .mockResolvedValueOnce(placeWithPhoto('first'))
+      .mockResolvedValueOnce({ ...placeWithPhoto('second'), id: 'box' });
+    await Promise.all([
+      loadPlace(connection, 'shelf', adapters),
+      loadPlace(connection, 'box', adapters),
+    ]);
+    await settled();
+    expect(stored).toHaveBeenCalledTimes(1);
+    const photos = await cached();
+    expect(photos).toContain('"fileId":"first"');
+    expect(photos).toContain('"fileId":"second"');
+  });
+
   it('ignores a place detail response that arrives after access was removed by the snapshot', async () => {
     const { adapters, request, settled, cached } = harness();
     const previous = Promise.withResolvers<PlaceView>();

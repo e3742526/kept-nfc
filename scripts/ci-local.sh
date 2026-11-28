@@ -152,7 +152,7 @@ on_exit() {
 # A step that can't run yet calls `skip "<why>"` and returns 0; the runner reports SKIPPED
 # loudly. Exit codes are never overloaded to mean "skipped".
 skip_marker=$(mktemp "${TMPDIR:-/tmp}/kept-ci-skip.XXXXXX")
-trap 'rm -f "$skip_marker"' EXIT
+trap 'rm -f "$skip_marker" "$skip_marker.e2e-build" "$skip_marker.chromium"' EXIT
 trap 'exit 130' INT TERM
 skip() {
   printf '\033[33mSKIPPED (%s)\033[0m\n' "$1"
@@ -186,7 +186,16 @@ step_compose() {
 # (CI's db-test matrix); locally the whole suite.
 step_test() {
   if [[ -n ${CI_VITEST_SHARD:-} ]]; then
-    KEPT_TEST_S3_URL=http://localhost:9452 pnpm test --project @kept/server --shard "$CI_VITEST_SHARD"
+    KEPT_TEST_S3_URL=http://localhost:9452 pnpm test --project @kept/server --shard "$CI_VITEST_SHARD" \
+      --exclude '**/test/portability/round-trip.test.ts' \
+      --exclude '**/src/exports/exports.test.ts' \
+      --exclude '**/src/portability/zip/zip.test.ts' \
+      --exclude '**/src/imports/archive.test.ts' \
+      --exclude '**/src/imports/kept/kept-import.test.ts' \
+      --exclude '**/test/backup/round-trip.test.ts' \
+      --exclude '**/src/backup/backup.test.ts' \
+      --exclude '**/src/backup/readable/readable.test.ts' \
+      --exclude '**/src/backup/restic/restic.contract.test.ts'
   else
     KEPT_TEST_S3_URL=http://localhost:9452 pnpm test --project @kept/server
   fi
@@ -573,15 +582,21 @@ uses_installed_chrome() {
 # e2e/step4.spec.ts runs on its own seeded `household` instance. Every instance runs
 # with KEPT_ROLE=all, so its worker runs the reminder scan, the digest and the claim-pack job; the
 # spec also runs one scan pass itself rather than waiting up to 15 minutes for the schedule.
-step_e2e() {
-  local config=apps/web/playwright.config.ts
-  if [[ ! -f $config ]]; then
-    echo "e2e: $config is missing" >&2
-    return 1
+prepare_e2e_build() {
+  if [[ ${CI_E2E_PREBUILT:-} == 1 || -f $skip_marker.e2e-build ]]; then
+    [[ -s apps/server/dist/main.js && -s apps/web/dist/index.html ]] || {
+      echo "e2e: build artifact is missing or incomplete" >&2
+      return 1
+    }
+    return
   fi
   pnpm --filter '@kept/server...' build
-  # The browser suite exercises every interface language. Keep production builds opt-in.
   pnpm --filter @kept/web build
+  touch "$skip_marker.e2e-build"
+}
+
+install_chromium() {
+  if [[ -f $skip_marker.chromium ]]; then return; fi
   if uses_installed_chrome; then
     echo "e2e: using the installed Google Chrome"
   else
@@ -592,6 +607,17 @@ step_e2e() {
       pnpm --filter @kept/web exec playwright install chromium
     fi
   fi
+  touch "$skip_marker.chromium"
+}
+
+step_e2e() {
+  local config=apps/web/playwright.config.ts
+  if [[ ! -f $config ]]; then
+    echo "e2e: $config is missing" >&2
+    return 1
+  fi
+  prepare_e2e_build
+  install_chromium
   local y4m
   for y4m in camera-qr camera-thing; do
     if [[ ! -s apps/web/e2e/fixtures/$y4m.y4m ]]; then
@@ -634,19 +660,8 @@ step_e2e() {
 # The step-3 update migration spec on its own (CI's e2e-update job; the sharded e2e job skips
 # it, so it runs exactly once). Same build the e2e job uses.
 step_e2e-update() {
-  pnpm --filter '@kept/server...' build
-  # The browser suite exercises every interface language. Keep production builds opt-in.
-  pnpm --filter @kept/web build
-  if uses_installed_chrome; then
-    echo "e2e: using the installed Google Chrome"
-  else
-    # A fresh CI runner also needs Chromium's system libraries (--with-deps uses apt).
-    if [[ -n ${CI:-} && $(uname -s) == Linux ]]; then
-      pnpm --filter @kept/web exec playwright install --with-deps chromium
-    else
-      pnpm --filter @kept/web exec playwright install chromium
-    fi
-  fi
+  prepare_e2e_build
+  install_chromium
   run_e2e_update_spec
 }
 
@@ -658,6 +673,22 @@ run_e2e_update_spec() {
 # SKIPPED until task 29 adds the Dockerfile. Once it exists, both
 # platforms must build, and the natively built arm64 image must pass scripts/smoke-image.sh;
 # a Dockerfile without that script fails rather than passing unsmoked.
+ci_buildx() {
+  local cache_dir=${CI_BUILDX_CACHE_DIR:-}
+  if [[ -z $cache_dir ]]; then
+    docker buildx build "$@"
+    return
+  fi
+  [[ -n ${RUNNER_TEMP:-} && $cache_dir == "$RUNNER_TEMP/kept-buildx" ]] || return 1
+  local from=()
+  if [[ -s $cache_dir/index.json ]]; then from=(--cache-from "type=local,src=$cache_dir"); fi
+  docker buildx create --name kept-ci --driver docker-container --use
+  docker buildx build "${from[@]}" --cache-to "type=local,dest=$cache_dir.new,mode=max" "$@"
+  # Replace the local export only after BuildKit has finished writing the next one.
+  rm -rf "$cache_dir"
+  mv "$cache_dir.new" "$cache_dir"
+}
+
 step_images() {
   if [[ ! -f Dockerfile ]]; then
     skip "not built yet: task 29: no Dockerfile"
@@ -669,7 +700,7 @@ step_images() {
   # On GitHub each architecture has its own native runner (ci.yml's images-amd64 and
   # images-arm64): build and smoke in full the runner's own platform, with no emulation.
   if [[ -n ${CI:-} ]]; then
-    docker buildx build --build-arg "REVISION=$revision" -t kept:ci --load .
+    ci_buildx --build-arg "REVISION=$revision" -t kept:ci --load .
     bash scripts/smoke-image.sh kept:ci
     # The Compose install from compose.yaml alone, on the same image.
     bash scripts/smoke-compose.sh kept:ci
@@ -695,14 +726,10 @@ step_ha() {
   local revision tag=kept-ha:ci platform=()
   revision=$(git rev-parse HEAD)
   [[ -n ${CI:-} ]] || platform=(--platform linux/arm64)
-  docker buildx build ${platform[@]+"${platform[@]}"} --target ha --build-arg "REVISION=$revision" \
+  ci_buildx ${platform[@]+"${platform[@]}"} --target ha --build-arg "REVISION=$revision" \
     -t "$tag" --load .
   bash scripts/smoke-ha-image.sh "$tag"
-  if [[ -n ${CI:-} && $(uname -s) == Linux ]]; then
-    pnpm --filter @kept/web exec playwright install --with-deps chromium
-  else
-    pnpm --filter @kept/web exec playwright install chromium
-  fi
+  install_chromium
   bash scripts/ha-ingress-e2e.sh "$tag"
 }
 

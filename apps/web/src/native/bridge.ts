@@ -132,8 +132,11 @@ type NativeKept = {
     image: string;
     locationIds?: string;
   }): Promise<NativeResponse>;
-  outbox(input: { context: string; action: string } & Record<string, string | number>): Promise<{
+  outbox(
+    input: { context: string; action: string } & Record<string, string | number | object[]>,
+  ): Promise<{
     data?: string;
+    rows?: SyncOpRow[];
   }>;
   uploadOriginal(input: {
     context: string;

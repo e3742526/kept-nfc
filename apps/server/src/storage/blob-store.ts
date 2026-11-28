@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import type { ImageLimiter } from './derivatives.js';
 import type { UrlSigner } from './signed-url.js';
 
 // Where file bytes live (D117, D157). One interface, two
@@ -63,6 +64,8 @@ export type FileStorage = {
   maxFileBytes: number;
   /** KEPT_IMAGE_CONCURRENCY: images resized at once, process-wide. */
   imageConcurrency: number;
+  /** The server and its jobs share this limiter when they run in one process. */
+  imageLimiter?: ImageLimiter;
   /** Where an upload is streamed while it is hashed, sniffed and resized (KEPT_DATA_DIR/tmp). */
   tmpDir: string;
 };

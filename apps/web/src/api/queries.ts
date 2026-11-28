@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 /**
  * TanStack Query keys and hooks. Screens read through these; mutations invalidate by key prefix.
  * A 401 or 403 mfa_required is never retried: the session gate turns it into a redirect.
@@ -86,11 +87,17 @@ export const useLocations = () =>
  * list to it (`f.location`, `loc`: the links on its own page), so its filter, name and actions hold. */
 export const useLocationsInView = () => {
   const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const named = JSON.stringify([search['f.location'], search.loc]);
+  const filter = search['f.location'];
+  const location = search.loc;
+  const named = JSON.stringify([filter, location]);
+  const select = useCallback(
+    (all: LocationDetail[]) => all.filter((l) => !l.hidden || named.includes(l.id)),
+    [named],
+  );
   return useQuery({
     queryKey: keys.locations,
     queryFn: listLocations,
-    select: (all: LocationDetail[]) => all.filter((l) => !l.hidden || named.includes(l.id)),
+    select,
   });
 };
 /** Every location the session can see, a hidden Personal too (its `hidden` says so). What a record's
@@ -102,6 +109,17 @@ export const useDeletedLocations = () =>
 /** One location; waits while `id` is still unknown (a page that reads it from its thing or place). */
 export const useLocation = (id: string) =>
   useQuery({ queryKey: keys.location(id), queryFn: () => getLocation(id), enabled: !!id });
+/** Show a record's location from the shell's same-shape location list when it is available. */
+export function useRecordLocation(id: string | undefined) {
+  const locations = useAllLocations();
+  const cached = locations.data?.find((l) => l.id === id);
+  const detail = useLocation(cached ? '' : (id ?? ''));
+  return {
+    data: cached ?? detail.data,
+    error: cached ? null : detail.error,
+    refetch: detail.refetch,
+  };
+}
 export const useMembers = (id: string) =>
   useQuery({ queryKey: keys.members(id), queryFn: () => getMembers(id) });
 export const useInvitePreview = (token: string | null) =>

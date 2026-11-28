@@ -8,6 +8,7 @@ import {
   HINT_KEY,
   HintSchema,
   HomeResponse,
+  homeInboxCount,
   homeOf,
   listHints,
   UpdateHintBody,
@@ -46,8 +47,18 @@ const HintParams = z.object({
 export async function homeRoutes(app: KeptApp, deps: InventoryDeps): Promise<void> {
   const { pools } = deps;
 
-  app.get('/api/v1/home', { schema: { response: { 200: HomeResponse } } }, (req) =>
-    scopedRead(pools, req, (_tx, client) => homeOf(client)),
+  app.get(
+    '/api/v1/home',
+    { compress: { threshold: 1024 }, schema: { response: { 200: HomeResponse } } },
+    (req) => scopedRead(pools, req, (_tx, client) => homeOf(client)),
+  );
+
+  app.get(
+    '/api/v1/home/inbox-count',
+    { schema: { response: { 200: z.object({ inbox: z.number().int() }) } } },
+    async (req) => ({
+      inbox: await scopedRead(pools, req, (_tx, client) => homeInboxCount(client)),
+    }),
   );
 
   app.get('/api/v1/home/overview', { schema: { response: { 200: HomeOverview } } }, (req) =>

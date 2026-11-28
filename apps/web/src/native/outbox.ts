@@ -91,7 +91,7 @@ type StoredFields = DraftFields & {
   uploadIds?: Record<string, string>;
 };
 
-const chunkBytes = 256 * 1024;
+const chunkBytes = 512 * 1024;
 export const mobileFileLimit = 25 * 1024 * 1024;
 
 /** Failures requiring user action (move target, discard, etc.) rather than silent auto-retry. */
@@ -245,6 +245,8 @@ export function canRetarget(entry: PendingCapture): boolean {
 }
 
 function base64(bytes: Uint8Array): string {
+  const fast = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (fast) return fast.call(bytes);
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 8192) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));

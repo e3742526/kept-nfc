@@ -17,6 +17,7 @@ export type WebBundle = {
   root: string;
   /** index.html as read at boot; sent for every SPA route. */
   indexHtml: string;
+  etag: string;
   /** CSP source expressions ('sha256-…') for index.html's inline scripts. */
   scriptHashes: string[];
 };
@@ -46,7 +47,8 @@ export async function loadWebBundle(root: string): Promise<WebBundle | null> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
-  return { root: abs, indexHtml, scriptHashes: inlineScriptHashes(indexHtml) };
+  const etag = `W/"${createHash('sha256').update(indexHtml).digest('hex')}"`;
+  return { root: abs, indexHtml, etag, scriptHashes: inlineScriptHashes(indexHtml) };
 }
 
 // Vite fingerprints everything under /assets/, so those files never change under a name.
@@ -71,12 +73,16 @@ export async function webRoutes(app: FastifyInstance, bundle: WebBundle): Promis
       root: bundle.root,
       // `/` and client routes are answered by spaFallback() from the in-memory index.html.
       index: false,
+      preCompressed: true,
       redirect: false,
       dotfiles: 'deny',
       cacheControl: false,
       setHeaders: (reply, filePath) => {
         const rel = path.relative(bundle.root, filePath).split(path.sep);
         reply.header('cache-control', rel[0] === 'assets' ? IMMUTABLE : 'no-cache');
+        if (/\.(?:css|html|js|webmanifest)(?:\.(?:br|gz))?$/.test(filePath)) {
+          reply.header('vary', 'accept-encoding');
+        }
         if (rel.length === 1 && rel[0] === MANIFEST) {
           reply.header('content-type', 'application/manifest+json; charset=utf-8');
         }
@@ -137,6 +143,18 @@ export function spaFallback(bundle: WebBundle, req: FastifyRequest, reply: Fasti
     return true;
   }
   reply.code(200).type('text/html; charset=utf-8').header('cache-control', 'no-cache');
-  reply.send(bundle.indexHtml);
+  reply.header('etag', bundle.etag).header('vary', 'accept-encoding');
+  const validators = req.headers['if-none-match']?.split(',') ?? [];
+  if (
+    validators.some((value) => {
+      const tag = value.trim();
+      return tag === '*' || tag.replace(/^W\//, '') === bundle.etag.slice(2);
+    })
+  ) {
+    reply.code(304).send();
+    return true;
+  }
+  if (reply.compress && req.method === 'GET') reply.compress(bundle.indexHtml);
+  else reply.send(bundle.indexHtml);
   return true;
 }

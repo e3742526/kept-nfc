@@ -28,6 +28,7 @@
     "@better-auth/mcp": "1.7.13",
     "@better-auth/oauth-provider": "1.7.13",
     "@better-auth/passkey": "1.7.13",
+    "@fastify/compress": "9.3.0",
     "@fastify/helmet": "13.1.1",
     "@fastify/otel": "0.21.1",
     "@fastify/static": "10.1.4",

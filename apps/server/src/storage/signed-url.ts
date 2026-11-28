@@ -16,7 +16,7 @@ import { assertBlobKey, isBlobKey } from './blob-store.js';
 export const SIGNED_URL_TTL_SECONDS = 300;
 /** The longest life a URL may be given: a day (a share link is another mechanism). */
 const MAX_TTL_SECONDS = 86_400;
-const INLINE_EXPIRY_BUCKET_SECONDS = 60;
+export const INLINE_EXPIRY_BUCKET_SECONDS = 60;
 const FILENAME_MAX = 255;
 const CONTENT_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
 const PART = /^[A-Za-z0-9_-]+$/;

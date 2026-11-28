@@ -22,24 +22,58 @@ async function read(connection: Connection, adapters: PlatformAdapters): Promise
   return value ? (JSON.parse(value) as PlacePhotos[]) : [];
 }
 
-// Prevent intersecting record loads, mutations and inventory refreshes from losing cache updates.
-let writes: Promise<void> = Promise.resolve();
-function update(
-  connection: Connection,
-  adapters: PlatformAdapters,
-  change: (places: PlacePhotos[]) => PlacePhotos[] | Promise<PlacePhotos[]>,
-) {
-  const write = writes.then(async () => {
-    const current = await read(connection, adapters);
-    const next = await change(current);
-    if (next === current) return;
-    while (next.length && new TextEncoder().encode(JSON.stringify(next)).length > storageLimit)
-      next.pop();
-    if (next.length) await adapters.outbox.setValue(connection, key, JSON.stringify(next));
-    else await adapters.outbox.deleteValue(connection, key);
+// Group reads and writes for overlapping gallery refreshes without losing mutation order.
+type Change = {
+  apply: (places: PlacePhotos[]) => PlacePhotos[] | Promise<PlacePhotos[]>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+let writes = Promise.resolve();
+let waiting: { context: string; adapters: PlatformAdapters; changes: Change[] } | undefined;
+
+function update(connection: Connection, adapters: PlatformAdapters, apply: Change['apply']) {
+  return new Promise<void>((resolve, reject) => {
+    const change = { apply, resolve, reject };
+    if (waiting?.context === connection.id && waiting.adapters === adapters) {
+      waiting.changes.push(change);
+      return;
+    }
+    const batch = { context: connection.id, adapters, changes: [change] };
+    waiting = batch;
+    const finishCollection = () => {
+      if (waiting === batch) waiting = undefined;
+    };
+    writes = writes
+      .then(async () => {
+        const current = await read(connection, adapters);
+        let next = current;
+        const applied: Change[] = [];
+        for (const op of batch.changes) {
+          try {
+            next = await op.apply(next);
+            applied.push(op);
+          } catch (error) {
+            op.reject(error);
+          }
+        }
+        finishCollection();
+        if (next !== current) {
+          const encoder = new TextEncoder();
+          let data = JSON.stringify(next);
+          while (next.length && encoder.encode(data).length > storageLimit) {
+            next.pop();
+            data = JSON.stringify(next);
+          }
+          if (next.length) await adapters.outbox.setValue(connection, key, data);
+          else await adapters.outbox.deleteValue(connection, key);
+        }
+        for (const op of applied) op.resolve();
+      })
+      .catch((error: unknown) => {
+        finishCollection();
+        for (const op of batch.changes) op.reject(error);
+      });
   });
-  writes = write.catch(() => {});
-  return write;
 }
 
 function rememberPlacePhotos(

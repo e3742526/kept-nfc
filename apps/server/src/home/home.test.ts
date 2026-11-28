@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { HINT_KEYS, KEPT_VERSION, newId, randomShortCode, whatsNewKey } from '@kept/shared';
 import type pg from 'pg';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -779,6 +780,33 @@ describe('GET /api/v1/home: the inbox in "to review" and the Inbox badge', () =>
       expect(h.counts.inbox).toBe(3);
       expect(h.attention.toReview).toBe(4); // 3 items + the reading without one
     }
+  });
+
+  it('gives the sidebar the same scoped count without the rest of Home', async () => {
+    for (const [as, inbox] of [
+      [ibrahim, 3],
+      [talia, 0],
+      [alfred, 1],
+    ] as const) {
+      const res = await call(t, '/api/v1/home/inbox-count', { as });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ inbox });
+    }
+  });
+
+  it('compresses a large Home response for clients that negotiate it', async () => {
+    const as = await person(t, db, 'compressed');
+    for (let i = 0; i < 12; i++) await createLocation(as, 'household', `Compression fixture ${i}`);
+    const source = await call(t, '/api/v1/home', { as });
+    const compressed = await call(t, '/api/v1/home', {
+      as,
+      headers: { 'accept-encoding': 'gzip' },
+    });
+    expect(source.rawPayload.length).toBeGreaterThan(1024);
+    expect(compressed.headers['content-encoding']).toBe('gzip');
+    expect(compressed.headers.vary).toContain('accept-encoding');
+    expect(compressed.rawPayload.length).toBeLessThan(source.rawPayload.length / 2);
+    expect(JSON.parse(gunzipSync(compressed.rawPayload).toString())).toEqual(source.json());
   });
 
   it('gives a viewer no inbox: only the readings to review, both of them', async () => {

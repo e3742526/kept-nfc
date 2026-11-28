@@ -234,7 +234,7 @@ export async function finishRoom(
     const images = await photoImages(deps, scope, room);
     const files = deps.files;
     if (files) {
-      const limiter = new ImageLimiter(Math.max(1, files.imageConcurrency));
+      const limiter = files.imageLimiter ?? new ImageLimiter(Math.max(1, files.imageConcurrency));
       await mkdir(files.tmpDir, { recursive: true });
       const dir = await mkdtemp(path.join(files.tmpDir, 'room-'));
       try {

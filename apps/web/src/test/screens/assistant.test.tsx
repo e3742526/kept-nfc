@@ -373,17 +373,13 @@ describe('the confirmation card', () => {
       name: 'Changes for you to confirm, drawn by SheepKeep',
     });
     const all = within(card).getByRole('combobox', { name: 'Put all in…' });
-    // Typed again until the location's places have loaded.
-    await waitFor(
-      async () => {
-        await user.clear(all);
-        await user.type(all, 'Shel');
-        expect(screen.getByRole('option', { name: /Shelves/ })).toBeInTheDocument();
-      },
-      { timeout: 5000 },
+    await waitFor(() => expect(all).toBeEnabled());
+    await user.type(all, 'Shel');
+    await screen.findByRole('option', { name: /Shelves/ });
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() =>
+      expect(within(card).getAllByText('Shelves').length).toBeGreaterThanOrEqual(2),
     );
-    await user.click(screen.getByRole('option', { name: /Shelves/ }));
-    expect(within(card).getAllByText('Shelves').length).toBeGreaterThanOrEqual(2);
     await user.click(within(card).getByRole('button', { name: 'Confirm 2' }));
     await waitFor(() =>
       expect(mock.lastCall('POST', assistantPaths.proposalsConfirm)?.body).toBeTruthy(),

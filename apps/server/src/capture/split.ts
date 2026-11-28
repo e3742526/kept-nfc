@@ -86,7 +86,7 @@ export async function splitDrafts(
   });
   if (!first?.capture_batch_id) return [];
   const batchId = first.capture_batch_id;
-  const limiter = new ImageLimiter(Math.max(1, files.imageConcurrency));
+  const limiter = files.imageLimiter ?? new ImageLimiter(Math.max(1, files.imageConcurrency));
   await mkdir(files.tmpDir, { recursive: true });
   const dir = await mkdtemp(path.join(files.tmpDir, 'split-'));
   const made: string[] = [];

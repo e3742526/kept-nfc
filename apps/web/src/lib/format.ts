@@ -91,6 +91,22 @@ function isoDate(tag: string): (d: Date) => string {
 }
 
 const formatters = new Map<string, Formatter>();
+
+const listFormatters = new Map<string, Intl.ListFormat>();
+
+export function conjunctionList(locale: string, items: readonly string[]): string {
+  let formatter = listFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'conjunction' });
+    if (listFormatters.size >= MAX_FORMATTERS) {
+      const oldest = listFormatters.keys().next().value;
+      if (oldest !== undefined) listFormatters.delete(oldest);
+    }
+    listFormatters.set(locale, formatter);
+  }
+  return formatter.format(items);
+}
+
 const MAX_FORMATTERS = 16;
 
 export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'): Formatter {
