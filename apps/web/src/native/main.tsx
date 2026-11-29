@@ -78,6 +78,7 @@ import {
   inventorySearchTerm,
   loadInventory,
   localInventorySearch,
+  placesById,
   previewUrl,
   type RecordDetail,
   readInventory,
@@ -735,6 +736,18 @@ function Batches({
   );
 }
 
+function pendingDestination(
+  cache: InventoryCache | undefined,
+  fields: ReturnType<typeof draftFields>,
+) {
+  if (!cache) return undefined;
+  const thingId = fields.attachToThingId ?? fields.boxId;
+  return (
+    (thingId ? thingsById(cache.things).get(thingId)?.name : undefined) ??
+    (fields.placeId ? placesById(cache.places).get(fields.placeId)?.name : undefined)
+  );
+}
+
 export function Inventory({
   connection,
   onSignOut,
@@ -1121,21 +1134,22 @@ export function Inventory({
     [t],
   );
 
-  const logEntries: LocalLogEntry[] = pending.map((entry) => {
-    const fields = draftFields(entry.capture);
-    return {
-      id: entry.capture.id,
-      name: fields.name?.trim() || t`Untitled`,
-      takenAt: entry.capture.takenAt,
-      reason: entry.failure ?? 'waiting',
-      message: entry.failure ? failureText(entry.failure, fields) : t`Waiting to sync.`,
-      destination:
-        cache?.things.find((item) => item.id === (fields.attachToThingId ?? fields.boxId))?.name ??
-        cache?.places.find((item) => item.id === fields.placeId)?.name ??
-        t`Destination`,
-      files: entry.capture.files.length,
-    };
-  });
+  const showingLogs = screen.kind === 'logs';
+  const logEntries = useMemo<LocalLogEntry[]>(() => {
+    if (!showingLogs || !pending.length) return [];
+    return pending.map((entry) => {
+      const fields = draftFields(entry.capture);
+      return {
+        id: entry.capture.id,
+        name: fields.name?.trim() || t`Untitled`,
+        takenAt: entry.capture.takenAt,
+        reason: entry.failure ?? 'waiting',
+        message: entry.failure ? failureText(entry.failure, fields) : t`Waiting to sync.`,
+        destination: pendingDestination(cache, fields) ?? t`Destination`,
+        files: entry.capture.files.length,
+      };
+    });
+  }, [cache, failureText, pending, showingLogs, t]);
 
   const refresh = useCallback(
     function refresh(trigger: 'passive' | 'changed' | 'retry' = 'changed'): Promise<void> {
@@ -1556,11 +1570,7 @@ export function Inventory({
           <ul className="grid gap-2">
             {pending.map((entry) => {
               const fields = draftFields(entry.capture);
-              const boxName =
-                cache?.things.find((item) => item.id === (fields.attachToThingId ?? fields.boxId))
-                  ?.name ??
-                cache?.places.find((item) => item.id === fields.placeId)?.name ??
-                t`Destination`;
+              const boxName = pendingDestination(cache, fields) ?? t`Destination`;
               return (
                 <li
                   key={entry.capture.id}
