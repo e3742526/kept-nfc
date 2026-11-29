@@ -60,6 +60,7 @@ import {
   ThingSchedulesSection,
   ValueSection,
 } from './household-lazy';
+import { KeysSection } from './keys';
 import { LabelSheet } from './label-sheet';
 import { LifecycleSheet } from './lifecycle-sheet';
 import { LinksSection } from './links';
@@ -282,15 +283,20 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
       case 'parts':
         return <KitSection />;
       case 'overview':
-        return asVehicle ? (
-          vehiclePanel('overview')
-        ) : (
-          <Overview
-            editor={editor}
-            onSplit={() => openSheet('split')}
-            onLabel={() => openSheet('label')}
-            wide={wide}
-          />
+        return (
+          <div className="grid min-w-0 gap-4">
+            <KeysSection />
+            {asVehicle ? (
+              vehiclePanel('overview')
+            ) : (
+              <Overview
+                editor={editor}
+                onSplit={() => openSheet('split')}
+                onLabel={() => openSheet('label')}
+                wide={wide}
+              />
+            )}
+          </div>
         );
       case 'details':
         return (

@@ -37,6 +37,7 @@ export function useLinkKindLabels(): Record<LinkKind, { from: string; to: string
     consumable_for: { from: t`Used up by`, to: t`Uses up` },
     bundled_with: { from: t`Bundled with`, to: t`Bundled with` },
     replaces: { from: t`Replaces`, to: t`Replaced by` },
+    unlocks: { from: t`Unlocks`, to: t`Unlocked by` },
     related: { from: t`Related to`, to: t`Related to` },
   };
 }

@@ -152,6 +152,22 @@ export const BUILTIN_TYPE_NAMES_MORE: Readonly<Record<string, More>> = {
     uk: 'Бюро знахідок',
     vi: 'Đồ thất lạc',
   },
+  key: {
+    de: 'Schlüssel',
+    es: 'Llave',
+    fr: 'Clé',
+    it: 'Chiave',
+    uk: 'Ключ',
+    vi: 'Chìa khóa',
+  },
+  lock: {
+    de: 'Schloss',
+    es: 'Cerradura',
+    fr: 'Serrure',
+    it: 'Serratura',
+    uk: 'Замок',
+    vi: 'Ổ khóa',
+  },
   box_bin: {
     de: 'Kiste / Box',
     es: 'Caja / contenedor',

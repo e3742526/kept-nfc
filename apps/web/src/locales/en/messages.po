@@ -4154,6 +4154,7 @@ msgid "Add here"
 msgstr "Add here"
 
 #: src/native/capture-form.tsx
+#: src/native/label-panel.tsx
 #: src/native/main.tsx
 msgid "Add item"
 msgstr "Add item"
@@ -4358,9 +4359,9 @@ msgstr "Add your car to SheepKeep with an odometer reading first; its address ap
 msgid "Added"
 msgstr "Added"
 
+#. placeholder {0}: conjunctionList(i18n.locale, done.map(nameOf))
 #. placeholder {0}: created.name ?? ''
 #. placeholder {0}: name || kinds[doc.kind]
-#. placeholder {0}: name.trim()
 #: src/assistant/confirm-card.tsx
 #: src/components/documents/document-sheets.tsx
 #: src/components/schedules/schedule-sheet.tsx
@@ -4454,6 +4455,7 @@ msgid "Added to print queue"
 msgstr "Added to print queue"
 
 #: src/components/labels/print-queue.tsx
+#: src/components/labels/queue-label-button.tsx
 msgid "Added to print queue."
 msgstr "Added to print queue."
 
@@ -5625,6 +5627,7 @@ msgid "Attach PDF"
 msgstr "Attach PDF"
 
 #: src/assistant/inputs.tsx
+#: src/native/assistant.tsx
 msgid "Attach photo"
 msgstr "Attach photo"
 
@@ -6679,6 +6682,7 @@ msgstr "Canadian dollars (CAD)"
 #: src/components/things/bulk-trash.tsx
 #: src/components/things/create-sheet.tsx
 #: src/components/things/edit-form.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/lifecycle-sheet.tsx
 #: src/components/things/links.tsx
 #: src/components/things/meters-section.tsx
@@ -6704,8 +6708,10 @@ msgstr "Canadian dollars (CAD)"
 #: src/native/category-editor.tsx
 #: src/native/category-picker.tsx
 #: src/native/edit-record.tsx
+#: src/native/key-locks.tsx
 #: src/native/location-settings.tsx
 #: src/native/main.tsx
+#: src/native/photo-input.tsx
 #: src/native/photo-review.tsx
 #: src/native/place-actions.tsx
 #: src/native/record.tsx
@@ -7431,6 +7437,11 @@ msgstr "Choose a file"
 msgid "Choose a location."
 msgstr "Choose a location."
 
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
+msgid "Choose a lock"
+msgstr "Choose a lock"
+
 #: src/routes/auth/reset.tsx
 msgid "Choose a new password"
 msgstr "Choose a new password"
@@ -7460,6 +7471,7 @@ msgstr "Choose a readable photo for visual search."
 #: src/assistant/conversation.tsx
 #: src/native/assistant.tsx
 #: src/native/photo-details.tsx
+#: src/native/record.tsx
 msgid "Choose a readable photo."
 msgstr "Choose a readable photo."
 
@@ -8803,6 +8815,7 @@ msgstr "Could not open this held original."
 msgid "Could not open this pending original."
 msgstr "Could not open this pending original."
 
+#: src/native/capture-form.tsx
 #: src/native/found-item.tsx
 #: src/native/home.tsx
 msgid "Could not read these photos. Try choosing them again."
@@ -8972,6 +8985,7 @@ msgid "Couldn't get the model list from {provName}: it rejected the key or didn'
 msgstr "Couldn't get the model list from {provName}: it rejected the key or didn't answer. Check the key, or try again in a minute."
 
 #: src/components/paperless/picker.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Couldn't link them"
 msgstr "Couldn't link them"
@@ -9127,6 +9141,7 @@ msgstr "Couldn't read where you are. Try again, or type it."
 msgid "Couldn't remove it"
 msgstr "Couldn't remove it"
 
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Couldn't remove the link"
 msgstr "Couldn't remove the link"
@@ -10120,8 +10135,8 @@ msgstr "Describe what you are looking for"
 msgid "Description"
 msgstr "Description"
 
-#: src/native/photo-review.tsx
 #: src/native/found-item.tsx
+#: src/native/photo-review.tsx
 msgid "Description (optional)"
 msgstr "Description (optional)"
 
@@ -10313,8 +10328,8 @@ msgstr "Discard {display}?"
 
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
-#: src/native/photo-review.tsx
 #: src/native/found-item.tsx
+#: src/native/photo-review.tsx
 msgid "Discard draft"
 msgstr "Discard draft"
 
@@ -10341,8 +10356,8 @@ msgstr "Discard these photos?"
 
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
-#: src/native/photo-review.tsx
 #: src/native/found-item.tsx
+#: src/native/photo-review.tsx
 msgid "Discard this draft?"
 msgstr "Discard this draft?"
 
@@ -11135,6 +11150,10 @@ msgstr "Edit the warranty"
 #: src/components/things/action-menu.tsx
 msgid "Edit this type"
 msgstr "Edit this type"
+
+#: src/components/warranties/warranties-section.tsx
+msgid "Edit warranty"
+msgstr "Edit warranty"
 
 #: src/components/history/labels.ts
 msgid "Edited {name}"
@@ -12205,6 +12224,7 @@ msgstr "File uploaded"
 
 #: src/native/activity.tsx
 #: src/native/capture-form.tsx
+#: src/native/photo-input.tsx
 msgid "Files"
 msgstr "Files"
 
@@ -12387,6 +12407,7 @@ msgid "Find in {roomName}"
 msgstr "Find in {roomName}"
 
 #: src/components/search/visual-search.tsx
+#: src/native/photo-search-actions.tsx
 #: src/native/visual-search.tsx
 msgid "Find in photos"
 msgstr "Find in photos"
@@ -12411,6 +12432,14 @@ msgstr "Find nearby printers"
 #: src/routes/_app/admin.settings.tsx
 msgid "Find several things in a photo"
 msgstr "Find several things in a photo"
+
+#: src/native/key-locks.tsx
+msgid "Find the key"
+msgstr "Find the key"
+
+#: src/native/key-locks.tsx
+msgid "Find the lock"
+msgstr "Find the lock"
 
 #: src/components/connections/words.tsx
 msgid "Find things and add, move or change them. Never delete or see secret fields."
@@ -13693,6 +13722,7 @@ msgstr "Hold the top of your iPhone close to one tag at a time."
 
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
+#: src/native/label-sheets.tsx
 msgid "Hold the top of your iPhone near one NFC tag."
 msgstr "Hold the top of your iPhone near one NFC tag."
 
@@ -13957,11 +13987,13 @@ msgstr "ID chip and status"
 msgid "ID pending"
 msgstr "ID pending"
 
+#: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
 msgid "Identification only"
 msgstr "Identification only"
 
 #: src/native/label-panel.tsx
+#: src/native/main.tsx
 msgid "Identify a label"
 msgstr "Identify a label"
 
@@ -15003,6 +15035,7 @@ msgstr "It's right"
 msgid "Item"
 msgstr "Item"
 
+#: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
 msgid "Item name and tag indicators"
 msgstr "Item name and tag indicators"
@@ -15411,6 +15444,7 @@ msgid "Kept until {keptUntil}."
 msgstr "Kept until {keptUntil}."
 
 #: src/components/registries/field-sheet.tsx
+#: src/components/things/keys.tsx
 msgid "Key"
 msgstr "Key"
 
@@ -15437,6 +15471,11 @@ msgstr "Keyboard"
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
 
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
+msgid "Keys"
+msgstr "Keys"
+
 #: src/components/inbox/inbox-list.tsx
 msgid "Keys do nothing while you type in a field."
 msgstr "Keys do nothing while you type in a field."
@@ -15444,6 +15483,10 @@ msgstr "Keys do nothing while you type in a field."
 #: src/components/condition/report-screen.tsx
 msgid "Keys handed over, meter readings, who was there"
 msgstr "Keys handed over, meter readings, who was there"
+
+#: src/components/things/keys.tsx
+msgid "Keys in this location. To use another item, open it and use Links."
+msgstr "Keys in this location. To use another item, open it and use Links."
 
 #: src/components/ai/key-scope.tsx
 msgid "Keyword only (no embeddings model)"
@@ -15676,6 +15719,7 @@ msgstr "Label size"
 msgid "Label stock"
 msgstr "Label stock"
 
+#: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
 msgid "Label template"
 msgstr "Label template"
@@ -15815,6 +15859,8 @@ msgstr "Last good backup {lastGood}"
 msgid "Last good backup {lastOk}. The next good run resolves this alert."
 msgstr "Last good backup {lastOk}. The next good run resolves this alert."
 
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
 #: src/native/record.tsx
 msgid "Last known location"
 msgstr "Last known location"
@@ -16262,6 +16308,7 @@ msgid "Lines don't add up"
 msgstr "Lines don't add up"
 
 #: src/components/sign-in-methods.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Link"
 msgstr "Link"
@@ -16274,6 +16321,15 @@ msgstr "Link {0} to another thing"
 #: src/components/things/links.tsx
 msgid "Link a charger to its phone, a spare part to its machine, or a set that belongs together."
 msgstr "Link a charger to its phone, a spare part to its machine, or a set that belongs together."
+
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
+msgid "Link a key"
+msgstr "Link a key"
+
+#: src/components/things/keys.tsx
+msgid "Link a key to {name}"
+msgstr "Link a key to {name}"
 
 #: src/components/inbox/keymap.ts
 msgid "Link a receipt line"
@@ -16315,6 +16371,7 @@ msgstr "Link lasts"
 msgid "Link made {made}"
 msgstr "Link made {made}"
 
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Link removed"
 msgstr "Link removed"
@@ -16334,6 +16391,7 @@ msgstr "Link to an existing thing"
 
 #: src/components/paperless/picker.tsx
 #: src/components/sign-in-methods.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Linked"
 msgstr "Linked"
@@ -16449,6 +16507,7 @@ msgstr "Load the matching NIIMBOT gap stock before printing."
 #: src/components/page.tsx
 #: src/components/sharelinks/list.tsx
 #: src/components/sharelinks/shared-view.tsx
+#: src/native/main.tsx
 #: src/routes/_app/settings.two-factor.tsx
 #: src/routes/s.$token.tsx
 msgid "Loading"
@@ -16767,6 +16826,10 @@ msgstr "Locations that look like boxes"
 msgid "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
 msgstr "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
 
+#: src/components/things/keys.tsx
+msgid "Lock"
+msgstr "Lock"
+
 #: src/components/device/app-lock-settings.tsx
 msgid "Lock SheepKeep on this device"
 msgstr "Lock SheepKeep on this device"
@@ -16778,6 +16841,10 @@ msgstr "Lock SheepKeep with a PIN, and keep a location available offline."
 #: src/components/ops/ops-words.ts
 msgid "Locked"
 msgstr "Locked"
+
+#: src/components/things/keys.tsx
+msgid "Locks, cabinets, safes, toolboxes and vehicles in this location. For a door or a padlock, first add an item of type Lock. For anything else, use Links."
+msgstr "Locks, cabinets, safes, toolboxes and vehicles in this location. For a door or a padlock, first add an item of type Lock. For anything else, use Links."
 
 #: src/components/home/quick-log.tsx
 #: src/components/home/shortcuts.tsx
@@ -18121,6 +18188,7 @@ msgstr "Move it, lend it, print its label or move it to the Trash."
 
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
+#: src/native/label-sheets.tsx
 msgid "Move other tags away and scan one tag."
 msgstr "Move other tags away and scan one tag."
 
@@ -18862,6 +18930,7 @@ msgstr "Newest first"
 #: src/components/inbox/keymap.ts
 #: src/components/paperless/picker.tsx
 #: src/components/whats-new.tsx
+#: src/native/browse.tsx
 #: src/routes/_app/locations.new.tsx
 msgid "Next"
 msgstr "Next"
@@ -19198,6 +19267,15 @@ msgstr "No icon matches. Try another word, like \"box\" or \"tool\"."
 msgid "No incidents"
 msgstr "No incidents"
 
+#: src/native/key-locks.tsx
+msgid "No keys found in this location. Search by name to use another item."
+msgstr "No keys found in this location. Search by name to use another item."
+
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
+msgid "No keys linked yet."
+msgstr "No keys linked yet."
+
 #. placeholder {0}: n(sum.noLabel.length)
 #: src/components/scan/session/summary.tsx
 msgid "No label ({0})"
@@ -19276,6 +19354,7 @@ msgstr "No match: this name is added as a new vendor"
 msgid "No matches"
 msgstr "No matches"
 
+#: src/native/label-panel.tsx
 #: src/native/main.tsx
 msgid "No matching inventory."
 msgstr "No matching inventory."
@@ -19915,6 +19994,7 @@ msgstr "Not measured yet"
 
 #: src/components/capture/recognised.tsx
 #: src/components/things/conflict-sheet.tsx
+#: src/native/upc-tag-offer.tsx
 msgid "Not now"
 msgstr "Not now"
 
@@ -20115,6 +20195,10 @@ msgstr "Nothing else in {roomName} can carry it."
 #: src/components/inbox/room-review.tsx
 msgid "Nothing found in these photos."
 msgstr "Nothing found in these photos."
+
+#: src/native/key-locks.tsx
+msgid "Nothing found in this location. For a door or a padlock, first add an item of type Lock."
+msgstr "Nothing found in this location. For a door or a padlock, first add an item of type Lock."
 
 #: src/components/import/archive-step.tsx
 msgid "Nothing has been imported yet. To import this file later, choose it again."
@@ -21807,6 +21891,7 @@ msgid "Page {0}"
 msgstr "Page {0}"
 
 #: src/components/paperless/picker.tsx
+#: src/native/browse.tsx
 msgid "Page {page} of {pages}"
 msgstr "Page {page} of {pages}"
 
@@ -22377,6 +22462,8 @@ msgstr "Photo search is temporarily unavailable."
 msgid "Photo search is unavailable."
 msgstr "Photo search is unavailable."
 
+#: src/native/main.tsx
+#: src/native/photo-search-actions.tsx
 #: src/native/visual-search.tsx
 msgid "Photo search needs a connection."
 msgstr "Photo search needs a connection."
@@ -22420,8 +22507,9 @@ msgstr "photos"
 #: src/components/things/photos.tsx
 #: src/native/box-photos.tsx
 #: src/native/capture-form.tsx
-#: src/native/record.tsx
 #: src/native/found-item.tsx
+#: src/native/photo-input.tsx
+#: src/native/record.tsx
 msgid "Photos"
 msgstr "Photos"
 
@@ -22962,6 +23050,7 @@ msgstr "Preview unavailable"
 #: src/components/hints/hint-copy.ts
 #: src/components/inbox/keymap.ts
 #: src/components/paperless/picker.tsx
+#: src/native/browse.tsx
 msgid "Previous"
 msgstr "Previous"
 
@@ -23479,6 +23568,7 @@ msgstr "Put them back"
 msgid "Put them back with the rest"
 msgstr "Put them back with the rest"
 
+#: src/native/label-panel.tsx
 #: src/native/record.tsx
 msgid "QR and NFC label"
 msgstr "QR and NFC label"
@@ -23584,7 +23674,7 @@ msgstr "Quantity to move"
 msgid "Quantity: {0}"
 msgstr "Quantity: {0}"
 
-#: src/components/labels/print-queue.tsx
+#: src/components/labels/queue-label-button.tsx
 msgid "Queue label"
 msgstr "Queue label"
 
@@ -24488,6 +24578,7 @@ msgid "Remove photo"
 msgstr "Remove photo"
 
 #. placeholder {0}: fmt.num(i + 1)
+#. placeholder {0}: index + 1
 #: src/components/capture/room-tray.tsx
 #: src/native/found-item.tsx
 msgid "Remove photo {0}"
@@ -24539,9 +24630,14 @@ msgid "Remove the fill of {what} on {day}?"
 msgstr "Remove the fill of {what} on {day}?"
 
 #. placeholder {0}: l.thing.name ?? ''
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Remove the link to {0}"
 msgstr "Remove the link to {0}"
+
+#: src/native/key-locks.tsx
+msgid "Remove the link to {name}"
+msgstr "Remove the link to {name}"
 
 #: src/components/registries/brand-logo.household.tsx
 msgid "Remove the logo"
@@ -25787,6 +25883,7 @@ msgid "Saved on device: {batchPendingCount}"
 msgstr "Saved on device: {batchPendingCount}"
 
 #: src/native/capture-form.tsx
+#: src/native/main.tsx
 msgid "Saved on device."
 msgstr "Saved on device."
 
@@ -25988,6 +26085,7 @@ msgstr "Scan its label"
 msgid "Scan many at once"
 msgstr "Scan many at once"
 
+#: src/components/labels/print-queue.tsx
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
 msgid "Scan NFC tag"
@@ -26297,6 +26395,7 @@ msgstr "Search incidents"
 msgid "Search index"
 msgstr "Search index"
 
+#: src/native/label-panel.tsx
 #: src/native/main.tsx
 msgid "Search inventory"
 msgstr "Search inventory"
@@ -26432,6 +26531,7 @@ msgid "Search the trash"
 msgstr "Search the trash"
 
 #: src/components/kits/kit-section.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 msgid "Search things here"
 msgstr "Search things here"
@@ -26443,6 +26543,10 @@ msgstr "Search things, or jump to a place"
 #: src/components/sharelinks/shared-view.tsx
 msgid "Search this list"
 msgstr "Search this list"
+
+#: src/native/key-locks.tsx
+msgid "Search to see more."
+msgstr "Search to see more."
 
 #: src/components/connections/tokens.tsx
 msgid "Search tokens and apps"
@@ -26467,7 +26571,7 @@ msgstr "Search webhooks"
 
 #: src/components/search/visual-search.tsx
 #: src/native/main.tsx
-#: src/native/visual-search.tsx
+#: src/native/photo-search-actions.tsx
 msgid "Search with a photo"
 msgstr "Search with a photo"
 
@@ -28283,6 +28387,7 @@ msgstr "Small thing"
 msgid "Small-parts cabinet"
 msgstr "Small-parts cabinet"
 
+#: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
 #: src/components/labels/thermal/template-library.tsx
 msgid "Small-parts drawer"
@@ -28616,6 +28721,7 @@ msgstr "Stairwell"
 msgid "Stand in the doorway; one photo per wall."
 msgstr "Stand in the doorway; one photo per wall."
 
+#: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
 #: src/components/labels/thermal/template-library.tsx
 msgid "Standard inventory label"
@@ -29224,8 +29330,8 @@ msgstr "Take {title} out of the move?"
 #: src/components/things/photos.tsx
 #: src/map/floor-plan/start-sheet.tsx
 #: src/native/capture-form.tsx
-#: src/native/visual-search.tsx
 #: src/native/found-item.tsx
+#: src/native/visual-search.tsx
 msgid "Take a photo"
 msgstr "Take a photo"
 
@@ -31303,6 +31409,11 @@ msgstr "This isn't here any more, or you can't see it."
 msgid "This item is currently on loan."
 msgstr "This item is currently on loan."
 
+#: src/components/things/keys.tsx
+#: src/native/key-locks.tsx
+msgid "This key isn't linked to a lock yet."
+msgstr "This key isn't linked to a lock yet."
+
 #: src/components/ai/key-scope.tsx
 msgid "This key pays for all of <0>{ownerName}</0>'s homes: <1>{list}</1>."
 msgstr "This key pays for all of <0>{ownerName}</0>'s homes: <1>{list}</1>."
@@ -31330,6 +31441,7 @@ msgid "This label could not be checked offline."
 msgstr "This label could not be checked offline."
 
 #: src/native/label-panel.tsx
+#: src/native/label-sheets.tsx
 msgid "This label has not been assigned."
 msgstr "This label has not been assigned."
 
@@ -31348,6 +31460,7 @@ msgstr "This label is already on {0}. Use a blank label."
 
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
+#: src/native/label-sheets.tsx
 #: src/native/main.tsx
 msgid "This label is unavailable in your SheepKeep."
 msgstr "This label is unavailable in your SheepKeep."
@@ -31681,6 +31794,7 @@ msgstr "This tag already holds information. Writing will replace its contents."
 
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
+#: src/native/label-sheets.tsx
 #: src/native/main.tsx
 msgid "This tag belongs to a different SheepKeep server."
 msgstr "This tag belongs to a different SheepKeep server."
@@ -32768,6 +32882,16 @@ msgstr "Unlinked from a purchase"
 msgid "Unlock with Face ID or fingerprint"
 msgstr "Unlock with Face ID or fingerprint"
 
+#: src/components/things/labels.ts
+msgid "Unlocked by"
+msgstr "Unlocked by"
+
+#: src/components/things/keys.tsx
+#: src/components/things/labels.ts
+#: src/native/key-locks.tsx
+msgid "Unlocks"
+msgstr "Unlocks"
+
 #: src/components/device/app-lock-settings.tsx
 msgid "Unlocks SheepKeep on this device only. To sign in with a passkey, add one in <0>Sign-in and security</0>."
 msgstr "Unlocks SheepKeep on this device only. To sign in with a passkey, add one in <0>Sign-in and security</0>."
@@ -32937,6 +33061,7 @@ msgstr "Until you enter a code from the new app, your current app keeps working.
 #: src/components/sheet/sheet-view.tsx
 #: src/components/things/action-menu.tsx
 #: src/components/things/contents.tsx
+#: src/components/things/keys.tsx
 #: src/components/things/links.tsx
 #: src/components/things/pickers.tsx
 #: src/components/things/purchase-sheet.tsx
@@ -32949,6 +33074,7 @@ msgstr "Until you enter a code from the new app, your current app keeps working.
 #: src/native/destination.tsx
 #: src/native/edit-record.tsx
 #: src/native/home.tsx
+#: src/native/key-locks.tsx
 #: src/native/label-panel.tsx
 #: src/native/main.tsx
 #: src/native/record-history.tsx
@@ -34013,6 +34139,10 @@ msgstr "What changes, by location"
 #: src/components/home/quick-log.tsx
 msgid "What did you read?"
 msgstr "What did you read?"
+
+#: src/components/things/keys.tsx
+msgid "What does {name} unlock?"
+msgstr "What does {name} unlock?"
 
 #: src/components/ai/call-detail.tsx
 msgid "What for"
@@ -35198,6 +35328,3 @@ msgstr "Zoom in"
 #: src/map/map-view.tsx
 msgid "Zoom out"
 msgstr "Zoom out"
-
-msgid "Edit warranty"
-msgstr "Edit warranty"

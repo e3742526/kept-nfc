@@ -187,8 +187,11 @@ describe('POST /api/v1/files/:id/url and GET /f/:token', () => {
       filename: 'x.jpg',
       contentType: 'image/jpeg',
     });
+    // A changed first character always changes the signature's bytes. Trailing characters carry
+    // padding bits, and some tokens already end in the replacement.
+    const tampered = `${payload}.${mac[0] === 'A' ? 'B' : 'A'}${mac.slice(1)}`;
     for (const bad of [
-      `${token.slice(0, -2)}AA`,
+      tampered,
       swapped,
       expired,
       forged,

@@ -1193,6 +1193,35 @@ describe('links, convert and codes', () => {
     expect(across.statusCode).toBe(400);
   });
 
+  it('links a key to the cabinet it unlocks; each side shows where the other is', async () => {
+    const garage = await place(db, home, 'Garage');
+    const hall = await place(db, home, 'Hall');
+    const cabinet = await createThing(t, ann, home, {
+      name: 'Gun cabinet',
+      typeId: await builtinType(db, 'cabinet'),
+      placeId: garage,
+    });
+    const key = await createThing(t, ann, home, {
+      name: 'Cabinet key',
+      typeId: await builtinType(db, 'key'),
+      placeId: hall,
+    });
+    ok(
+      await call(t, `/api/v1/things/${key.id}/links`, {
+        as: mo,
+        body: { toThingId: cabinet.id, kind: 'unlocks' },
+      }),
+      201,
+    );
+    const names = (steps: unknown) => (steps as { name: string }[]).map((s) => s.name);
+    const [lock] = (await thingOf(ann, key.id)).links as [{ thing: Json }];
+    expect(lock).toEqual(expect.objectContaining({ kind: 'unlocks', direction: 'from' }));
+    expect(names(lock.thing.path)).toEqual(['Garage']);
+    const [held] = (await thingOf(ann, cabinet.id)).links as [{ thing: Json }];
+    expect(held).toEqual(expect.objectContaining({ kind: 'unlocks', direction: 'to' }));
+    expect(names(held.thing.path)).toEqual(['Hall']);
+  });
+
   // catalogue: DELETE /api/v1/thing-links/:linkId
   it('removes a link, audited', async () => {
     const a = await createThing(t, ann, home, { name: 'Printer' });
