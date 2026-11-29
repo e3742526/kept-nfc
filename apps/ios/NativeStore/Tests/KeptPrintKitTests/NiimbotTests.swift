@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import KeptNativeStore
+@testable import KeptPrintKit
 
 final class NiimbotTests: XCTestCase {
     func testFramingChecksChecksumAndCombinesSplitNotifications() {
