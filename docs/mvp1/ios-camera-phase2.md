@@ -30,8 +30,9 @@ holds no pixels.
 **Live scanning decoded on the main thread.** The three iPhone scanners now use the existing
 scan worker (`camera/worker-detect.ts`) through `native/scan-decoder.ts`. The camera,
 preview, screens, formats, payloads, duplicate suppression and manual entry are the same.
-One worker serves all scanners. If it fails to load, has no decoder or doesn't answer within
-8 s, the scan loop decodes on the main thread as before.
+One worker serves all scanners on WebViews with 2D OffscreenCanvas. Older WebViews use the
+main-thread decoder. The scan loop also falls back if the worker fails to load, has no decoder,
+or doesn't answer within 8 s.
 
 ## Why there is no native live scanner
 

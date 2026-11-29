@@ -43,10 +43,20 @@ export function recoverableDecoder(
 
 let shared: FrameDecoder | null | undefined;
 
+function supportsWorkerPixels(): boolean {
+  // ZXing reads an ImageBitmap through a 2D OffscreenCanvas inside the worker.
+  // Older iOS WebViews can create a worker and a bitmap without supporting 2D there.
+  try {
+    return typeof OffscreenCanvas === 'function' && !!new OffscreenCanvas(1, 1).getContext('2d');
+  } catch {
+    return false;
+  }
+}
+
 /** The app's one off-thread decoder; null where the WebView can't run one. */
 export function appFrameDecoder(): FrameDecoder | null {
   if (shared === undefined) {
-    const decoder = workerDecoder();
+    const decoder = supportsWorkerPixels() ? workerDecoder() : null;
     shared = decoder && recoverableDecoder(decoder);
   }
   return shared;

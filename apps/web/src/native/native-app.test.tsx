@@ -2984,7 +2984,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.upload(input, new File(['fixture photo'], 'shelf.jpg', { type: 'image/jpeg' }));
     await waitFor(async () => expect(await env.adapters.outbox.list(connection)).toHaveLength(3));
     await user.click(screen.getByRole('button', { name: 'Add here' }));
-    const captureName = screen.getByRole('textbox', { name: 'Description' });
+    const captureName = await screen.findByRole('textbox', { name: 'Description' });
     const captureForm = captureName.closest('form');
     if (!captureForm) throw new Error('Missing capture form');
     expect(within(captureForm).getByText(/ › Offline garage › Offline shelf$/)).toBeVisible();

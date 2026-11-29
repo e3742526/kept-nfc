@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Detect } from '@/camera/label-recogniser';
 import { type FrameDecoder, ScannerUnavailable, startScanLoop } from '@/camera/scanner';
+import { workerDecoder } from '@/camera/worker-detect';
 import { recoverableDecoder, WORKER_ANSWER_MS } from './scan-decoder';
+
+vi.mock('@/camera/worker-detect', () => ({ workerDecoder: vi.fn() }));
 
 const qr = { rawValue: 'https://kept.example/l/7KQ4MZ', format: 'qr_code' };
 const video = {} as HTMLVideoElement;
@@ -10,6 +13,43 @@ const size = { width: 960, height: 540 };
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('appFrameDecoder', () => {
+  it.each([
+    undefined,
+    class {
+      getContext() {
+        return null;
+      }
+    },
+  ])('uses the main thread without a 2D offscreen canvas', async (canvas) => {
+    vi.resetModules();
+    vi.stubGlobal('OffscreenCanvas', canvas);
+    vi.mocked(workerDecoder).mockReturnValue(vi.fn<FrameDecoder>());
+    const { appFrameDecoder } = await import('./scan-decoder');
+    expect(appFrameDecoder()).toBeNull();
+    expect(workerDecoder).not.toHaveBeenCalled();
+  });
+
+  it('reuses a worker decoder when the offscreen canvas can read pixels', async () => {
+    vi.resetModules();
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return {};
+        }
+      },
+    );
+    vi.mocked(workerDecoder).mockReturnValue(vi.fn<FrameDecoder>());
+    const { appFrameDecoder } = await import('./scan-decoder');
+    const decoder = appFrameDecoder();
+    expect(decoder).toBeTypeOf('function');
+    expect(appFrameDecoder()).toBe(decoder);
+    expect(workerDecoder).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('recoverableDecoder', () => {
