@@ -5569,7 +5569,7 @@ describe('KeptPhone mobile workflows', () => {
     const env = createFakeEnvironment({ initialConnection: connection });
     const save = vi.spyOn(env.adapters.outbox, 'saveCache');
     const user = userEvent.setup();
-    env.renderApp();
+    const firstMount = env.renderApp();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     save.mockRejectedValueOnce(new StorageFullError());
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
@@ -5583,6 +5583,14 @@ describe('KeptPhone mobile workflows', () => {
       (await env.adapters.outbox.cached(connection)) ?? '{}',
     ) as InventoryCache;
     expect(cache.details[env.boxId]?.notes).toBe('Top shelf');
+
+    firstMount.unmount();
+    env.setOnline(false);
+    env.renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+    expect(await screen.findByText('Top shelf')).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(3);
   });
 
   it.each(['detail first', 'snapshot first'] as const)(
@@ -5655,15 +5663,13 @@ describe('KeptPhone mobile workflows', () => {
   );
 
   it('shows remaining places when the selected location is revoked', async () => {
-    const env = createFakeEnvironment({
-      cabinLocation: true,
-      initialConnection: {
-        id: 'https://kept.example.com|ibrahim|epoch-1',
-        origin: 'https://kept.example.com',
-        account: 'ibrahim',
-        epoch: 'epoch-1',
-      },
-    });
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ cabinLocation: true, initialConnection: connection });
     const user = userEvent.setup();
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: '1 Places' }));
@@ -5675,6 +5681,10 @@ describe('KeptPhone mobile workflows', () => {
     act(() => env.emitAppState(true));
     expect(await screen.findByRole('button', { name: /^Garage/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Location/ })).not.toBeInTheDocument();
+    const cache = JSON.parse(
+      (await env.adapters.outbox.cached(connection)) ?? '{}',
+    ) as InventoryCache;
+    expect(cache.locations.map(({ name }) => name)).toEqual(['Home']);
   });
 
   it('archives a box photo from its photo library and restores it', async () => {
