@@ -4,6 +4,7 @@ import type { AttachmentView, PlaceView } from '@/api/inventory/types';
 import { referencePhotos } from '@/components/places/reference-photos';
 import { type PlatformAdapters, usePlatform } from './adapters';
 import type { Connection } from './bridge';
+import { measureImage } from './image-performance';
 
 const key = 'placePhotoCache';
 const storageLimit = 60_000;
@@ -12,6 +13,7 @@ type PlacePhotos = {
   locationId: string;
   photos: AttachmentView[];
   cover?: { fileId: string; jpeg: string };
+  nativeCover?: { fileId: string; version: string };
 };
 type PlaceScope = (place: Pick<PlacePhotos, 'id' | 'locationId'>) => boolean;
 type PlaceRead = { inScope?: PlaceScope };
@@ -86,17 +88,44 @@ function rememberPlacePhotos(
     if (!isCurrent()) return places;
     const remaining = places.filter(({ id }) => id !== place.id);
     const photos = referencePhotos(place.attachments).slice(0, 12);
-    if (!photos.length) return remaining.length === places.length ? places : remaining;
+    if (!photos.length) {
+      if (remaining.length !== places.length)
+        await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
+      return remaining.length === places.length ? places : remaining;
+    }
     const file = photos[0]?.file;
     const previous = places.find(({ id }) => id === place.id)?.cover;
     let cover = previous?.fileId === file?.id ? previous : undefined;
-    if (!cover && file?.thumbUrl && adapters.media.readThumbnail) {
+    let nativeCover: PlacePhotos['nativeCover'];
+    const selected = photos[0];
+    if (selected && file?.thumbUrl && adapters.media.cover) {
+      const version = `${selected.id}:${selected.rowVersion}:${file.sha256}`;
+      const measure = measureImage('cover');
+      const url = await adapters.media
+        .cover(connection, {
+          place: place.id,
+          file: file.id,
+          version,
+          fetch: true,
+        })
+        .catch(() => undefined);
+      measure(1, 0);
+      if (url) {
+        nativeCover = { fileId: file.id, version };
+        cover = undefined;
+      }
+    }
+    if (!adapters.media.cover && !cover && file?.thumbUrl && adapters.media.readThumbnail) {
       const jpeg = await adapters.media
         .readThumbnail(connection, file.thumbUrl)
         .catch(() => undefined);
       if (jpeg && jpeg.length <= 54_616) cover = { fileId: file.id, jpeg };
     }
-    if (!isCurrent()) return places;
+    if (!isCurrent()) {
+      if (nativeCover)
+        await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
+      return places;
+    }
     return [
       {
         id: place.id,
@@ -107,6 +136,7 @@ function rememberPlacePhotos(
           file: photo.file && { ...photo.file, thumbUrl: null, displayUrl: null },
         })),
         ...(cover ? { cover } : {}),
+        ...(nativeCover ? { nativeCover } : {}),
       },
       ...remaining.slice(0, 19),
     ];
@@ -157,15 +187,25 @@ export function prunePlacePhotos(
   adapters: PlatformAdapters,
   keep: PlaceScope,
 ) {
-  return update(connection, adapters, (places) => {
+  return update(connection, adapters, async (places) => {
     const retained = places.filter(keep);
+    if (adapters.media.cover) {
+      for (const { id } of places.filter((entry) => !keep(entry))) {
+        await adapters.media.cover(connection, { place: id, forget: true }).catch(() => {});
+      }
+    }
     return retained.length === places.length ? places : retained;
   });
 }
 
 export function forgetPlacePhotos(connection: Connection, adapters: PlatformAdapters, id: string) {
   placeReads.get(connection.id)?.delete(id);
-  return prunePlacePhotos(connection, adapters, (place) => place.id !== id);
+  return update(connection, adapters, async (places) => {
+    await adapters.media.cover?.(connection, { place: id, forget: true }).catch(() => {});
+    return places.some((place) => place.id === id)
+      ? places.filter((place) => place.id !== id)
+      : places;
+  });
 }
 
 export async function refreshPlacePhotoCache(
@@ -191,22 +231,33 @@ export function useOfflinePlacePhotos(connection: Connection, id: string, online
     }
     let active = true;
     let url: string | undefined;
+    let objectUrl: string | undefined;
     void writes
       .then(() => read(connection, adapters))
-      .then((places) => {
+      .then(async (places) => {
         if (!active) return;
         const place = places.find((place) => place.id === id);
         if (!place) {
           setCached(undefined);
           return;
         }
-        const { cover } = place;
-        if (cover && typeof URL.createObjectURL === 'function') {
+        const { cover, nativeCover } = place;
+        if (nativeCover)
+          url = await adapters.media
+            .cover?.(connection, {
+              place: id,
+              file: nativeCover.fileId,
+              version: nativeCover.version,
+            })
+            .catch(() => undefined);
+        if (!active) return;
+        if (!url && cover && typeof URL.createObjectURL === 'function') {
           const bytes = Uint8Array.from(atob(cover.jpeg), (byte) => byte.charCodeAt(0));
-          url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+          objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+          url = objectUrl;
         }
         const photos = place.photos.map((photo) =>
-          photo.file && url && photo.file.id === cover?.fileId
+          photo.file && url && photo.file.id === (objectUrl ? cover?.fileId : nativeCover?.fileId)
             ? { ...photo, file: { ...photo.file, thumbUrl: url, displayUrl: url } }
             : photo,
         );
@@ -217,7 +268,7 @@ export function useOfflinePlacePhotos(connection: Connection, id: string, online
       });
     return () => {
       active = false;
-      if (url) URL.revokeObjectURL(url);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [adapters, connection, id, online]);
   return !online && cached?.context === connection.id && cached.id === id

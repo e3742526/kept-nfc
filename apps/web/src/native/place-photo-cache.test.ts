@@ -18,7 +18,7 @@ function placeWithPhoto(id: string) {
     role: 'photo',
     sort: 0,
     rowVersion: 1,
-    file: { id, mime: 'image/jpeg', thumbUrl: `/thumb/${id}` },
+    file: { id, sha256: 'f'.repeat(64), mime: 'image/jpeg', thumbUrl: `/thumb/${id}` },
   } as AttachmentView;
   return { id: 'shelf', locationId: 'garage', attachments: [attachment] } as PlaceView;
 }
@@ -56,6 +56,36 @@ function harness() {
 }
 
 describe('offline place photos', () => {
+  it('stores only native cover identity and forgets a newly downloaded cover after invalidation', async () => {
+    const { adapters, request, readThumbnail, cached, settled } = harness();
+    const pending = Promise.withResolvers<string>();
+    const started = Promise.withResolvers<void>();
+    const cover = vi
+      .fn()
+      .mockResolvedValue(undefined)
+      .mockResolvedValueOnce('kept-image://preview/first')
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return pending.promise;
+      });
+    adapters.media.cover = cover;
+    request
+      .mockResolvedValueOnce(placeWithPhoto('original'))
+      .mockResolvedValueOnce(placeWithPhoto('replacement'));
+    await loadPlace(connection, 'shelf', adapters);
+    await settled();
+    expect(await cached()).toContain('"nativeCover":{"fileId":"original","version":');
+    expect(await cached()).not.toContain('kept-image:');
+    expect(readThumbnail).not.toHaveBeenCalled();
+    await loadPlace(connection, 'shelf', adapters);
+    await started.promise;
+    const forgotten = forgetPlacePhotos(connection, adapters, 'shelf');
+    pending.resolve('kept-image://preview/replacement');
+    await forgotten;
+    expect(cover).toHaveBeenLastCalledWith(connection, { place: 'shelf', forget: true });
+    expect(await cached()).toBeUndefined();
+  });
+
   it('writes concurrent place refreshes together without losing either photo', async () => {
     const { adapters, request, settled, cached, stored } = harness();
     request
