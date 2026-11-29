@@ -141,11 +141,21 @@ type NativeKept = {
   }): Promise<{ url?: string }>;
   photoServerAI(input: {
     context: string;
+    requestId?: string;
     assetId: string;
     locationId?: string;
     thingId?: string;
     attachmentIds?: string[];
   }): Promise<NativeResponse>;
+  assistantPhotoTurn(input: {
+    context: string;
+    requestId: string;
+    assetId: string;
+    threadId: string;
+    idempotencyKey: string;
+    body: string;
+  }): Promise<NativeResponse>;
+  cancelAIRequest(input: { context: string; requestId: string }): Promise<void>;
   readThumbnail(input: { context: string; url: string }): Promise<{ data: string }>;
   connection(): Promise<Connection | Record<string, never>>;
   connect(input: { address: string }): Promise<Connection>;
@@ -156,6 +166,7 @@ type NativeKept = {
   captureChatGPTModels(input: { context: string }): Promise<{ models: CaptureAIModel[] }>;
   suggestCaptureName(input: {
     context: string;
+    requestId?: string;
     provider: Exclude<CaptureAIProvider, 'server'>;
     model?: string;
     jpeg?: string;
@@ -165,6 +176,7 @@ type NativeKept = {
   /** A thing's details read by the ChatGPT plan: JSON text (photo-details.tsx parses it). */
   readItemDetails(input: {
     context: string;
+    requestId?: string;
     model: string;
     /** Photos just taken. */
     jpegs: string[];

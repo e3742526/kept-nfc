@@ -7,6 +7,9 @@ vi.mock('./bridge', async (importOriginal) => ({
   native: {
     outbox: vi.fn(),
     photoServerAI: vi.fn(),
+    cancelAIRequest: vi.fn(),
+    assistantPhotoTurn: vi.fn(),
+    uploadVisualQuery: vi.fn(),
     addListener: vi.fn(),
     cancelNiimbot: vi.fn(),
     printNiimbot: vi.fn(),
@@ -94,4 +97,68 @@ it('cancels a print before dispatch when its progress listener is still being in
   await expect(result).resolves.toEqual({ state: 'cancelled', completed: 0 });
   expect(native.printNiimbot).not.toHaveBeenCalled();
   expect(remove).toHaveBeenCalledOnce();
+});
+
+it('sends an assistant asset reference and keeps the existing turn replay key', async () => {
+  const body = { text: 'What is this?', locale: 'en', model: 'vision-model' };
+  const input = { threadId: 'thread', assetId: photo.assetId, body, idempotencyKey: 'turn-key' };
+  vi.mocked(native.assistantPhotoTurn)
+    .mockResolvedValueOnce({ status: 502, body: '' })
+    .mockResolvedValueOnce({ status: 202, body: '{"turnId":"accepted"}' });
+  const turns = capacitorAdapters.transport.assistantPhotoTurn;
+  await expect(turns?.(connection, input)).rejects.toMatchObject({ status: 502 });
+  await expect(turns?.(connection, input)).resolves.toEqual({ turnId: 'accepted' });
+  for (const [payload] of vi.mocked(native.assistantPhotoTurn).mock.calls) {
+    expect(payload).toEqual({
+      requestId: expect.any(String),
+      context: connection.id,
+      threadId: input.threadId,
+      assetId: photo.assetId,
+      idempotencyKey: input.idempotencyKey,
+      body: JSON.stringify(body),
+    });
+  }
+  const [first, retry] = vi.mocked(native.assistantPhotoTurn).mock.calls;
+  expect(first?.[0].requestId).not.toBe(retry?.[0].requestId);
+});
+
+it('cancels only the matching native AI work and discards late responses', async () => {
+  const abort = new AbortController();
+  const reply = Promise.withResolvers<{ status: number; body: string }>();
+  vi.mocked(native.cancelAIRequest).mockResolvedValue(undefined);
+  vi.mocked(native.photoServerAI).mockReturnValueOnce(reply.promise);
+  const pending = capacitorAdapters.captureAI?.serverProposals?.(
+    connection,
+    'home',
+    photo,
+    abort.signal,
+  );
+  const call = vi.mocked(native.photoServerAI).mock.lastCall?.[0];
+  expect(call).toMatchObject({ context: connection.id, requestId: expect.any(String) });
+  abort.abort();
+  expect(native.cancelAIRequest).toHaveBeenCalledExactlyOnceWith({
+    context: connection.id,
+    requestId: call?.requestId,
+  });
+  reply.resolve({ status: 200, body: '{"items":[]}' });
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('cancels a legacy visual-search photo while reading it, before native upload', async () => {
+  const readerAbort = vi.spyOn(FileReader.prototype, 'abort');
+  try {
+    const abort = new AbortController();
+    const pending = capacitorAdapters.visualSearch?.upload(
+      connection,
+      new File(['fixture'], 'photo.jpg', { type: 'image/jpeg' }),
+      undefined,
+      abort.signal,
+    );
+    abort.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(readerAbort).toHaveBeenCalledOnce();
+    expect(native.uploadVisualQuery).not.toHaveBeenCalled();
+  } finally {
+    readerAbort.mockRestore();
+  }
 });

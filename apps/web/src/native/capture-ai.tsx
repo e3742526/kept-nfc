@@ -11,7 +11,7 @@ import {
   upcEToUpcA,
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox, Link } from 'react-aria-components';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
@@ -314,12 +314,16 @@ export function CaptureSuggestion({
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const generation = useRef(0);
+  const selection = useMemo(
+    () => ({ context: connection.id, locationId, online, provider, model }),
+    [connection.id, locationId, online, provider, model],
+  );
+  const active = useRef<{ selection: typeof selection; controller: AbortController }>(null);
   useEffect(
     () => () => {
-      generation.current += 1;
+      if (active.current?.selection === selection) active.current.controller.abort();
     },
-    [],
+    [selection],
   );
   const providers: { id: CaptureAIProvider; name: string }[] = [
     { id: 'chatgpt', name: t`ChatGPT plan` },
@@ -366,46 +370,55 @@ export function CaptureSuggestion({
       (files.length > 0 || Boolean(lookup.name.trim() || lookup.barcode)));
 
   async function suggest() {
-    if (!captureAI || busy || !canSuggest) return;
-    const run = ++generation.current;
-    const current = () => generation.current === run;
+    if (!captureAI || active.current || !canSuggest) return;
+    const run = { selection, controller: new AbortController() };
+    active.current = run;
+    const { signal } = run.controller;
+    const current = () => !signal.aborted;
     setBusy(true);
     setMessage('');
     let items: PhotoSuggestion[] = [];
     try {
-      if (canAnalyze) {
-        const modelId = provider === 'chatgpt' ? model : undefined;
-        const results: DevicePhotoProposal[][] = [];
-        for (const file of files) {
-          let value: unknown;
-          if (provider === 'server') {
-            if (!locationId || !captureAI.serverProposals) break;
-            value = await captureAI.serverProposals(connection, locationId, file);
-          } else {
-            const { name } = await captureAI.suggest(connection, provider, file, modelId, true);
-            value = JSON.parse(name.replace(/^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$/gi, ''));
+      try {
+        if (canAnalyze) {
+          const modelId = provider === 'chatgpt' ? model : undefined;
+          const results: DevicePhotoProposal[][] = [];
+          for (const file of files) {
+            let value: unknown;
+            if (provider === 'server') {
+              if (!locationId || !captureAI.serverProposals) break;
+              value = await captureAI.serverProposals(connection, locationId, file, signal);
+            } else {
+              const { name } = await captureAI.suggest(
+                connection,
+                provider,
+                file,
+                modelId,
+                true,
+                signal,
+              );
+              value = JSON.parse(name.replace(/^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$/gi, ''));
+            }
+            if (!current()) return;
+            results.push(DevicePhotoProposals.parse(value).items);
           }
-          if (!current()) return;
-          results.push(DevicePhotoProposals.parse(value).items);
+          items = mergePhotoSuggestions(results);
         }
-        items = mergePhotoSuggestions(results);
+      } catch (error) {
+        const code = nativeErrorCode(error);
+        if (!current()) return;
+        setMessage(
+          code === 'quota'
+            ? t`Your ChatGPT plan reached a usage limit.`
+            : code === 'ai_unavailable'
+              ? t`AI isn't set up here`
+              : code === 'ai_paused'
+                ? t`AI paused`
+                : code === 'reconnect'
+                  ? t`Reconnect ChatGPT and try again.`
+                  : t`Could not analyze these photos.`,
+        );
       }
-    } catch (error) {
-      const code = nativeErrorCode(error);
-      if (!current()) return;
-      setMessage(
-        code === 'quota'
-          ? t`Your ChatGPT plan reached a usage limit.`
-          : code === 'ai_unavailable'
-            ? t`AI isn't set up here`
-            : code === 'ai_paused'
-              ? t`AI paused`
-              : code === 'reconnect'
-                ? t`Reconnect ChatGPT and try again.`
-                : t`Could not analyze these photos.`,
-      );
-    }
-    try {
       if (canLookup && lookup?.enabled && lookupItem && locationId) {
         const photo = leadSuggestion(items);
         let barcode = lookup.barcode;
@@ -415,6 +428,7 @@ export function CaptureSuggestion({
             await productCodesIn(files.filter((file): file is File => !('assetId' in file))),
           );
           for (const file of files) {
+            if (!current()) return;
             if (!('assetId' in file) || !images || codes.size > 1) continue;
             const matches = await images.productCodes(connection, file).catch(() => []);
             for (const { text, format } of matches) {
@@ -440,12 +454,16 @@ export function CaptureSuggestion({
           setMessage(t`Enter an item name or scan a UPC to search online.`);
           return;
         }
-        const result = await lookupItem(connection, {
-          locationId,
-          ...(name ? { name } : {}),
-          ...(barcode ? { barcode } : {}),
-          ...(lookup.typeId ? { typeId: lookup.typeId } : {}),
-        });
+        const result = await lookupItem(
+          connection,
+          {
+            locationId,
+            ...(name ? { name } : {}),
+            ...(barcode ? { barcode } : {}),
+            ...(lookup.typeId ? { typeId: lookup.typeId } : {}),
+          },
+          signal,
+        );
         if (!current()) return;
         if (result.facts.length) {
           onSuggestions(items, result);
@@ -468,7 +486,10 @@ export function CaptureSuggestion({
               : t`Could not look up this item online.`,
       );
     } finally {
-      if (current()) setBusy(false);
+      if (active.current === run) {
+        active.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -577,7 +598,8 @@ export function CaptureSuggestion({
         <Button
           variant="ghost"
           onPress={() => {
-            generation.current += 1;
+            active.current?.controller.abort();
+            active.current = null;
             setBusy(false);
           }}
         >

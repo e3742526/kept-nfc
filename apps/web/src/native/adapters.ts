@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { DeviceItemLookup, type DeviceItemLookupRequest, newId, PhotoDetails } from '@kept/shared';
 import { createContext, createElement, type ReactNode, useContext } from 'react';
+import type { AskBody, AskResult } from '@/api/assistant/types';
 import { capturePaths } from '@/api/capture/paths';
 import { inventoryPaths } from '@/api/inventory/paths';
 import type { FileView } from '@/api/inventory/types';
@@ -42,6 +43,16 @@ export type PlatformCredentials = {
 
 export type PlatformTransport = {
   request<T>(connection: Connection, path: string, options?: NativeRequestOptions): Promise<T>;
+  assistantPhotoTurn?(
+    connection: Connection,
+    input: {
+      threadId: string;
+      assetId: string;
+      body: Omit<AskBody, 'photo'>;
+      idempotencyKey: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<AskResult>;
   uploadOriginal(
     connection: Connection,
     input: {
@@ -223,22 +234,26 @@ export type PlatformAdapters = {
       connection: Connection,
       locationId: string,
       file: PhotoInput,
+      signal?: AbortSignal,
     ) => Promise<unknown>;
     lookupItem?: (
       connection: Connection,
       input: DeviceItemLookupRequest,
+      signal?: AbortSignal,
     ) => Promise<DeviceItemLookup>;
     /** The ChatGPT plan's reading of a thing's photos (signed links) and one just taken: JSON text. */
     chatGPTDetails?: (
       connection: Connection,
       model: string,
       input: { urls: string[]; photo?: PhotoInput },
+      signal?: AbortSignal,
     ) => Promise<string>;
     /** What a thing's photos (and one just taken) say about it, for its edit form. */
     photoDetails?: (
       connection: Connection,
       thingId: string,
       input: { attachmentIds: string[]; photo?: PhotoInput },
+      signal?: AbortSignal,
     ) => Promise<PhotoDetails>;
     status(connection: Connection): Promise<CaptureAIStatus>;
     connect(connection: Connection): Promise<{ account: string }>;
@@ -250,6 +265,7 @@ export type PlatformAdapters = {
       file: PhotoInput,
       model?: string,
       multiple?: boolean,
+      signal?: AbortSignal,
     ): Promise<{ name: string }>;
   };
 };
@@ -259,6 +275,25 @@ const callOutbox = (
   action: string,
   fields: Record<string, string | number | object[]> = {},
 ) => native.outbox({ context: connection.id, action, ...fields }).catch(networkError);
+
+/** Matches a caller's lifetime to the native session's lifetime. */
+async function withNativeAI<T>(
+  context: string,
+  signal: AbortSignal | undefined,
+  run: (scope: { context: string; requestId: string }) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const scope = { context, requestId: newId() };
+  const cancel = () => void native.cancelAIRequest(scope).catch(() => {});
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const result = await run(scope).catch(networkError);
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}
 
 async function photoJpeg(file: File): Promise<string> {
   const measure = measureImage('ai-prepare');
@@ -357,19 +392,23 @@ export const capacitorAdapters: PlatformAdapters = {
     };
   },
   captureAI: {
-    async serverProposals(connection, locationId, file) {
+    async serverProposals(connection, locationId, file, signal) {
       if ('assetId' in file)
         return unwrap(
-          await native
-            .photoServerAI({ context: connection.id, assetId: file.assetId, locationId })
-            .catch(networkError),
+          await withNativeAI(connection.id, signal, (scope) =>
+            native.photoServerAI({ ...scope, assetId: file.assetId, locationId }),
+          ),
         );
+      signal?.throwIfAborted();
+      const jpeg = await photoJpeg(file);
+      signal?.throwIfAborted();
       return nativeRequest(connection, capturePaths.nativePhotoProposals, {
         method: 'POST',
-        body: { locationId, jpeg: await photoJpeg(file) },
+        body: { locationId, jpeg },
       });
     },
-    async lookupItem(connection, input) {
+    async lookupItem(connection, input, signal) {
+      signal?.throwIfAborted();
       return DeviceItemLookup.parse(
         await nativeRequest(connection, capturePaths.nativeItemLookup, {
           method: 'POST',
@@ -377,40 +416,39 @@ export const capacitorAdapters: PlatformAdapters = {
         }),
       );
     },
-    async photoDetails(connection, thingId, { attachmentIds, photo }) {
+    async photoDetails(connection, thingId, { attachmentIds, photo }, signal) {
       if (photo && 'assetId' in photo)
         return PhotoDetails.parse(
           await unwrap(
-            await native
-              .photoServerAI({
-                context: connection.id,
-                assetId: photo.assetId,
-                thingId,
-                attachmentIds,
-              })
-              .catch(networkError),
+            await withNativeAI(connection.id, signal, (scope) =>
+              native.photoServerAI({ ...scope, assetId: photo.assetId, thingId, attachmentIds }),
+            ),
           ),
         );
+      signal?.throwIfAborted();
+      const jpegs = photo ? [await photoJpeg(photo)] : [];
+      signal?.throwIfAborted();
       return PhotoDetails.parse(
         await nativeRequest(connection, inventoryPaths.thingPhotoDetails(thingId), {
           method: 'POST',
-          body: { attachmentIds, jpegs: photo ? [await photoJpeg(photo)] : [] },
+          body: { attachmentIds, jpegs },
         }),
       );
     },
-    async chatGPTDetails({ id }, model, { urls, photo }) {
+    async chatGPTDetails({ id }, model, { urls, photo }, signal) {
+      signal?.throwIfAborted();
       const asset = photo && 'assetId' in photo ? photo : undefined;
       const jpegs = photo && !('assetId' in photo) ? [await photoJpeg(photo)] : [];
       return (
-        await native
-          .readItemDetails({
-            context: id,
+        await withNativeAI(id, signal, (scope) =>
+          native.readItemDetails({
+            ...scope,
             model,
             jpegs,
             urls,
             ...(asset ? { assetId: asset.assetId } : {}),
-          })
-          .catch(networkError)
+          }),
+        )
       ).text;
     },
     status: ({ id }) => native.captureAIStatus({ context: id }),
@@ -419,9 +457,12 @@ export const capacitorAdapters: PlatformAdapters = {
     async models({ id }) {
       return (await native.captureChatGPTModels({ context: id })).models;
     },
-    async suggest({ id }, provider, file, model, multiple) {
+    async suggest({ id }, provider, file, model, multiple, signal) {
+      signal?.throwIfAborted();
       const image = 'assetId' in file ? { assetId: file.assetId } : { jpeg: await photoJpeg(file) };
-      return native.suggestCaptureName({ context: id, provider, model, ...image, multiple });
+      return withNativeAI(id, signal, (scope) =>
+        native.suggestCaptureName({ ...scope, provider, model, ...image, multiple }),
+      );
     },
   },
   credentials: {
@@ -437,6 +478,17 @@ export const capacitorAdapters: PlatformAdapters = {
     },
   },
   transport: {
+    async assistantPhotoTurn(connection, { body, ...input }, signal) {
+      const measure = measureImage('ai-prepare');
+      const fields = JSON.stringify(body);
+      // Photo bytes are leased on the native side. The asset ID is the only image input here.
+      measure(1, 0);
+      return unwrap(
+        await withNativeAI(connection.id, signal, (scope) =>
+          native.assistantPhotoTurn({ ...scope, ...input, body: fields }),
+        ),
+      );
+    },
     request: nativeRequest,
     async uploadOriginal(connection, input) {
       const answer = await native

@@ -182,6 +182,7 @@ final class ChatGPTPlan {
                     ]]
                 ])
             }
+            try Task.checkCancellation()
             let (bytes, response) = try await KeptHTTP.stream(request)
             try Self.checkResponse(response)
             var received = 0

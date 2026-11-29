@@ -28,6 +28,7 @@ export function PhotoTrigger({
   onError,
   disposable = false,
   allowFiles = false,
+  forceFile = false,
   ...button
 }: ComponentProps<typeof Button> & {
   connection: Connection;
@@ -37,6 +38,7 @@ export function PhotoTrigger({
   onError(error: unknown): void;
   disposable?: boolean;
   allowFiles?: boolean;
+  forceFile?: boolean;
 }) {
   const { t } = useLingui();
   const { images } = usePlatform();
@@ -54,7 +56,7 @@ export function PhotoTrigger({
     };
   }, []);
   useEffect(() => {
-    if (!images) return;
+    if (!images || forceFile) return;
     let current = true;
     void photoCapabilities(images, connection)
       .then((value) => {
@@ -64,7 +66,7 @@ export function PhotoTrigger({
     return () => {
       current = false;
     };
-  }, [connection, images]);
+  }, [connection, forceFile, images]);
 
   async function pick() {
     if (!images || pending.current || limit < 1) return;
@@ -94,7 +96,8 @@ export function PhotoTrigger({
     }
   }
 
-  return images &&
+  return !forceFile &&
+    images &&
     supported?.connection === connection &&
     supported.value[camera ? 'camera' : 'library'] ? (
     <Button

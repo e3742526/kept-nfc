@@ -682,6 +682,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "uploadVisualQuery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelVisualUpload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "photoServerAI", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "assistantPhotoTurn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelAIRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "outbox", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "uploadOriginal", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanTag", returnType: CAPPluginReturnPromise),
@@ -716,7 +718,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @MainActor lazy var photoPicker = KeptPhotoPicker()
     @MainActor var selectingPhotos = false
     @MainActor private var visualUploads: [UUID: Task<(Data, HTTPURLResponse), Error>] = [:]
-    @MainActor private lazy var sessionTransfers = SessionTransfers()
+    @MainActor lazy var sessionTransfers = SessionTransfers()
     @MainActor private var nfc: KeptNFC?
     /// An inspect or write still looking up the label address, before the reader exists.
     @MainActor private var pendingScan: (token: UUID, call: CAPPluginCall)?

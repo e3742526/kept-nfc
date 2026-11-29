@@ -1,6 +1,6 @@
 import { ASSISTANT_PHOTO_MAX_BASE64, type AssistantModel } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { FileTrigger } from 'react-aria-components';
 import { canvasToJpeg, decodeWithBitmap, drawScaled } from '@/camera/image';
 import { Button } from '@/components/ui/button';
@@ -54,9 +54,11 @@ async function encodePhoto(file: File): Promise<string> {
   });
 }
 
-export function useAssistantInputs(models: AssistantModel[]) {
+export function useAssistantInputs<Photo extends { name: string } = File>(
+  models: AssistantModel[],
+) {
   const [selected, setModel] = useState<string>();
-  const [photo, setPhoto] = useState<File>();
+  const [photo, setPhoto] = useState<Photo>();
   const choices = photo ? models.filter((model) => model.vision) : models;
   return {
     choices,
@@ -72,8 +74,35 @@ export function AssistantInputs({
   value,
   disabled,
 }: {
-  value: ReturnType<typeof useAssistantInputs>;
+  value: ReturnType<typeof useAssistantInputs<File>>;
   disabled: boolean;
+}) {
+  return (
+    <AssistantInputControls
+      value={value}
+      disabled={disabled}
+      photoPicker={
+        <FileTrigger
+          acceptedFileTypes={['image/*']}
+          onSelect={(files) => value.setPhoto(files?.[0])}
+        >
+          <Button size="small" variant="secondary" isDisabled={disabled}>
+            <Trans>Attach photo</Trans>
+          </Button>
+        </FileTrigger>
+      }
+    />
+  );
+}
+
+export function AssistantInputControls<Photo extends { name: string } = File>({
+  value,
+  disabled,
+  photoPicker,
+}: {
+  value: ReturnType<typeof useAssistantInputs<Photo>>;
+  disabled: boolean;
+  photoPicker?: ReactNode;
 }) {
   const { t } = useLingui();
   const { choices, model, photo, setModel, setPhoto, supportsPhotos } = value;
@@ -101,13 +130,7 @@ export function AssistantInputs({
           )}
         </Select>
       )}
-      {supportsPhotos && !photo && (
-        <FileTrigger acceptedFileTypes={['image/*']} onSelect={(files) => setPhoto(files?.[0])}>
-          <Button size="small" variant="secondary" isDisabled={disabled}>
-            <Trans>Attach photo</Trans>
-          </Button>
-        </FileTrigger>
-      )}
+      {supportsPhotos && !photo && photoPicker}
       {photo && (
         <div className="flex max-w-full items-center gap-2">
           <bdi className="min-w-0 break-all text-small">{photo.name}</bdi>

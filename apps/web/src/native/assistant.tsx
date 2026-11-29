@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { assistantPaths as paths } from '@/api/assistant/paths';
 import { assistantTurnPollInterval, assistantTurnUnavailable } from '@/api/assistant/queries';
 import type {
+  AskBody,
   AskResult,
   AssistantModel,
   ConfirmBody,
@@ -28,7 +29,7 @@ import type { PlaceView, ThingView } from '@/api/inventory/types';
 import { FieldList, ProposalRowTitle } from '@/assistant/confirm-card';
 import { cardExpiry, cardRows } from '@/assistant/confirm-rows';
 import {
-  AssistantInputs,
+  AssistantInputControls,
   AssistantPhotoError,
   assistantPhotoBase64,
   useAssistantInputs,
@@ -40,10 +41,16 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { Select, SelectItem } from '@/components/ui/select';
 import { usePlatform } from './adapters';
-import type { Connection, NativeRequestOptions } from './bridge';
+import {
+  type Connection,
+  type NativeRequestOptions,
+  nativeErrorCode,
+  type PhotoInput,
+} from './bridge';
 import type { InventoryCache } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import { PhotoTrigger, releasePhoto } from './photo-input';
 
 type Props = {
   connection: Connection;
@@ -95,10 +102,22 @@ function AssistantConversation({
   const errorText = useErrorText();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
-  const { transport } = usePlatform();
+  const { images, transport } = usePlatform();
   const [turnId, setTurnId] = useState<string>();
   const [error, setError] = useState<unknown>(null);
-  const previousAsk = useRef<{ thread: string; input: string; key: string }>(null);
+  const previousAsk = useRef<{
+    thread: string;
+    input: string;
+    photo: PhotoInput | undefined;
+    key: string;
+  }>(null);
+  const askWork = useRef<{ context: string; controller: AbortController }>(null);
+  useEffect(
+    () => () => {
+      if (askWork.current?.context === connection.id) askWork.current.controller.abort();
+    },
+    [connection.id],
+  );
   const request = <T,>(path: string, options?: NativeRequestOptions) =>
     transport.request<T>(connection, path, options);
   const models = useQuery({
@@ -107,7 +126,15 @@ function AssistantConversation({
       request<{ items: AssistantModel[] }>(paths.models + qs({ locationId: defaultLocationId })),
     enabled: online,
   });
-  const inputs = useAssistantInputs(models.data?.items ?? []);
+  const inputs = useAssistantInputs<PhotoInput>(models.data?.items ?? []);
+  const attached = inputs.photo;
+  useEffect(() => {
+    if (!attached) return;
+    return () => {
+      if (previousAsk.current?.photo === attached) previousAsk.current = null;
+      releasePhoto(images, connection, attached);
+    };
+  }, [attached, connection, images]);
   const threads = useQuery({
     queryKey: ['assistant-threads'],
     queryFn: () => request<ThreadsPage>(paths.threads),
@@ -140,34 +167,65 @@ function AssistantConversation({
 
   const ask = useMutation({
     mutationFn: async (text: string) => {
-      const photo = inputs.photo ? await assistantPhotoBase64(inputs.photo) : undefined;
-      let id = threadId;
-      const context = defaultLocationId
-        ? { kind: 'location' as const, id: defaultLocationId, recordOnly: true }
-        : { kind: 'none' as const, recordOnly: true };
-      if (!id) {
-        const created = await request<Thread>(paths.threads, { method: 'POST', body: { context } });
-        id = created.id;
-        onThreadChange(id);
+      const work = { context: connection.id, controller: new AbortController() };
+      const { signal } = work.controller;
+      askWork.current = work;
+      const photo = inputs.photo;
+      try {
+        const legacy =
+          photo && !('assetId' in photo) ? await assistantPhotoBase64(photo) : undefined;
+        signal.throwIfAborted();
+        let id = threadId;
+        const context = defaultLocationId
+          ? { kind: 'location' as const, id: defaultLocationId, recordOnly: true as const }
+          : { kind: 'none' as const, recordOnly: true as const };
+        if (!id) {
+          const created = await request<Thread>(paths.threads, {
+            method: 'POST',
+            body: { context },
+          });
+          signal.throwIfAborted();
+          id = created.id;
+          onThreadChange(id);
+        }
+        const body: Omit<AskBody, 'photo'> = {
+          text,
+          context,
+          locale: i18n.locale,
+          ...(inputs.model ? { model: inputs.model } : {}),
+        };
+        const input = JSON.stringify(body);
+        const prior = previousAsk.current;
+        const key =
+          prior?.thread === id && prior.input === input && prior.photo === photo
+            ? prior.key
+            : newId();
+        previousAsk.current = { thread: id, input, photo, key };
+        let result: AskResult;
+        if (photo && 'assetId' in photo) {
+          if (!transport.assistantPhotoTurn) throw new AssistantPhotoError();
+          result = await transport.assistantPhotoTurn(
+            connection,
+            { threadId: id, assetId: photo.assetId, body, idempotencyKey: key },
+            signal,
+          );
+        } else {
+          result = await request<AskResult>(paths.threadTurns(id), {
+            method: 'POST',
+            body: { ...body, ...(legacy ? { photo: legacy } : {}) },
+            idempotencyKey: key,
+          });
+        }
+        signal.throwIfAborted();
+        previousAsk.current = null;
+        return result;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (nativeErrorCode(error) === 'image') throw new AssistantPhotoError();
+        throw error;
+      } finally {
+        if (askWork.current === work) askWork.current = null;
       }
-      const body = {
-        text,
-        context,
-        locale: i18n.locale,
-        ...(photo ? { photo } : {}),
-        ...(inputs.model ? { model: inputs.model } : {}),
-      };
-      const input = JSON.stringify(body);
-      const prior = previousAsk.current;
-      const key = prior?.thread === id && prior.input === input ? prior.key : newId();
-      previousAsk.current = { thread: id, input, key };
-      const result = await request<AskResult>(paths.threadTurns(id), {
-        method: 'POST',
-        body,
-        idempotencyKey: key,
-      });
-      previousAsk.current = null;
-      return result;
     },
     onSuccess: ({ turnId: id }) => {
       inputs.setPhoto(undefined);
@@ -175,6 +233,7 @@ function AssistantConversation({
       setTurnId(id);
     },
     onError: (failed: unknown) => {
+      if (failed instanceof DOMException && failed.name === 'AbortError') return;
       setError(failed);
       if (failed instanceof ApiError && failed.code === 'turn_running') {
         setTurnId(undefined);
@@ -200,6 +259,7 @@ function AssistantConversation({
     else if (isRestoreEpochMismatch(issue)) onAuthError('restored');
   }, [issue, onAuthError]);
   const selectThread = (id?: string) => {
+    askWork.current?.controller.abort();
     onThreadChange(id);
     setTurnId(undefined);
     setDraft('');
@@ -434,7 +494,24 @@ function AssistantConversation({
           ask.mutate(text);
         }}
       >
-        <AssistantInputs value={inputs} disabled={!online || blocked} />
+        <AssistantInputControls
+          value={inputs}
+          disabled={!online || blocked}
+          photoPicker={
+            <PhotoTrigger
+              connection={connection}
+              size="small"
+              variant="secondary"
+              isDisabled={!online || blocked}
+              allowFiles
+              forceFile={!transport.assistantPhotoTurn}
+              onError={setError}
+              onSelect={([photo]) => inputs.setPhoto(photo)}
+            >
+              <Trans>Attach photo</Trans>
+            </PhotoTrigger>
+          }
+        />
         <label className="grid gap-1 text-small font-semibold">
           <Trans>Ask the assistant</Trans>
           <textarea

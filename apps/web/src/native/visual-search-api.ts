@@ -51,9 +51,14 @@ async function decode<T>(schema: z.ZodType<T>, response: Promise<unknown>): Prom
   }
 }
 
-function imageBase64(file: File): Promise<string> {
+function imageBase64(file: File, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    const abort = () => reader.abort();
+    reader.onloadend = () => signal?.removeEventListener('abort', abort);
+    reader.onabort = () => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    signal?.addEventListener('abort', abort, { once: true });
     reader.onerror = () => reject(reader.error);
     reader.onload = () => {
       const data = typeof reader.result === 'string' ? reader.result : '';
@@ -83,7 +88,9 @@ export function nativeVisualSearch(request: PlatformTransport['request']): Visua
         void native.cancelVisualUpload({ context: connection.id, requestId }).catch(() => {});
       };
       const input =
-        'assetId' in image ? { assetId: image.assetId } : { image: await imageBase64(image) };
+        'assetId' in image
+          ? { assetId: image.assetId }
+          : { image: await imageBase64(image, signal) };
       measure(1, input.image?.length ?? 0);
       signal?.throwIfAborted();
       signal?.addEventListener('abort', cancel, { once: true });

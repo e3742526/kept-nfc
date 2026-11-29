@@ -19,17 +19,19 @@ public enum PhotoProcessor {
     public enum Profile: Hashable, Sendable {
         case preview(Int)
         case inference
+        case assistant
         case uploadCover
 
         var edge: Int {
             switch self {
             case .preview(let edge): return edge <= 256 ? 256 : 512
             case .inference: return 2048
+            case .assistant: return 1024
             case .uploadCover: return 4096
             }
         }
 
-        var preservesAlpha: Bool { self != .inference }
+        var preservesAlpha: Bool { self != .inference && self != .assistant }
         var quality: Double { self == .uploadCover ? 0.92 : 0.85 }
     }
 
@@ -75,9 +77,9 @@ public enum PhotoProcessor {
         return try inferenceJPEG(image, maxBytes: maxJPEGBytes, qualities: [Profile.inference.quality])
     }
 
-    public static func inferenceJPEG(_ url: URL, maxBytes: Int) throws -> Data {
-        try inferenceJPEG(image(url, profile: .inference), maxBytes: maxBytes,
-                          qualities: [Profile.inference.quality, 0.70, 0.55])
+    public static func inferenceJPEG(_ url: URL, maxBytes: Int, profile: Profile = .inference) throws -> Data {
+        try inferenceJPEG(image(url, profile: profile), maxBytes: maxBytes,
+                          qualities: [profile.quality, 0.70, 0.55])
     }
 
     private static func inferenceJPEG(_ image: CGImage, maxBytes: Int, qualities: [Double]) throws -> Data {

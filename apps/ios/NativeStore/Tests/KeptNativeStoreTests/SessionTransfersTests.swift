@@ -33,6 +33,49 @@ final class SessionTransfersTests: XCTestCase {
     }
 
     @MainActor
+    func testCancellingOneRequestLeavesOtherTransfersRunning() async throws {
+        let transfers = SessionTransfers()
+        let requested = UUID()
+        let started = expectation(description: "AI work started")
+        let otherStarted = expectation(description: "Other work started")
+        let otherFinished = expectation(description: "Other work finished")
+        let (resume, continuation) = AsyncStream.makeStream(of: Void.self)
+        let task = Task {
+            try await transfers.run(id: requested) {
+                started.fulfill()
+                try await Task.sleep(for: .seconds(30))
+            }
+        }
+        let other = Task {
+            try await transfers.run {
+                otherStarted.fulfill()
+                for await _ in resume { break }
+                try Task.checkCancellation()
+                otherFinished.fulfill()
+            }
+        }
+        defer { task.cancel(); other.cancel() }
+        await fulfillment(of: [started, otherStarted], timeout: 3)
+        transfers.cancel(id: requested)
+        do {
+            try await task.value
+            XCTFail("Cancelled work succeeded")
+        } catch is CancellationError {}
+        continuation.yield(())
+        continuation.finish()
+        await fulfillment(of: [otherFinished], timeout: 3)
+        try await other.value
+
+        let early = UUID()
+        transfers.cancel(id: early)
+        do {
+            try await transfers.run(id: early) { XCTFail("Early cancellation was lost") }
+            XCTFail("Cancelled work succeeded")
+        } catch is CancellationError {}
+        try await transfers.run {}
+    }
+
+    @MainActor
     private func cancel(
         _ transfers: SessionTransfers, operation: @escaping @MainActor () async throws -> Void
     ) async throws {

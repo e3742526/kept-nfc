@@ -2,7 +2,7 @@ import { normalize, PHOTO_DETAILS_MAX_PHOTOS, type PhotoDetails } from '@kept/sh
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Check, Image, Sparkles } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, FileUrl, Page, ThingView } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
@@ -189,6 +189,17 @@ export function PhotoDetailsPanel({
     ...(viaServer ? [{ id: 'server' as const, name: t`Server API` }] : []),
   ];
   const using = providers.some(({ id }) => id === provider) ? provider : providers[0]?.id;
+  const target = useMemo(
+    () => ({ context: connection.id, thing: thing.id, using, model }),
+    [connection.id, thing.id, using, model],
+  );
+  const active = useRef<{ target: typeof target; controller: AbortController }>(null);
+  useEffect(
+    () => () => {
+      if (active.current?.target === target) active.current.controller.abort();
+    },
+    [target],
+  );
 
   useEffect(() => {
     let live = true;
@@ -267,7 +278,11 @@ export function PhotoDetailsPanel({
   }
 
   /** The chosen photos read by the ChatGPT plan: signed links the iPhone fetches itself. */
-  async function readWithPlan(attachmentIds: string[], photo?: PhotoInput): Promise<PhotoDetails> {
+  async function readWithPlan(
+    attachmentIds: string[],
+    photo: PhotoInput | undefined,
+    signal: AbortSignal,
+  ): Promise<PhotoDetails> {
     if (!viaPlan) return {};
     const fileIds = attachmentIds
       .map((id) => photos?.find((p) => p.id === id)?.file?.id)
@@ -285,10 +300,11 @@ export function PhotoDetailsPanel({
       ),
     );
     // Local storage signs a path (`/f/<token>`): the iPhone fetches it from this server.
+    signal.throwIfAborted();
     const absolute = urls.map((url) => new URL(url, connection.origin).href);
     void outbox.setValue(connection, DETAILS_MODEL_KEY, model).catch(() => {});
     const { details, typeHint } = parseChatGPTDetails(
-      await viaPlan(connection, model, { urls: absolute, photo }),
+      await viaPlan(connection, model, { urls: absolute, photo }, signal),
     );
     const type = typeHint
       ? cache.types.find((entry) => normalize(entry.name ?? '') === normalize(typeHint.value))
@@ -297,20 +313,25 @@ export function PhotoDetailsPanel({
   }
 
   async function ask(photo?: PhotoInput) {
-    if (busy) return;
+    if (active.current) return;
+    const run = { target, controller: new AbortController() };
+    active.current = run;
+    const { signal } = run.controller;
     setBusy(true);
     setStatus('');
     setSuggestions(undefined);
     try {
       if (photo) {
         await onPhotoTaken(photo);
+        signal.throwIfAborted();
         setStatus(t`Photo kept with this item.`);
       }
       const attachmentIds = [...selected].slice(0, PHOTO_DETAILS_MAX_PHOTOS - (photo ? 1 : 0));
       const details =
         using === 'server' && viaServer
-          ? await viaServer(connection, thing.id, { attachmentIds, photo })
-          : await readWithPlan(attachmentIds, photo);
+          ? await viaServer(connection, thing.id, { attachmentIds, photo }, signal)
+          : await readWithPlan(attachmentIds, photo, signal);
+      signal.throwIfAborted();
       const found = suggestionsFor(
         details,
         values,
@@ -331,9 +352,12 @@ export function PhotoDetailsPanel({
       );
       if (found.length === 0) setStatus(t`Nothing new was found in these photos.`);
     } catch (error) {
-      fail(error);
+      if (!signal.aborted) fail(error);
     } finally {
-      setBusy(false);
+      if (active.current === run) {
+        active.current = null;
+        setBusy(false);
+      }
     }
   }
 

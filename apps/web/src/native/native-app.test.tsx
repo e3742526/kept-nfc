@@ -2136,17 +2136,23 @@ describe('KeptPhone mobile workflows', () => {
     );
     env.renderApp();
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Photo picker is missing');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Photo picker is missing');
+      return input;
+    });
     await user.upload(picker, new File(['photo'], 'manual.jpg', { type: 'image/jpeg' }));
     for (let attempt = 0; attempt < 2; attempt++) {
       await user.click(await screen.findByRole('button', { name: 'AI assist' }));
       expect(await screen.findByText('Could not analyze these photos.')).toBeVisible();
     }
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
+    const signal = vi.mocked(env.adapters.captureAI.serverProposals)?.mock.lastCall?.[3];
+    expect(signal?.aborted).toBe(false);
     await user.click(await screen.findByRole('button', { name: 'Cancel suggestions' }));
+    expect(signal?.aborted).toBe(true);
     await act(async () => resolveLate({ items: [{ name: 'Late drill' }] }));
     expect(screen.queryByText('Late drill')).not.toBeInTheDocument();
     expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
@@ -2218,10 +2224,13 @@ describe('KeptPhone mobile workflows', () => {
     );
     env.renderApp();
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Photo input is missing');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Photo input is missing');
+      return input;
+    });
     await user.upload(
       picker,
       new File([new Uint8Array([1, 2, 3])], 'review.jpg', { type: 'image/jpeg' }),
@@ -2442,6 +2451,83 @@ describe('KeptPhone mobile workflows', () => {
       expect(screen.queryByRole('button', { name: 'Delete this thread' })).not.toBeInTheDocument(),
     );
     expect(inventory).toEqual(['add_thing', 'update_thing']);
+  });
+
+  it('leases a native Assistant photo through retry and releases it when the turn is accepted', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const photo = {
+      assetId: 'leased-photo',
+      name: 'assistant-fixture.jpg',
+      size: 42_000,
+      type: 'image/jpeg',
+    };
+    const pick = vi.fn(async () => [photo]);
+    const release = vi.fn(async () => {});
+    env.adapters.images = {
+      capabilities: vi.fn(async () => ({ library: true, camera: false })),
+      pick,
+      release,
+      stage: vi.fn(),
+      preview: vi.fn(),
+      hash: vi.fn(),
+      productCodes: vi.fn(),
+    };
+    const thread = { id: 'assistant-thread', title: null, context: { kind: 'none' } };
+    const sendPhoto = vi
+      .fn<NonNullable<typeof env.adapters.transport.assistantPhotoTurn>>()
+      .mockRejectedValueOnce(new Error('Lost connection'))
+      .mockResolvedValueOnce({ turnId: 'photo-turn' });
+    env.adapters.transport.assistantPhotoTurn = sendPhoto;
+    const original = env.adapters.transport.request;
+    const request = vi
+      .spyOn(env.adapters.transport, 'request')
+      .mockImplementation(
+        async <T,>(conn: Connection, path: string, options?: NativeRequestOptions): Promise<T> => {
+          if (path === assistantPaths.models)
+            return { items: [{ id: 'vision-model', vision: true }] } as T;
+          if (path === assistantPaths.threads)
+            return (options?.method === 'POST' ? thread : { items: [] }) as T;
+          if (path === assistantPaths.thread(thread.id))
+            return { thread, messages: [], proposals: [] } as T;
+          if (path === assistantPaths.turn('photo-turn'))
+            return { status: 'done', messages: [], proposals: [] } as T;
+          return original<T>(conn, path, options);
+        },
+      );
+    const user = userEvent.setup();
+    const { container } = env.renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Assistant' }));
+    const attach = await screen.findByRole('button', { name: 'Attach photo' });
+    await waitFor(() =>
+      expect(container.querySelector('input[type=file][accept="image/*"]')).toBeNull(),
+    );
+    await user.click(attach);
+    expect(await screen.findByText(photo.name)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sendPhoto).toHaveBeenCalledTimes(1));
+    const [first] = sendPhoto.mock.calls;
+    expect(first?.[1]).toMatchObject({
+      threadId: thread.id,
+      assetId: photo.assetId,
+      body: { text: 'Describe this photo', locale: 'en' },
+    });
+    expect(release).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(release).toHaveBeenCalledExactlyOnceWith(connection, photo));
+    expect(sendPhoto.mock.calls[1]?.[1]).toEqual(first?.[1]);
+    expect(request).not.toHaveBeenCalledWith(
+      connection,
+      assistantPaths.threadTurns(thread.id),
+      expect.anything(),
+    );
   });
 
   it('keeps the native defaults from More across a relaunch and applies the photo provider', async () => {
@@ -3737,10 +3823,12 @@ describe('KeptPhone mobile workflows', () => {
     const taken = new File(['photo'], 'nameplate.jpg', { type: 'image/jpeg' });
     await user.upload(picker, taken);
     expect(await screen.findByRole('button', { name: /Fill in 2 fields/ })).toBeEnabled();
-    expect(photoDetails).toHaveBeenCalledWith(expect.anything(), env.boxId, {
-      attachmentIds: ['nameplate-photo'],
-      photo: taken,
-    });
+    expect(photoDetails).toHaveBeenCalledWith(
+      expect.anything(),
+      env.boxId,
+      { attachmentIds: ['nameplate-photo'], photo: taken },
+      expect.any(AbortSignal),
+    );
     expect(save).toHaveBeenCalledTimes(1);
     expect(JSON.parse(save.mock.calls[0]?.[1].payload ?? '{}')).toMatchObject({
       attachToThingId: env.boxId,
@@ -5966,12 +6054,16 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Search online for details' }));
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
     const accept = await screen.findByRole('button', { name: 'Accept all' });
-    expect(lookup).toHaveBeenCalledWith(expect.anything(), {
-      locationId: env.rooms[0]?.locationId,
-      typeId,
-      name: 'Cedar Island game',
-      barcode: '036000291452',
-    });
+    expect(lookup).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        locationId: env.rooms[0]?.locationId,
+        typeId,
+        name: 'Cedar Island game',
+        barcode: '036000291452',
+      },
+      expect.any(AbortSignal),
+    );
     expect(screen.getAllByRole('link', { name: 'publisher.example.com' })[0]).toHaveAttribute(
       'href',
       source,

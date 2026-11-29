@@ -58,6 +58,25 @@ final class PhotoTests: XCTestCase {
         XCTAssertEqual(try PhotoProcessor.image(small, profile: .preview(512)).width, 64)
     }
 
+    func testAssistantJPEGUsesServerEdgeAndPreservesOrientationWithoutMetadata() throws {
+        let source = root.appendingPathComponent("assistant.jpg")
+        try photo(at: source, width: 2400, height: 1200, properties: [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 12, kCGImagePropertyGPSLatitudeRef: "N"]
+        ])
+        let original = try PhotoProcessor.sha256(source)
+        let jpeg = try PhotoProcessor.inferenceJPEG(source, maxBytes: 1_572_864, profile: .assistant)
+        XCTAssertLessThanOrEqual(jpeg.base64EncodedString().utf8.count, 2_097_152)
+        let reader = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(reader, 0, nil))
+        XCTAssertEqual(image.width, 512)
+        XCTAssertEqual(image.height, 1024)
+        let metadata = CGImageSourceCopyPropertiesAtIndex(reader, 0, nil) as? [String: Any]
+        XCTAssertNil(metadata?[kCGImagePropertyGPSDictionary as String])
+        XCTAssertEqual(try PhotoProcessor.sha256(source), original)
+        XCTAssertThrowsError(try PhotoProcessor.inferenceJPEG(source, maxBytes: 20, profile: .assistant))
+    }
+
     func testHEICPreviewKeepsOriginalFormatAndPixels() throws {
         guard (CGImageDestinationCopyTypeIdentifiers() as? [String])?.contains(UTType.heic.identifier) == true else {
             throw XCTSkip("HEIC encoding is unavailable on this host")

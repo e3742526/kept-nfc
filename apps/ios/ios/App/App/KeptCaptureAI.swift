@@ -2,6 +2,7 @@ import Capacitor
 import Foundation
 import ImageIO
 import KeptNativeStore
+import OSLog
 import UIKit
 
 #if canImport(FoundationModels) && compiler(>=6.4)
@@ -136,6 +137,7 @@ extension KeptBridge {
                         return image
                     }
                 } else { throw CaptureAIError.image }
+                try Task.checkCancellation()
                 guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
                 suggestion = try await AppleCaptureSuggestions.describe(image, multiple: multiple)
             case "chatgpt":
@@ -146,6 +148,7 @@ extension KeptBridge {
                 if let asset { jpeg = try await Self.prepareJPEG(asset, connection: connection) }
                 else if let encoded { jpeg = encoded }
                 else { throw CaptureAIError.image }
+                try Task.checkCancellation()
                 guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
                 suggestion = try await self.chatGPT.describe(
                     context: connection.id, model: model, jpeg: jpeg, multiple: multiple
@@ -188,9 +191,11 @@ extension KeptBridge {
             }
             if let asset { images.append(try await Self.prepareJPEG(asset, connection: connection)) }
             for raw in urls {
+                try Task.checkCancellation()
                 images.append(try await Self.ownPhoto(raw, connection: connection))
             }
             guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
+            try Task.checkCancellation()
             let text = try await self.chatGPT.itemDetails(context: connection.id, model: model, jpegs: images)
             guard !text.isEmpty, text.utf8.count <= 12_000 else { throw CaptureAIError.suggestion }
             return ["text": text]
@@ -198,48 +203,126 @@ extension KeptBridge {
     }
 
     @objc func photoServerAI(_ call: CAPPluginCall) {
-        run(call) {
-            let connection = try self.requireConnection(call)
+        runAI(call) { connection in
             let asset = try KeptPhotos.id(call.getString("assetId"))
-            let jpeg = try await Self.prepareJPEG(asset, connection: connection, limit: 4 * 1024 * 1024)
-            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
             let path: String
-            let fields: [String: any Sendable]
+            let locationId: String?
+            let attachments: [String]
             if let location = call.getString("locationId") {
-                let id = try KeptPhotos.id(location).uuidString.lowercased()
+                locationId = try KeptPhotos.id(location).uuidString.lowercased()
+                attachments = []
                 path = "/api/v1/native/photo-proposals"
-                fields = ["locationId": id, "jpeg": jpeg]
             } else {
                 let id = try KeptPhotos.id(call.getString("thingId")).uuidString.lowercased()
-                let attachments = try (call.getArray("attachmentIds", String.self) ?? []).map {
+                locationId = nil
+                attachments = try (call.getArray("attachmentIds", String.self) ?? []).map {
                     try KeptPhotos.id($0).uuidString.lowercased()
                 }
                 guard attachments.count <= 3 else { throw OutboxError.invalid }
                 path = "/api/v1/things/\(id)/photo-details"
-                fields = ["attachmentIds": attachments, "jpegs": [jpeg]]
             }
-            var request = try KeptHTTP.request(connection.origin, path: path, method: "POST", connection: connection)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try await PhotoWork.shared.run {
-                try JSONSerialization.data(withJSONObject: fields)
+            let body = try await Self.withPreparedJPEG(asset, connection: connection, limit: 4 * 1024 * 1024) { jpeg in
+                let fields: [String: any Sendable] = if let locationId {
+                    ["locationId": locationId, "jpeg": jpeg]
+                } else {
+                    ["attachmentIds": attachments, "jpegs": [jpeg]]
+                }
+                return try JSONSerialization.data(withJSONObject: fields)
             }
-            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
-            let (data, response) = try await KeptHTTP.send(request)
-            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
-            call.resolve(["status": response.statusCode, "body": String(decoding: data, as: UTF8.self)])
+            try await self.sendAIJSON(call, connection: connection, path: path, body: body)
+        }
+    }
+
+    /// Supplies an existing assistant turn with a leased photo. Only turn fields and the asset ID
+    /// cross WKWebView. The server still applies its normal validation, limits, and idempotency.
+    @objc func assistantPhotoTurn(_ call: CAPPluginCall) {
+        runAI(call) { connection in
+            let thread = try KeptPhotos.id(call.getString("threadId")).uuidString.lowercased()
+            let asset = try KeptPhotos.id(call.getString("assetId"))
+            let key = try KeptPhotos.id(call.getString("idempotencyKey")).uuidString.lowercased()
+            guard let fields = call.getString("body"), fields.utf8.count <= 32_768 else {
+                throw KeptNativeError.invalidRequest
+            }
+            // Match ASSISTANT_PHOTO_MAX_BASE64 and the server's visual-image edge.
+            let body = try await Self.withPreparedJPEG(
+                asset, connection: connection, limit: 2 * 1024 * 1024,
+                profile: .assistant, maxSourceBytes: PhotoProcessor.maxQueryBytes
+            ) { jpeg in
+                guard var turn = try JSONSerialization.jsonObject(with: Data(fields.utf8)) as? [String: Any],
+                      turn["photo"] == nil else { throw KeptNativeError.invalidRequest }
+                turn["photo"] = jpeg
+                return try JSONSerialization.data(withJSONObject: turn)
+            }
+            try await self.sendAIJSON(call, connection: connection, path: "/api/v1/assistant/threads/\(thread)/turns",
+                                      body: body, idempotencyKey: key)
+        }
+    }
+
+    @MainActor private func sendAIJSON(
+        _ call: CAPPluginCall, connection: KeptConnection, path: String, body: Data, idempotencyKey: String? = nil
+    ) async throws {
+        try Task.checkCancellation()
+        guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+        var request = try KeptHTTP.request(connection.origin, path: path, method: "POST", connection: connection)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        request.httpBody = body
+        let (data, response) = try await KeptHTTP.send(request)
+        try Task.checkCancellation()
+        guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+        call.resolve(["status": response.statusCode, "body": String(decoding: data, as: UTF8.self)])
+    }
+
+    @objc func cancelAIRequest(_ call: CAPPluginCall) {
+        run(call) {
+            _ = try self.requireConnection(call)
+            self.sessionTransfers.cancel(id: try KeptPhotos.id(call.getString("requestId")))
+            call.resolve()
+        }
+    }
+
+    private func runAI(
+        _ call: CAPPluginCall, operation: @escaping @MainActor (KeptConnection) async throws -> Void
+    ) {
+        run(call) {
+            let connection = try self.requireConnection(call)
+            let id = try call.getString("requestId").map { try KeptPhotos.id($0) } ?? UUID()
+            do {
+                try await self.sessionTransfers.run(id: id) { try await operation(connection) }
+            } catch is CancellationError {
+                throw CaptureAIError.cancelled
+            } catch let error as URLError where error.code == .cancelled {
+                throw CaptureAIError.cancelled
+            }
         }
     }
 
     private static func prepareJPEG(
-        _ asset: UUID, connection: KeptConnection, limit: Int = 6 * 1024 * 1024
+        _ asset: UUID, connection: KeptConnection
     ) async throws -> String {
+        try await withPreparedJPEG(asset, connection: connection, limit: 6 * 1024 * 1024) { $0 }
+    }
+
+    private static func withPreparedJPEG<Result: Sendable>(
+        _ asset: UUID, connection: KeptConnection, limit: Int,
+        profile: PhotoProcessor.Profile = .inference, maxSourceBytes: Int = PhotoProcessor.maxOriginalBytes,
+        _ result: @escaping @Sendable (String) throws -> Result
+    ) async throws -> Result {
         do {
-            return try await KeptPhotos.files.withSource(asset, scope: connection.id) { source, _ in
-                try await PhotoWork.shared.run {
+            let prepared = try await KeptPhotos.files.withSource(asset, scope: connection.id) { source, file in
+                guard (1...maxSourceBytes).contains(file.size) else { throw CaptureAIError.image }
+                return try await PhotoWork.shared.run {
+                    let log = KeptPhotos.profile
+                    let id = OSSignpostID(log: log)
+                    os_signpost(.begin, log: log, name: "Prepare AI JPEG", signpostID: id)
+                    defer { os_signpost(.end, log: log, name: "Prepare AI JPEG", signpostID: id) }
                     // Base64 uses four bytes per three JPEG bytes, rounded up.
-                    try PhotoProcessor.inferenceJPEG(source, maxBytes: limit / 4 * 3).base64EncodedString()
+                    let jpeg = try PhotoProcessor.inferenceJPEG(source, maxBytes: limit / 4 * 3, profile: profile)
+                    return try result(jpeg.base64EncodedString())
                 }
             }
+            try Task.checkCancellation()
+            return prepared
         } catch let error as OutboxError {
             if error == .storageFull { throw error }
             throw CaptureAIError.image
@@ -276,12 +359,16 @@ extension KeptBridge {
     private func captureAI(
         _ call: CAPPluginCall, operation: @escaping @MainActor (KeptConnection) async throws -> JSObject
     ) {
-        run(call) {
-            let connection = try self.requireConnection(call)
+        runAI(call) { connection in
             do {
                 let result = try await operation(connection)
+                try Task.checkCancellation()
                 guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
                 call.resolve(result)
+            } catch is CancellationError {
+                throw CaptureAIError.cancelled
+            } catch let error as URLError where error.code == .cancelled {
+                throw CaptureAIError.cancelled
             } catch let error as OutboxError where error == .storageFull {
                 throw error
             } catch let error as CaptureAIError {
