@@ -6,7 +6,7 @@
 import { isKeyTypeKey, isLockableTypeKey, MAX_FILTER_VALUES } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useThings, useTypes } from '@/api/inventory/queries';
 import { thingApi } from '@/api/inventory/thing-api';
 import type { ThingView, TypeNode } from '@/api/inventory/types';
@@ -175,6 +175,12 @@ function ChooseSheet({
   const things = useThings({ locationId: thing.locationId, typeId: typeIds, limit: 200 });
   const [other, setOther] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The Combobox filters only what it's given, so it needs every page.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = things;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  const loading = things.isPending || (hasNextPage && !isFetchNextPageError);
   const options = (things.data?.pages.flatMap((p) => p.items) ?? [])
     .filter((x) => x.id !== thing.id && x.name && !linked.includes(x.id))
     .map((x) => ({
@@ -208,10 +214,11 @@ function ChooseSheet({
     >
       <div className="grid gap-3.5">
         <Combobox
-          // The list fills in once the items load.
-          key={options.length}
+          // The list fills in once every page has loaded.
+          key={loading ? 'loading' : options.length}
+          isDisabled={loading}
           label={choosing === 'lock' ? t`Lock` : t`Key`}
-          items={options}
+          items={loading ? [] : options}
           selectedKey={other}
           onSelectionChange={(k) => setOther(k ? String(k) : null)}
           placeholder={t`Search things here`}
@@ -221,6 +228,7 @@ function ChooseSheet({
               : t`Keys in this location. To use another item, open it and use Links.`
           }
         />
+        {things.error && <p role="alert">{errorText(things.error)}</p>}
         <DialogFooter>
           <Button variant="secondary" onPress={onClose}>
             <Trans>Cancel</Trans>
