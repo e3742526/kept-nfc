@@ -42,6 +42,7 @@ public actor PhotoFiles {
     private var exports: [UUID: (scope: String, image: Export)] = [:]
     private var rendering: [Preview: Render] = [:]
     private var prepared = false
+    public private(set) var coverGeneration = UUID()
 
     public init(root: URL, diskLimit: Int = 32 * 1024 * 1024) {
         self.root = root
@@ -207,6 +208,8 @@ public actor PhotoFiles {
         defer { try? fs.removeItem(at: partial) }
         try Task.checkCancellation()
         guard sources[asset]?.released == false else { throw OutboxError.missing }
+        guard let bytes = try partial.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes <= diskLimit else { throw OutboxError.storageFull }
         try protect(partial)
         try fs.moveItem(at: partial, to: path)
         try trim(keeping: path)
@@ -223,11 +226,14 @@ public actor PhotoFiles {
         cache.appendingPathComponent("cover-\(digest(scope))-\(place.uuidString)-\(digest(version))")
     }
 
-    public func coverToken(scope: String, place: UUID, version: String, data: Data? = nil) throws -> UUID? {
+    public func coverToken(
+        scope: String, place: UUID, version: String, data: Data? = nil, generation: UUID? = nil
+    ) throws -> UUID? {
+        guard generation == nil || generation == coverGeneration else { throw OutboxError.missing }
         try prepare()
         let path = coverPath(scope: scope, place: place, version: version)
         if let data {
-            guard data.count <= 40 * 1024, data.starts(with: [0xff, 0xd8, 0xff])
+            guard data.count <= min(diskLimit, 40 * 1024), data.starts(with: [0xff, 0xd8, 0xff])
             else { throw OutboxError.invalid }
             let partial = cache.appendingPathComponent(UUID().uuidString + ".partial")
             defer { try? fs.removeItem(at: partial) }
@@ -239,6 +245,7 @@ public actor PhotoFiles {
             try trim(keeping: path)
         }
         guard fs.fileExists(atPath: path.path) else { return nil }
+        try? fs.setAttributes([.modificationDate: Date()], ofItemAtPath: path.path)
         if let token = exports.first(where: {
             if case .cover(let existing) = $0.value.image { return existing.lastPathComponent == path.lastPathComponent }
             return false
@@ -263,6 +270,7 @@ public actor PhotoFiles {
     }
 
     public func clear(scope: String) throws {
+        coverGeneration = UUID()
         for (id, source) in sources where source.scope == scope { release(id, scope: scope) }
         exports = exports.filter { $0.value.scope != scope }
         try prepare()

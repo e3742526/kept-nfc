@@ -24,6 +24,7 @@ import {
   networkError,
   type PendingCapture,
   type PhotoInput,
+  type PhotoSourceLabels,
   type StorageStats,
   type SyncOpRow,
   type TagReading,
@@ -173,7 +174,12 @@ export type PlatformLifecycle = {
 
 export type PlatformImages = {
   capabilities(connection: Connection): Promise<ImageCapabilities>;
-  pick(connection: Connection, camera: boolean, limit: number): Promise<NativePhoto[]>;
+  pick(
+    connection: Connection,
+    camera: boolean,
+    limit: number,
+    sources?: PhotoSourceLabels,
+  ): Promise<NativePhoto[]>;
   stage(
     connection: Connection,
     photo: NativePhoto,
@@ -274,8 +280,12 @@ const imageFile = (
 
 const images: PlatformImages = {
   capabilities: ({ id: context }) => native.imageCapabilities({ context }),
-  pick: async ({ id: context }, camera, limit) =>
-    (await native.pickImages({ context, camera, limit }).catch(networkError)).assets,
+  pick: async ({ id: context }, camera, limit, sources) =>
+    (
+      await native
+        .pickImages({ context, camera, limit, ...(sources ? { sources } : {}) })
+        .catch(networkError)
+    ).assets,
   stage: async (connection, photo, id, file, cover) =>
     (await imageFile(connection, photo, { action: 'stage', id, file, ...(cover ? { cover } : {}) }))
       .mime ?? photo.type,

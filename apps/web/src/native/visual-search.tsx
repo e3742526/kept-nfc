@@ -535,6 +535,7 @@ export function VisualSearchScreen({
               <Trans>Take a photo</Trans>
             </PhotoTrigger>
             <PhotoTrigger
+              allowFiles
               connection={connection}
               disposable
               onSelect={selectPhoto}

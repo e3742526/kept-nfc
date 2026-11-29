@@ -60,14 +60,12 @@ describe('offline place photos', () => {
     const { adapters, request, readThumbnail, cached, settled } = harness();
     const pending = Promise.withResolvers<string>();
     const started = Promise.withResolvers<void>();
-    const cover = vi
-      .fn()
-      .mockResolvedValue(undefined)
-      .mockResolvedValueOnce('kept-image://preview/first')
-      .mockImplementationOnce(() => {
-        started.resolve();
-        return pending.promise;
-      });
+    const cover = vi.fn(async (_scope, input) => {
+      if (input.forget) return undefined;
+      if (input.file === 'original') return 'kept-image://preview/first';
+      started.resolve();
+      return pending.promise;
+    });
     adapters.media.cover = cover;
     request
       .mockResolvedValueOnce(placeWithPhoto('original'))

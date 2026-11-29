@@ -18,6 +18,7 @@ export type NativePhoto = {
 };
 export type PhotoInput = File | NativePhoto;
 export type ImageCapabilities = { library: boolean; camera: boolean };
+export type PhotoSourceLabels = { photos: string; files: string; cancel: string };
 
 export type CaptureAIStatus = {
   apple: 'available' | 'disabled' | 'notReady' | 'unsupported';
@@ -111,6 +112,7 @@ type NativeKept = {
     context: string;
     camera: boolean;
     limit: number;
+    sources?: PhotoSourceLabels;
   }): Promise<{ assets: NativePhoto[] }>;
   imageFile(input: {
     context: string;

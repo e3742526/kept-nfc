@@ -1892,6 +1892,7 @@ export function RecordScreen({
                     <Trans>Take photo</Trans>
                   </PhotoTrigger>
                   <PhotoTrigger
+                    allowFiles
                     connection={connection}
                     disposable
                     onSelect={uploadContainerCover}

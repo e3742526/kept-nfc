@@ -58,6 +58,21 @@ final class PhotoTests: XCTestCase {
         XCTAssertEqual(try PhotoProcessor.image(small, profile: .preview(512)).width, 64)
     }
 
+    func testHEICPreviewKeepsOriginalFormatAndPixels() throws {
+        guard (CGImageDestinationCopyTypeIdentifiers() as? [String])?.contains(UTType.heic.identifier) == true else {
+            throw XCTSkip("HEIC encoding is unavailable on this host")
+        }
+        let source = root.appendingPathComponent("source.heic")
+        let output = root.appendingPathComponent("display.jpg")
+        try photo(at: source, type: .heic)
+        let original = try XCTUnwrap(PhotoProcessor.info(source))
+        XCTAssertEqual(original.mime, "image/heic")
+        let hash = try PhotoProcessor.sha256(source)
+        XCTAssertEqual(try PhotoProcessor.render(source, to: output, profile: .inference), "image/jpeg")
+        XCTAssertEqual(PhotoProcessor.info(output)?.width, original.width)
+        XCTAssertEqual(try PhotoProcessor.sha256(source), hash)
+    }
+
     func testTransparentPreviewAndMalformedInput() throws {
         let source = root.appendingPathComponent("source.png")
         let preview = root.appendingPathComponent("preview.png")
@@ -98,6 +113,45 @@ final class PhotoTests: XCTestCase {
         XCTAssertThrowsError(try outbox.original(context: scope + "-other", draft: draft, file: file))
     }
 
+    func testCancellingQueuedWorkLeavesRunningPhotosAndCapacityIntact() async throws {
+        let work = PhotoWork()
+        let gate = DispatchSemaphore(value: 0)
+        let started = expectation(description: "both decoder slots occupied")
+        started.expectedFulfillmentCount = 2
+        func start() -> Task<Int, Error> {
+            Task {
+                try await work.run {
+                    started.fulfill()
+                    gate.wait()
+                    return 1
+                }
+            }
+        }
+        let a = start()
+        let b = start()
+        defer { gate.signal(); gate.signal() }
+        await fulfillment(of: [started], timeout: 2)
+        let queued = Task { try await work.run { 2 } }
+        for _ in 0..<200 where await work.waitingCount == 0 {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let count = await work.waitingCount
+        XCTAssertEqual(count, 1)
+        queued.cancel()
+        do {
+            _ = try await queued.value
+            XCTFail("cancelled work ran")
+        } catch is CancellationError {}
+        let remaining = await work.waitingCount
+        XCTAssertEqual(remaining, 0)
+        gate.signal()
+        gate.signal()
+        let finished = try await a.value + b.value
+        XCTAssertEqual(finished, 2)
+        let next = try await work.run { 3 }
+        XCTAssertEqual(next, 3)
+    }
+
     func testPreviewCoalescesAndScopeRevokesToken() async throws {
         let files = PhotoFiles(root: root)
         let path = try await files.importTarget()
@@ -123,6 +177,24 @@ final class PhotoTests: XCTestCase {
         } catch { XCTAssertEqual(error as? OutboxError, .missing) }
     }
 
+    func testCoverQuotaEvictsLeastRecentlyUsed() async throws {
+        let sample = root.appendingPathComponent("sample.jpg")
+        try photo(at: sample, width: 80, height: 60)
+        let bytes = try Data(contentsOf: sample)
+        let files = PhotoFiles(root: root.appendingPathComponent("images"), diskLimit: bytes.count * 2)
+        let older = UUID()
+        let recent = UUID()
+        _ = try await files.coverToken(scope: scope, place: older, version: "1", data: bytes)
+        try await Task.sleep(nanoseconds: 5_000_000)
+        _ = try await files.coverToken(scope: scope, place: recent, version: "1", data: bytes)
+        try await Task.sleep(nanoseconds: 5_000_000)
+        _ = try await files.coverToken(scope: scope, place: UUID(), version: "1", data: bytes)
+        let evicted = try await files.coverToken(scope: scope, place: older, version: "1")
+        let retained = try await files.coverToken(scope: scope, place: recent, version: "1")
+        XCTAssertNil(evicted)
+        XCTAssertNotNil(retained)
+    }
+
     func testCoverReopensAndReplacementRevokesOldToken() async throws {
         let sample = root.appendingPathComponent("sample.jpg")
         try photo(at: sample, width: 80, height: 60)
@@ -144,7 +216,12 @@ final class PhotoTests: XCTestCase {
         XCTAssertNotEqual(newToken, firstToken)
         let removed = try await reopened.coverToken(scope: scope, place: place, version: "one")
         XCTAssertNil(removed)
+        let generation = await reopened.coverGeneration
         try await reopened.clear(scope: scope)
+        do {
+            _ = try await reopened.coverToken(scope: scope, place: place, version: "two", data: bytes, generation: generation)
+            XCTFail("a download started before logout was stored after logout")
+        } catch { XCTAssertEqual(error as? OutboxError, .missing) }
         let signedOut = try await reopened.coverToken(scope: scope, place: place, version: "two")
         XCTAssertNil(signedOut)
     }

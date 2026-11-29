@@ -731,7 +731,12 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
 
     override func load() {
         Task {
-            try? await KeptPhotos.files.prepareForLaunch(scope: (try? KeptKeychain.read())?.id)
+            do {
+                let scope = try KeptKeychain.read()?.id
+                try await KeptPhotos.files.prepareForLaunch(scope: scope)
+            } catch {
+                // Protected data may be unavailable at launch. Defer preparation until unlocked.
+            }
         }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(linkAvailable), name: KeptLinks.notification, object: nil)

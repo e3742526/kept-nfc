@@ -221,6 +221,7 @@ export function FoundItemForm({
               <Trans>Take a photo</Trans>
             </PhotoTrigger>
             <PhotoTrigger
+              allowFiles
               connection={connection}
               limit={MAX_PHOTOS - photos.length}
               onSelect={addPhotos}

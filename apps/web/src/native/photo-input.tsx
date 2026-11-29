@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { FileTrigger } from 'react-aria-components';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ export function PhotoTrigger({
   onSelect,
   onError,
   disposable = false,
+  allowFiles = false,
   ...button
 }: ComponentProps<typeof Button> & {
   connection: Connection;
@@ -31,7 +33,9 @@ export function PhotoTrigger({
   onSelect(files: PhotoInput[]): void | Promise<void>;
   onError(error: unknown): void;
   disposable?: boolean;
+  allowFiles?: boolean;
 }) {
+  const { t } = useLingui();
   const { images } = usePlatform();
   const [supported, setSupported] = useState<{
     connection: Connection;
@@ -67,7 +71,11 @@ export function PhotoTrigger({
     let assets: NativePhoto[] = [];
     let accepted = false;
     try {
-      assets = await images.pick(connection, camera, Math.min(limit, 20));
+      const sources =
+        !camera && allowFiles
+          ? { photos: t`Photos`, files: t`Files`, cancel: t`Cancel` }
+          : undefined;
+      assets = await images.pick(connection, camera, Math.min(limit, 20), sources);
       measure(1, 0);
       if (mounted.current && assets.length) {
         await onSelect(assets);

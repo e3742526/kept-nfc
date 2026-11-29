@@ -1201,6 +1201,7 @@ export function CaptureForm({
                 <Trans>Take a photo</Trans>
               </PhotoTrigger>
               <PhotoTrigger
+                allowFiles
                 connection={connection}
                 limit={Math.max(0, (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) - files.length)}
                 onSelect={(list) => choose(list, 'photo')}

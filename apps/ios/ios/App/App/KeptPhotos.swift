@@ -85,16 +85,17 @@ final class KeptPhotoScheme: NSObject, WKURLSchemeHandler {
 
 @MainActor
 final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
-    UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    UIImagePickerControllerDelegate, UIDocumentPickerDelegate, UINavigationControllerDelegate {
     private var completion: CheckedContinuation<[Selection], Never>?
     private var controller: UIViewController?
 
     enum Selection {
         case library(NSItemProvider)
+        case document(URL)
         case camera(UIImage, URL?)
     }
 
-    func pick(from presenter: UIViewController, limit: Int, camera: Bool) async throws -> [Selection] {
+    func pick(from presenter: UIViewController, limit: Int, camera: Bool, documents: Bool = false) async throws -> [Selection] {
         guard completion == nil, presenter.presentedViewController == nil else { throw KeptNativeError.busy }
         if camera {
             guard UIImagePickerController.isSourceTypeAvailable(.camera) else { throw KeptNativeError.invalidRequest }
@@ -104,6 +105,11 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
             picker.mediaTypes = [UTType.image.identifier]
             picker.allowsEditing = false
             picker.delegate = self
+            controller = picker
+        } else if documents {
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+            picker.delegate = self
+            picker.allowsMultipleSelection = limit > 1
             controller = picker
         } else {
             var config = PHPickerConfiguration()
@@ -122,6 +128,31 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
             presenter.present(controller, animated: true)
         }
     }
+
+    func source(from presenter: UIViewController, labels: [String: String]) async throws -> Bool? {
+        guard presenter.presentedViewController == nil,
+              let photos = labels["photos"], let files = labels["files"], let cancel = labels["cancel"],
+              [photos, files, cancel].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 240 })
+        else { throw OutboxError.invalid }
+        return await withCheckedContinuation { done in
+            let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+            sheet.addAction(UIAlertAction(title: photos, style: .default) { _ in done.resume(returning: false) })
+            sheet.addAction(UIAlertAction(title: files, style: .default) { _ in done.resume(returning: true) })
+            sheet.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in done.resume(returning: nil) })
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            presenter.present(sheet, animated: true)
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(urls.map(Selection.document))
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish([]) }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         finish(results.map { .library($0.itemProvider) })
@@ -166,6 +197,14 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
                 }
             }
             return (filename, mime)
+        case .document(let url):
+            return try await PhotoWork.shared.run {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "image/unknown"
+                try copyFile(url, to: target)
+                return (url.lastPathComponent, mime)
+            }
         case .camera(let image, let source):
             return try await PhotoWork.shared.run {
                 if let source, let info = PhotoProcessor.info(source) {
@@ -182,7 +221,8 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
     }
 
     nonisolated private static func copyFile(_ source: URL, to target: URL) throws {
-        guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+        let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize,
               (1...PhotoProcessor.maxOriginalBytes).contains(size) else { throw OutboxError.invalid }
         try FileManager.default.copyItem(at: source, to: target)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
@@ -210,7 +250,24 @@ extension KeptBridge {
             guard !self.selectingPhotos else { throw KeptNativeError.busy }
             self.selectingPhotos = true
             defer { self.selectingPhotos = false }
-            let selections = try await self.photoPicker.pick(from: controller, limit: limit, camera: call.getBool("camera") == true)
+            let camera = call.getBool("camera") == true
+            var documents = false
+            if !camera, let sources = call.getObject("sources") as? [String: String] {
+                guard let selected = try await self.photoPicker.source(from: controller, labels: sources) else {
+                    call.resolve(["assets": []])
+                    return
+                }
+                documents = selected
+                // UIKit's action handler can run before the sheet finishes dismissing.
+                if let sheet = controller.presentedViewController {
+                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                        sheet.dismiss(animated: true) { done.resume() }
+                    }
+                }
+            }
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            let selections = try await self.photoPicker.pick(from: controller, limit: limit, camera: camera, documents: documents)
+            guard selections.count <= limit else { throw OutboxError.invalid }
             var assets: [PhotoFiles.Asset] = []
             do {
                 for selection in selections {
@@ -259,7 +316,9 @@ extension KeptBridge {
                         let image = try PhotoProcessor.image(path, profile: .inference)
                         let request = VNDetectBarcodesRequest()
                         let formats: [VNBarcodeSymbology: String] = [
-                            .ean8: "ean_8", .ean13: "ean_13", .upce: "upc_e", .itf14: "itf"
+                            .ean8: "ean_8", .ean13: "ean_13", .upce: "upc_e", .itf14: "itf",
+                            .code128: "code_128", .gs1DataBar: "databar",
+                            .gs1DataBarExpanded: "databar_expanded", .gs1DataBarLimited: "databar_limited"
                         ]
                         request.symbologies = Array(formats.keys)
                         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
@@ -316,6 +375,7 @@ extension KeptBridge {
             let file = try KeptPhotos.id(call.getString("file")).uuidString.lowercased()
             guard let version = call.getString("version"), version.utf8.count <= 180 else { throw OutboxError.invalid }
             let key = file + ":" + version
+            let generation = await KeptPhotos.files.coverGeneration
             var token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key)
             if token == nil, call.getBool("fetch") == true {
                 var request = try KeptHTTP.request(connection.origin, path: "/api/v1/files/\(file)/url",
@@ -331,7 +391,7 @@ extension KeptBridge {
                 else { throw OutboxError.missing }
                 let bytes = try await Self.smallThumbnail(url)
                 guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
-                token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key, data: bytes)
+                token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key, data: bytes, generation: generation)
             }
             guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
             call.resolve(token.map { ["url": KeptPhotos.src($0)] } ?? [:])

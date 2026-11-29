@@ -11,6 +11,7 @@ public actor PhotoWork {
     private var active = 0
     private var visible: [Waiter] = []
     private var background: [Waiter] = []
+    var waitingCount: Int { visible.count + background.count }
 
     public func run<T: Sendable>(
         interactive: Bool = true, _ action: @escaping @Sendable () throws -> T
@@ -36,7 +37,7 @@ public actor PhotoWork {
             active += 1
             return
         }
-        guard visible.count + background.count < 16 else { throw OutboxError.storage }
+        guard waitingCount < 16 else { throw OutboxError.storage }
         try await withCheckedThrowingContinuation { continuation in
             let waiter = Waiter(id: id, continuation: continuation)
             if interactive { visible.append(waiter) } else { background.append(waiter) }

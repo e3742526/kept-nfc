@@ -94,12 +94,14 @@ function rememberPlacePhotos(
       return remaining.length === places.length ? places : remaining;
     }
     const file = photos[0]?.file;
-    const previous = places.find(({ id }) => id === place.id)?.cover;
-    let cover = previous?.fileId === file?.id ? previous : undefined;
+    const previous = places.find(({ id }) => id === place.id);
+    let cover = previous?.cover?.fileId === file?.id ? previous?.cover : undefined;
     let nativeCover: PlacePhotos['nativeCover'];
     const selected = photos[0];
     if (selected && file?.thumbUrl && adapters.media.cover) {
       const version = `${selected.id}:${selected.rowVersion}:${file.sha256}`;
+      if (previous?.nativeCover && previous.nativeCover.version !== version)
+        await adapters.media.cover(connection, { place: place.id, forget: true }).catch(() => {});
       const measure = measureImage('cover');
       const url = await adapters.media
         .cover(connection, {
@@ -115,6 +117,8 @@ function rememberPlacePhotos(
         cover = undefined;
       }
     }
+    if (!file?.thumbUrl && previous?.nativeCover)
+      await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
     if (!adapters.media.cover && !cover && file?.thumbUrl && adapters.media.readThumbnail) {
       const jpeg = await adapters.media
         .readThumbnail(connection, file.thumbUrl)

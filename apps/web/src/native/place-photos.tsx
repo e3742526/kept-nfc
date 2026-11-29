@@ -47,6 +47,7 @@ export function NativePlacePhotos({
         ? {
             picker: ({ camera, disabled, onSelect, onError, children, replace }) => (
               <PhotoTrigger
+                allowFiles
                 connection={connection}
                 camera={camera}
                 variant={replace ? 'ghost' : 'secondary'}
