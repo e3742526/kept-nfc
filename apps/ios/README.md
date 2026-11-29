@@ -30,8 +30,10 @@ Open **Thermal printing** from a record’s **QR and NFC label** screen or from
 **Print label sheets**. Open **NIIMBOT B1 Pro Bluetooth**, tap **Find nearby
 printers**, and select the printer. SheepKeep reads its model ID before
 remembering it. **Check printer status** reconnects briefly and reports the
-battery, lid, paper, or roll information the printer supplies. The app
-reconnects to the selected printer for each print job.
+battery, lid, paper, or roll information the printer supplies. After a status
+check or a completed job, the app keeps the connection for 20 seconds, so the
+next job starts without reconnecting. While a job runs, the print screen shows
+how many labels the printer reports as printed.
 
 Load genuine NIIMBOT gap stock, starting with **50 × 20 mm**. You can also select
 40 × 20, 30 × 20, 40 × 30, 50 × 30, and 50 × 50 mm. Choose **Prepare
@@ -51,8 +53,8 @@ your confirmation are separate.
 ### Protocol references and qualification
 
 The B1 Pro adapter checks model **4097** and uses the V4 print task over
-CoreBluetooth. SheepKeep renders the existing thermal layout at **300 DPI**
-with a conservative **567-dot** usable width. The pinned upstream hardware
+CoreBluetooth. The shared thermal layout sends its finished pages to Swift,
+which rasterizes them at **300 DPI** with a conservative **567-dot** usable width. The pinned upstream hardware
 notes report a **576-dot** head. This release uses the narrower area to leave
 clearance. It does not reinterpret the consumable RFID reader as inventory NFC.
 
@@ -72,6 +74,7 @@ reprinting. Check edge clearance and alignment when trying another stock size.
 ## Architecture
 
 - **`apps/ios/NativeStore` (`KeptNativeStore` Swift Package):**
+  - `KeptPrintKit` (re-exported by `KeptNativeStore`): the thermal document model, one Core Graphics page drawer for the 1-bit printer raster and the exact-size AirPrint/share PDF, the NIIMBOT V4 protocol, and the event-driven CoreBluetooth link with short connection reuse (`PrinterLinks`). Its tests decode the QR and Code 128 with Vision from fixtures that `apps/web/src/components/labels/thermal/native.test.ts` keeps equal to the layout's bridge payloads. See the [native printing plan](../../docs/mvp1/native-printing-plan.md).
   - `Outbox.swift`: Actor-backed SQLite (`PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`) queue and protected pending-original storage (`excludedFromBackup`), staged file commits + startup manifest repair, `OutboxError.storageFull` mapping (`CocoaError.fileWriteOutOfSpace`, `ENOSPC`, `SQLITE_FULL`), scoped inventory cache, scoped `kv` storage (e.g. Find target state), atomic `retarget`, `clearFailure`, and `StorageStats`.
   - `SyncQueue.swift`: The durable `/sync/ops` queue (`sync_ops` table): ops stored once per idempotency key, answers kept, only unsent ops taken back, and a capture's ops released for a retarget only while none is `sent` or `applied`. `apps/web/src/native/sync-queue.ts` sends it by the web app's rules (`apps/web/src/offline/send-queue.ts`).
   - `NFCLogic.swift`: Strict NDEF label URL validator (`NFCLabelValidation`: HTTPS scheme + the server's origin or its label address + `/l/<code>` with Crockford folding, or `/l/<numbered alias>`), `NFCRepeatDebouncer` (2.5 s cooldown), and the `NDEFRecordSnapshot` SHA-256 fingerprint.
@@ -93,7 +96,8 @@ Run commands from the repository root with Node 24 and the pnpm version pinned i
 ### 1. Fast Automated Checks & Tests
 
 ```sh
-# Swift Package unit tests (Outbox durability, storage exhaustion, NFC validation & debounce)
+# Swift Package unit tests (Outbox durability, storage exhaustion, NFC validation & debounce,
+# thermal rendering, NIIMBOT protocol and link reuse)
 swift test --package-path apps/ios/NativeStore
 
 # Native adapter, outbox, inventory, label, UI workflow, and Arabic RTL Vitest suite

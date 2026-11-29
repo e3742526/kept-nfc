@@ -22,7 +22,7 @@ parts that gain from native code.
 
 1. **Rasterization happens in the WebView.** Each B1 Pro page is drawn on a DOM canvas, read
    back with `getImageData`, packed bit by bit in JavaScript and sent as base64. A full job of 40
-   pages crosses the bridge as about 2.2 MB of base64 text.
+   50 × 20 mm pages crosses the bridge as 894 KB of JSON and base64.
 2. **iPhone PDF output runs pdf-lib and base64 for nothing.** The studio renders a pdf-lib PDF
    for every prepared document, including Bluetooth jobs that never use it. AirPrint and share
    then base64-encode the PDF through `FileReader` so Swift can decode it again.
@@ -43,8 +43,8 @@ parts that gain from native code.
   NIIMBOT protocol and the Bluetooth transport. `KeptNativeStore` re-exports it, so the Xcode
   project needs no change. The module builds and tests on macOS for later desktop reuse.
 - **Documents cross the bridge, not pixels.** `printNiimbot` and `thermalPdf` keep their names
-  and take the dot pages. Swift validates bounds, renders off the main actor, and keeps raster
-  and PDF bytes native.
+  and take the dot pages, with ink flattened to integer quadruples. Swift validates bounds,
+  renders off the main actor, and keeps raster and PDF bytes native.
 - **Event-driven Bluetooth.** Waits resume from CoreBluetooth delegate callbacks with a timeout
   task. The 10 ms gap after each image row packet stays: it matches the reference clients'
   packet interval and has hardware evidence behind it.
@@ -83,6 +83,51 @@ Kept to small, separate hunks because Phase 1 also edits them:
 - `apps/web/src/native/adapters.ts` and `bridge.ts`: the `thermalPdf` signature and
   implementation.
 - `apps/ios/NativeStore/Package.swift`: the new target.
+
+## Results
+
+Branch `feat/native-printing`, measured on 2026-11-28 on an Apple M5 Mac. The JavaScript figures
+use `@napi-rs/canvas` and pdf-lib in Node, standing in for the WebView; the Swift figures are a
+release build of `KeptPrintKit` on macOS. Neither is an iPhone measurement. Three runs each;
+ranges shown.
+
+| Workload | Before | After |
+| --- | --- | --- |
+| B1 Pro, 40 labels (50 × 20 mm, 300 DPI): bridge payload | 894 KB | 138 KB |
+| B1 Pro, 40 labels: page rasterization | 37–58 ms (canvas, bit packing, base64) | 0.11–0.22 ms a page in Swift, about 5–9 ms |
+| AirPrint/share, 40 B1 Pro labels: PDF | 175–286 ms of pdf-lib, then 100 KB of base64 | 138 KB document; Swift PDF about 1 ms a page |
+| AirPrint/share, 120 labels on 4 × 6 cut 2 × 2 (20 pages, 300 DPI) | 468–757 ms of pdf-lib, then 290 KB of base64 | 486 KB document; Swift PDF 3.3–3.5 ms a page |
+| PDF rendered for a Bluetooth job that never uses it | every prepared document | none on iPhone |
+| Main-actor wakeups while waiting on the B1 Pro | one every 10 ms per wait | none; delegate callbacks resume waits |
+| Connection for a status check then a print, or the next 40-page job | reconnect and greet each time | reused within 20 s |
+
+The PDF document payload is larger than the base64 PDF it replaces (1.4–1.7 times). It removes
+the pdf-lib render, which ran in a worker after every layout change, and the WebView no longer
+loads pdf-lib on iPhone. Rasterization was already cheap; native rendering does not change how
+fast the printhead feeds labels.
+
+### Printer status
+
+| Printer | Discovery | Connection | Rendering | Transmission | Physical print verified |
+| --- | --- | --- | --- | --- | --- |
+| NIIMBOT B1 Pro (BLE, V4) | unchanged | event-driven, 20 s reuse | Swift raster, Vision-decoded in tests | unchanged packets; progress from the page counter | not yet with this branch |
+| LOSRECAL ITPP128 (USB, TSPL2) on macOS | system | CUPS | Swift PDF on iPhone, pdf-lib on the web | CUPS filter | earlier 4 × 6 calibration only |
+| LOSRECAL ITPP128 through a Raspberry Pi | AirPrint | IPP | Swift PDF | CUPS filter on the Pi | not yet run |
+
+### Hardware acceptance for this branch
+
+On an iPhone with a B1 Pro and 50 × 20 mm stock:
+
+1. Print the calibration label. Compare it with a print from `main`: border, ticks, identifier
+   text and QR position should match, and the QR should scan.
+2. Check printer status, then print within 20 seconds: the print should start without the
+   connection delay. Wait 30 seconds and print again: it should reconnect.
+3. Print a 3-label batch with 2 copies: the printed count should rise to 6.
+4. Turn the printer off between jobs within the 20 seconds, turn it on and print: the job should
+   reconnect once and print once.
+5. Open the lid during a job: the result should be uncertain, not a reprint.
+6. AirPrint and share a 4 × 6 calibration PDF: the page size should be exact and the QR should
+   scan.
 
 ## Acceptance
 
