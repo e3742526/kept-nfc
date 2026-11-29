@@ -5,6 +5,7 @@ import type {
   NiimbotDevice,
   NiimbotIdentity,
   NiimbotJob,
+  NiimbotProgress,
   NiimbotResult,
 } from '@/components/labels/thermal/niimbot';
 
@@ -209,6 +210,10 @@ type NativeKept = {
   addListener(
     event: 'appState',
     callback: (state: { active: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'niimbotProgress',
+    callback: (progress: NiimbotProgress) => void,
   ): Promise<PluginListenerHandle>;
 };
 

@@ -29,14 +29,19 @@ public final class NiimbotBluetooth {
         }
     }
 
-    public func print(_ id: UUID, pages: [NiimbotPage], copies: Int, density: Int) async throws -> NiimbotPrintResult {
+    /// `progress` is called on the main actor with the labels the printer reports as printed and
+    /// the job's total.
+    public func print(
+        _ id: UUID, pages: [NiimbotPage], copies: Int, density: Int,
+        progress: @escaping @MainActor (_ completed: Int, _ total: Int) -> Void = { _, _ in }
+    ) async throws -> NiimbotPrintResult {
         do {
             return try await links.use(id, keep: { $0.state == .completed }) { link, reused in
                 let signpost = PrintSignposts.begin(.transmit)
                 defer { PrintSignposts.end(signpost) }
                 return try await NiimbotV4(transport: link).print(
                     pages: pages, copies: copies, density: density, greet: !reused
-                )
+                ) { progress($0, pages.count * copies) }
             }
         } catch NiimbotError.cancelled {
             return NiimbotPrintResult(state: .cancelled, completed: 0)

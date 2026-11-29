@@ -1359,7 +1359,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 "pages": Self.plainJSON(pages),
             ] as [String: Any])
             let rasters = try await Task.detached(priority: .userInitiated) { try job.rasterize() }.value
-            let result = try await self.niimbot.print(id, pages: rasters, copies: job.copies, density: job.density)
+            let result = try await self.niimbot.print(id, pages: rasters, copies: job.copies, density: job.density) {
+                self.notifyListeners("niimbotProgress", data: ["completed": $0, "total": $1])
+            }
             call.resolve(["state": result.state.rawValue, "completed": result.completed])
         }
     }

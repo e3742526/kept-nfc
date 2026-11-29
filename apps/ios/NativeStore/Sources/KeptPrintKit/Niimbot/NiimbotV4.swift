@@ -199,7 +199,12 @@ struct NiimbotV4 {
 
     /// Throws only while nothing can have printed. Once PrintStart may have reached the printer,
     /// every failure returns `.uncertain` instead, so a caller can safely retry a thrown job.
-    func print(pages: [NiimbotPage], copies: Int, density: Int, greet: Bool = true) async throws -> NiimbotPrintResult {
+    /// `progress` receives the printer's own page counter, so it reports printed labels, not
+    /// transmitted data.
+    func print(
+        pages: [NiimbotPage], copies: Int, density: Int, greet: Bool = true,
+        progress: (Int) -> Void = { _ in }
+    ) async throws -> NiimbotPrintResult {
         guard (1...NiimbotPage.maximumPages).contains(pages.count),
               (1...NiimbotPage.maximumCopies).contains(copies),
               (1...5).contains(density)
@@ -230,6 +235,7 @@ struct NiimbotV4 {
                     throw NiimbotError.rejected
                 }
                 completed = try await awaitPage((index + 1) * copies, completed: completed, copies: copies)
+                progress(completed)
             }
         } catch {
             if started {

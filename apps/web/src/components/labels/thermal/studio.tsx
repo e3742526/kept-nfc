@@ -598,7 +598,10 @@ export function ThermalStudio({
       bluetoothActive.current = true;
       setReported(undefined);
       try {
-        const result = await bluetooth.print(bluetoothId, job);
+        // The printer's own page counter, as it advances: labels printed, not data sent.
+        const result = await bluetooth.print(bluetoothId, job, ({ completed }) =>
+          setReported(completed),
+        );
         setReported(result.completed);
         await mark(result.state === 'completed' ? 'printer-completed' : result.state);
       } catch (error) {
@@ -961,6 +964,7 @@ export function ThermalStudio({
           {attempt === 'connecting' && (
             <Notice>
               <Trans>Connecting to the printer or sending labels…</Trans>
+              {reported !== undefined && <p>{t`Labels reported complete: ${reported}`}</p>}
             </Notice>
           )}
           {attempt === 'printer-completed' && (

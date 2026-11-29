@@ -226,7 +226,14 @@ export const capacitorAdapters: PlatformAdapters = {
     discover: async (showOtherDevices) =>
       (await native.discoverNiimbot({ context, showOtherDevices })).devices,
     identify: (deviceId) => native.identifyNiimbot({ context, deviceId }),
-    print: (deviceId, job) => native.printNiimbot({ context, deviceId, ...job }),
+    print: async (deviceId, job, onProgress) => {
+      const listener = onProgress && (await native.addListener('niimbotProgress', onProgress));
+      try {
+        return await native.printNiimbot({ context, deviceId, ...job });
+      } finally {
+        await listener?.remove();
+      }
+    },
     cancel: () => native.cancelNiimbot({ context }),
   }),
   captureAI: {

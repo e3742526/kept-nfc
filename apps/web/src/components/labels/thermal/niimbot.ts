@@ -42,10 +42,16 @@ export type NiimbotJob = {
   copies: number;
   density: number;
 };
+/** Labels the printer's page counter reports as printed so far, out of the job's total. */
+export type NiimbotProgress = { completed: number; total: number };
 export type NiimbotOutput = {
   discover(showOtherDevices: boolean): Promise<NiimbotDevice[]>;
   identify(deviceId: string): Promise<NiimbotIdentity>;
-  print(deviceId: string, job: NiimbotJob): Promise<NiimbotResult>;
+  print(
+    deviceId: string,
+    job: NiimbotJob,
+    onProgress?: (progress: NiimbotProgress) => void,
+  ): Promise<NiimbotResult>;
   cancel(): Promise<void>;
 };
 

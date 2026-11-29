@@ -1,13 +1,12 @@
 import 'fake-indexeddb/auto';
 import { I18nProvider } from '@lingui/react';
-import { createCanvas } from '@napi-rs/canvas';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/ui/confirm';
 import { activateLocale, i18n } from '@/i18n/i18n';
 import type { PrintApi } from './api';
-import type { NiimbotOutput } from './niimbot';
+import type { NiimbotOutput, NiimbotProgress } from './niimbot';
 import { printStore } from './store';
 import { ThermalStudio } from './studio';
 
@@ -21,13 +20,9 @@ afterEach(() => {
 
 it('verifies the selected model, then retries an interrupted offline job with the same labels', async () => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    return createCanvas(this.width, this.height).getContext(
-      '2d',
-    ) as unknown as CanvasRenderingContext2D;
-  });
+  // B1 Pro pages are rasterized natively: the WebView draws nothing.
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
+  let release = () => {};
   const device = { id: '075A6BA9-D3C0-4D44-B28D-466C4DB21040', name: 'B1-1234' };
   const identify = vi.fn().mockResolvedValueOnce({ modelId: 4096 }).mockResolvedValue({
     modelId: 4097,
@@ -36,6 +31,15 @@ it('verifies the selected model, then retries an interrupted offline job with th
   const print = vi
     .fn()
     .mockResolvedValueOnce({ state: 'uncertain', completed: 0 })
+    .mockImplementationOnce(
+      async (_id: string, _job: unknown, onProgress?: (progress: NiimbotProgress) => void) => {
+        onProgress?.({ completed: 1, total: 1 });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { state: 'completed', completed: 1 };
+      },
+    )
     .mockResolvedValue({
       state: 'completed',
       completed: 1,
@@ -104,6 +108,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
   expect(print).toHaveBeenCalledExactlyOnceWith(
     device.id,
     expect.objectContaining({ width: 567, height: 236, copies: 1, density: 3 }),
+    expect.any(Function),
   );
   const before = (
     await printStore.jobs.where('[owner+locationId]').equals([owner, source.locationId]).toArray()
@@ -112,8 +117,12 @@ it('verifies the selected model, then retries an interrupted offline job with th
   await user.click(send);
   const dialog = await screen.findByRole('alertdialog', { name: 'Print these labels again?' });
   await user.click(within(dialog).getByRole('button', { name: 'Print' }));
+  // The printer's page counter shows while the job runs.
+  expect(await screen.findByText('Labels reported complete: 1')).toBeVisible();
+  expect(screen.getByText('Connecting to the printer or sending labels…')).toBeVisible();
+  release();
   expect(await screen.findByText(/The printer reports completion/)).toBeVisible();
-  expect(print.mock.calls[1]).toEqual(print.mock.calls[0]);
+  expect(print.mock.calls[1]?.slice(0, 2)).toEqual(print.mock.calls[0]?.slice(0, 2));
   await waitFor(async () => {
     const after = before && (await printStore.jobs.get(before.id));
     expect(after?.codes).toEqual(before?.codes);
@@ -141,6 +150,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
       expect.objectContaining({
         pages: [expect.objectContaining({ ink: expect.any(Array), text: expect.any(Array) })],
       }),
+      expect.any(Function),
     ),
   );
 
@@ -158,6 +168,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
   await user.click(within(reopened).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('button', { name: 'Print on B1 Pro' })).not.toBeInTheDocument();
   expect(await printStore.jobs.get(before?.id ?? '')).toMatchObject({ codes: before?.codes });
+  expect(canvas).not.toHaveBeenCalled();
 }, 10_000);
 
 it('lets a user choose between remembered Bluetooth printers', async () => {
