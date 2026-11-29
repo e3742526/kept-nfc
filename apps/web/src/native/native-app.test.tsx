@@ -2627,10 +2627,13 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
 
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Expected a photo picker');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Expected a photo picker');
+      return input;
+    });
     const photo = new File(['image bytes'], 'cables.jpg', { type: 'image/jpeg' });
     await user.upload(picker, photo);
     const description = screen.getByRole('textbox', { name: 'Description' });
@@ -2639,7 +2642,14 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(await screen.findByRole('button', { name: /AI provider/ }));
     await user.click(await screen.findByRole('option', { name: 'Apple Intelligence' }));
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
-    expect(ai.suggest).toHaveBeenLastCalledWith(expect.anything(), 'apple', photo, undefined, true);
+    expect(ai.suggest).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'apple',
+      photo,
+      undefined,
+      true,
+      expect.any(AbortSignal),
+    );
     expect(description).toHaveValue('My draft');
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
 
@@ -2654,6 +2664,7 @@ describe('KeptPhone mobile workflows', () => {
       photo,
       'fixture-vision',
       true,
+      expect.any(AbortSignal),
     );
     expect(description).toHaveValue('My draft');
     expect(await screen.findByText('Replaces: My draft')).toBeVisible();
@@ -3949,10 +3960,12 @@ describe('KeptPhone mobile workflows', () => {
         body: { variant: 'display' },
       },
     ]);
-    expect(chatGPTDetails).toHaveBeenCalledWith(expect.anything(), 'gpt-6.1-terra', {
-      urls: [`${origin}/f/signed-display.jpg`],
-      photo: undefined,
-    });
+    expect(chatGPTDetails).toHaveBeenCalledWith(
+      expect.anything(),
+      'gpt-6.1-terra',
+      { urls: [`${origin}/f/signed-display.jpg`], photo: undefined },
+      expect.any(AbortSignal),
+    );
     expect(photoDetails).not.toHaveBeenCalled();
     expect(
       await env.adapters.outbox.getValue(
