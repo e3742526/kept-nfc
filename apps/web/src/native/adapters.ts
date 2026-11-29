@@ -25,6 +25,7 @@ import {
   type TagReading,
   unwrap,
 } from './bridge';
+import { measureImage } from './image-performance';
 import { nativeVisualSearch, type VisualSearchAdapter } from './visual-search-api';
 
 export type PlatformCredentials = {
@@ -205,6 +206,7 @@ const callOutbox = (
 ) => native.outbox({ context: connection.id, action, ...fields }).catch(networkError);
 
 async function photoJpeg(file: File): Promise<string> {
+  const measure = measureImage('ai-prepare');
   const { original, previewUnavailable } = await fromFile(file, 'thing');
   if (previewUnavailable || original.type !== 'image/jpeg') throw new Error('Invalid photo');
   return new Promise<string>((resolve, reject) => {
@@ -212,9 +214,11 @@ async function photoJpeg(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.onload = () => {
       const prefix = 'data:image/jpeg;base64,';
-      if (typeof reader.result === 'string' && reader.result.startsWith(prefix))
-        resolve(reader.result.slice(prefix.length));
-      else reject(new Error('Invalid photo'));
+      if (typeof reader.result === 'string' && reader.result.startsWith(prefix)) {
+        const jpeg = reader.result.slice(prefix.length);
+        measure(1, jpeg.length);
+        resolve(jpeg);
+      } else reject(new Error('Invalid photo'));
     };
     reader.readAsDataURL(original);
   });

@@ -19,6 +19,7 @@ import type { AttachmentView, BuiltinPlaceKind, Page, PlaceView } from '@/api/in
 import { paths } from '@/api/paths';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type { Capture, Connection, OriginalMeta, PendingCapture, StorageStats } from './bridge';
+import { measureImage } from './image-performance';
 import { forgetPlacePhotos } from './place-photo-cache';
 import { rememberDestination } from './recent-destinations';
 import { NativeSyncQueue, sendNativeQueue } from './sync-queue';
@@ -262,9 +263,19 @@ export async function stageOriginal(
   file: Blob,
 ): Promise<void> {
   if (file.size <= 0 || file.size > mobileFileLimit) throw new Error('Invalid file size');
-  for (let offset = 0; offset < file.size; offset += chunkBytes) {
-    const bytes = new Uint8Array(await file.slice(offset, offset + chunkBytes).arrayBuffer());
-    await adapters.outbox.stage(connection, { id, file: fileId, offset, data: base64(bytes) });
+  const measure = measureImage('stage');
+  let calls = 0;
+  let bridgeBytes = 0;
+  try {
+    for (let offset = 0; offset < file.size; offset += chunkBytes) {
+      const bytes = new Uint8Array(await file.slice(offset, offset + chunkBytes).arrayBuffer());
+      const data = base64(bytes);
+      calls++;
+      bridgeBytes += data.length;
+      await adapters.outbox.stage(connection, { id, file: fileId, offset, data });
+    }
+  } finally {
+    measure(calls, bridgeBytes);
   }
 }
 
@@ -284,6 +295,7 @@ export async function saveOnPhone(
   const id = staged?.id ?? newId();
   const takenAt = new Date().toISOString();
   const originals: OriginalMeta[] = [...(staged?.originals ?? [])];
+  const measure = measureImage('save');
   const payload = JSON.stringify({
     ...fields,
     batchId: fields.batchId ?? id,
@@ -311,6 +323,8 @@ export async function saveOnPhone(
   } catch (error) {
     if (!staged) await adapters.outbox.abort(connection, id).catch(() => {});
     throw error;
+  } finally {
+    measure();
   }
 }
 

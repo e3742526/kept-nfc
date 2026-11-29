@@ -15,6 +15,8 @@ import { visualSearchPaths } from '@/api/visual-search/paths';
 import type { PlatformTransport } from './adapters';
 import { type Connection, native, networkError, unwrap } from './bridge';
 
+import { measureImage } from './image-performance';
+
 export const NATIVE_VISUAL_SOURCE_MAX_BYTES = 24 * 1024 * 1024;
 
 export class VisualSearchProtocolError extends Error {
@@ -73,10 +75,13 @@ export function nativeVisualSearch(request: PlatformTransport['request']): Visua
         request(connection, visualSearchPaths.status + scope(locationId)),
       ),
     async upload(connection, image, locationId) {
+      const measure = measureImage('ai-prepare');
+      const encoded = await imageBase64(image);
+      measure(1, encoded.length);
       const response = await native
         .uploadVisualQuery({
           context: connection.id,
-          image: await imageBase64(image),
+          image: encoded,
           ...(locationId ? { locationIds: locationId } : {}),
         })
         .catch(networkError);
