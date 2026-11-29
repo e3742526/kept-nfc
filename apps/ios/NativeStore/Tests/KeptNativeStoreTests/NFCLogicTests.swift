@@ -114,7 +114,7 @@ final class NFCLogicTests: XCTestCase {
         XCTAssertTrue(debouncer.shouldAccept(fingerprint: "tag-a", at: start.addingTimeInterval(4.2)))
     }
 
-    func testRecordSnapshotFingerprintIsDeterministic() {
+    func testRecordFingerprintKeepsTheExistingEncodingAndRecordOrder() {
         let r1 = NDEFRecordSnapshot(
             typeNameFormat: 1,
             type: Data("U".utf8),
@@ -122,14 +122,44 @@ final class NFCLogicTests: XCTestCase {
             payload: Data("\u{04}kept.example.com/l/7KQ4MZ".utf8)
         )
         let r2 = NDEFRecordSnapshot(
-            typeNameFormat: 1,
-            type: Data("U".utf8),
-            identifier: Data(),
-            payload: Data("\u{04}kept.example.com/l/9AB2CD".utf8)
+            typeNameFormat: 2,
+            type: Data("text/plain".utf8),
+            identifier: Data([0x00, 0xff]),
+            payload: Data([0x00, 0x7c, 0x0a, 0x80])
         )
-        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([r1]), NDEFRecordSnapshot.fingerprint([r1]))
-        XCTAssertNotEqual(NDEFRecordSnapshot.fingerprint([r1]), NDEFRecordSnapshot.fingerprint([r2]))
-        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([]).count, 64)
+        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([]),
+                       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([r1]),
+                       "dbe9dd446eb2cb090384bde0eb911aa6f09323992febd5218d4cf5a12eaf7367")
+        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([r1, r2]),
+                       "b70fde6bf3794b55407680ed94c234d859b356d92c282f56a27225aecd6d877c")
+        XCTAssertEqual(NDEFRecordSnapshot.fingerprint([r2, r1]),
+                       "2e1bbd60da6d5171c911edce36fbb5116eabfc0ef02ea3782595adcd774fc6dd")
+    }
+
+    func testTagFingerprintKeepsChipIdentitySeparateFromContent() {
+        let content = NDEFRecordSnapshot.fingerprint([
+            NDEFRecordSnapshot(typeNameFormat: 1, type: Data("U".utf8), identifier: Data(),
+                               payload: Data("\u{04}kept.example.com/l/7KQ4MZ".utf8))
+        ])
+        let identifier = Data([0x00, 0x04, 0xff])
+        XCTAssertEqual(
+            NDEFRecordSnapshot.tagFingerprint(content: content, technology: "mifare", identifier: identifier),
+            "905b09e95a7e843da45c8aba658771c78d7198b9d845b50665f353457f40651c"
+        )
+        XCTAssertEqual(
+            NDEFRecordSnapshot.tagFingerprint(content: content, technology: "iso15693", identifier: identifier),
+            "3d225f870822c2a6bc2dc96ff8eeba6da239f5518744dfaa6faeca2a1186e08a"
+        )
+        let blank = NDEFRecordSnapshot.fingerprint([])
+        XCTAssertNotEqual(
+            NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: identifier),
+            NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: Data([1]))
+        )
+        XCTAssertEqual(
+            NDEFRecordSnapshot.tagFingerprint(content: content, technology: "mifare", identifier: Data()),
+            content
+        )
     }
 
     func testFindSessionGateRejectsStaleAndEmptySessions() {

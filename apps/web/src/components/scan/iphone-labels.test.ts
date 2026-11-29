@@ -4,7 +4,10 @@ import type { InventoryCache } from '@/native/inventory';
 import { approvedLabel, isTarget, resolveLabel } from '@/native/labels';
 
 const { nativeRequest } = vi.hoisted(() => ({ nativeRequest: vi.fn() }));
-vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({ request: nativeRequest }) }));
+vi.mock('@capacitor/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@capacitor/core')>()),
+  registerPlugin: () => ({ request: nativeRequest }),
+}));
 
 const connection: Connection = {
   id: 'test connection',

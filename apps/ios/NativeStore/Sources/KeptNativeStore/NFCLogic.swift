@@ -122,7 +122,7 @@ public struct NFCRepeatDebouncer {
     }
 }
 
-public struct NDEFRecordSnapshot: Equatable {
+public struct NDEFRecordSnapshot: Equatable, Sendable {
     public let typeNameFormat: UInt8
     public let type: Data
     public let identifier: Data
@@ -146,7 +146,26 @@ public struct NDEFRecordSnapshot: Equatable {
             ].joined(separator: "|") + "\n"
             hash.update(data: Data(line.utf8))
         }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hexFingerprint(hash.finalize())
+    }
+
+    /// Binds the second tap to the chip when Core NFC supplies an identifier.
+    public static func tagFingerprint(content: String, technology: String, identifier: Data) -> String {
+        guard !identifier.isEmpty else { return content }
+        let value = Data("\(technology):\(identifier.base64EncodedString()):\(content)".utf8)
+        return hexFingerprint(SHA256.hash(data: value))
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
+    private static func hexFingerprint(_ digest: SHA256Digest) -> String {
+        String(unsafeUninitializedCapacity: SHA256Digest.byteCount * 2) { bytes in
+            for (index, byte) in digest.enumerated() {
+                bytes[index * 2] = hexDigits[Int(byte >> 4)]
+                bytes[index * 2 + 1] = hexDigits[Int(byte & 0x0f)]
+            }
+            return SHA256Digest.byteCount * 2
+        }
     }
 }
 

@@ -1639,7 +1639,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await openAddFromHome(user);
-    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'USB cable');
+    await user.type(await screen.findByRole('textbox', { name: 'Description' }), 'USB cable');
     await user.click(screen.getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: 'Scan place label' }));
     const scanner = within(await screen.findByRole('dialog', { name: 'Scan place label' }));
@@ -1709,7 +1709,7 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openAddFromHome(user);
-    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'USB cable');
+    await user.type(await screen.findByRole('textbox', { name: 'Description' }), 'USB cable');
     await user.click(screen.getByRole('button', { name: 'Change' }));
     const fingerprint = 'd'.repeat(64);
     const blank = { status: 'blank', writable: true, fingerprint } as const;
