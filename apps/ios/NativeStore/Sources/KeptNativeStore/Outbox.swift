@@ -92,7 +92,7 @@ public final class Outbox {
     private let db: OpaquePointer
     private let fs = FileManager.default
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private let perFileLimit = 25 * 1024 * 1024
+    private let perFileLimit = PhotoProcessor.maxOriginalBytes
     public static let stagingChunkLimit = 512 * 1024
     private let chunkLimit = 256 * 1024
     private let cacheQuotaBytes = 32 * 1024 * 1024
@@ -187,6 +187,37 @@ public final class Outbox {
             }
             guard end == UInt64(offset) else { throw OutboxError.invalid }
             try original.write(contentsOf: data)
+        } catch {
+            throw mapStorageError(error)
+        }
+    }
+
+    /// Copies an app-owned selection into the existing staging directory. The selection
+    /// stays available for the current form to retry until the form releases it.
+    public func stageFile(context: String, draft: String, file: String, from source: URL) throws {
+        guard UUID(uuidString: file) != nil, source.isFileURL else { throw OutboxError.invalid }
+        let folder = try captureFolder(context: context, id: draft, staged: true)
+        let final = folder.appendingPathComponent(file.lowercased())
+        // Put partial copies outside the staged capture so its manifest cannot adopt them.
+        let partial = root.appendingPathComponent("incoming-" + UUID().uuidString)
+        defer { try? fs.removeItem(at: partial) }
+        do {
+            let properties = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard properties.isRegularFile == true, properties.isSymbolicLink != true,
+                  let bytes = properties.fileSize, (1...perFileLimit).contains(bytes)
+            else { throw OutboxError.invalid }
+            if fs.fileExists(atPath: final.path) {
+                guard try PhotoProcessor.sha256(source) == PhotoProcessor.sha256(final) else {
+                    throw OutboxError.invalid
+                }
+                return
+            }
+            try fs.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fs.copyItem(at: source, to: partial)
+            #if os(iOS)
+            try fs.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: partial.path)
+            #endif
+            try fs.moveItem(at: partial, to: final)
         } catch {
             throw mapStorageError(error)
         }
@@ -501,6 +532,12 @@ public final class Outbox {
 
     private func repair() throws {
         let scopes = try fs.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+        for file in scopes where file.lastPathComponent.hasPrefix("incoming-") {
+            if UUID(uuidString: String(file.lastPathComponent.dropFirst("incoming-".count))) != nil,
+               (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                try? fs.removeItem(at: file)
+            }
+        }
         for scope in scopes where try scope.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
             let folders = try fs.contentsOfDirectory(at: scope, includingPropertiesForKeys: [.isDirectoryKey])
             for folder in folders where try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
