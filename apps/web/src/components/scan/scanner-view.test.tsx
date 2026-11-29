@@ -13,6 +13,7 @@ import { ScannerView } from './scanner-view';
 const loop = vi.hoisted(() => ({
   starts: 0,
   unavailable: null as (() => void) | null,
+  decoder: undefined as unknown,
 }));
 vi.mock('@/camera/scanner', () => ({
   buzz: () => {},
@@ -20,8 +21,9 @@ vi.mock('@/camera/scanner', () => ({
     _video: unknown,
     _detect: unknown,
     _onRead: unknown,
-    opts: { onUnavailable?: () => void },
+    opts: { decoder?: unknown; onUnavailable?: () => void },
   ) => {
+    loop.decoder = opts.decoder;
     loop.starts += 1;
     loop.unavailable = opts.onUnavailable ?? null;
     return () => {};
@@ -43,9 +45,39 @@ beforeEach(() => {
   HTMLMediaElement.prototype.play = vi.fn(async () => {});
   loop.starts = 0;
   loop.unavailable = null;
+  loop.decoder = undefined;
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('where it decodes', () => {
+  it('hands the loop the off-thread decoder it is given, and none otherwise', async () => {
+    const decoder = vi.fn(async () => []);
+    const view = await renderUI(
+      <ScannerView
+        detect={async () => []}
+        decoder={decoder}
+        paused={false}
+        onRead={vi.fn()}
+        camera={fakeCamera().camera}
+      />,
+    );
+    await waitFor(() => expect(loop.starts).toBe(1));
+    expect(loop.decoder).toBe(decoder);
+    view.unmount();
+
+    await renderUI(
+      <ScannerView
+        detect={async () => []}
+        paused={false}
+        onRead={vi.fn()}
+        camera={fakeCamera().camera}
+      />,
+    );
+    await waitFor(() => expect(loop.starts).toBe(2));
+    expect(loop.decoder).toBeNull();
+  });
 });
 
 describe('when the decoder gives up', () => {
