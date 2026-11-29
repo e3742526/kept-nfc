@@ -152,6 +152,27 @@ final class PhotoTests: XCTestCase {
         XCTAssertEqual(next, 3)
     }
 
+    func testTheWorkQueueStaysBounded() async throws {
+        let work = PhotoWork()
+        let gate = DispatchSemaphore(value: 0)
+        let tasks = (0..<(2 + PhotoWork.queueLimit)).map { _ in
+            Task { try await work.run { gate.wait(); gate.signal() } }
+        }
+        for _ in 0..<2000 where await work.waitingCount < PhotoWork.queueLimit {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let waiting = await work.waitingCount
+        XCTAssertEqual(waiting, PhotoWork.queueLimit)
+        do {
+            try await work.run {}
+            XCTFail("the full queue accepted more work")
+        } catch { XCTAssertEqual(error as? OutboxError, .storage) }
+        gate.signal()
+        for task in tasks { try await task.value }
+        let drained = await work.waitingCount
+        XCTAssertEqual(drained, 0)
+    }
+
     func testPreviewCoalescesAndScopeRevokesToken() async throws {
         let files = PhotoFiles(root: root)
         let path = try await files.importTarget()
@@ -175,6 +196,29 @@ final class PhotoTests: XCTestCase {
             _ = try await files.read(token, scope: scope)
             XCTFail("released token resolved")
         } catch { XCTAssertEqual(error as? OutboxError, .missing) }
+    }
+
+    /// A full selection is 20 photos, and the WebView asks for every thumbnail at once.
+    func testAFullSelectionOfPreviewsLoadsTogether() async throws {
+        let files = PhotoFiles(root: root)
+        var tokens: [UUID] = []
+        for _ in 0..<20 {
+            let path = try await files.importTarget()
+            try photo(at: path, width: 2400, height: 1800)
+            let asset = try await files.register(path, scope: scope, name: "photo.jpg", mime: "image/jpeg")
+            tokens.append(try await files.previewToken(asset.id, scope: scope, pixels: 256))
+        }
+        let scope = self.scope
+        let failures = await withTaskGroup(of: String?.self) { group in
+            for token in tokens {
+                group.addTask {
+                    do { _ = try await files.read(token, scope: scope); return nil }
+                    catch { return String(describing: error) }
+                }
+            }
+            return await group.reduce(into: [String]()) { if let error = $1 { $0.append(error) } }
+        }
+        XCTAssertEqual(failures, [])
     }
 
     func testCoverQuotaEvictsLeastRecentlyUsed() async throws {
