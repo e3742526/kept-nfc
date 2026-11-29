@@ -5336,6 +5336,8 @@ describe('KeptPhone mobile workflows', () => {
             online={false}
             cache={cache}
             filters={filters}
+            cachedPage={1}
+            onCachedPage={vi.fn()}
             onFilters={vi.fn()}
             onBack={vi.fn()}
             onOpen={vi.fn()}
@@ -5361,6 +5363,60 @@ describe('KeptPhone mobile workflows', () => {
     mounted.rerender(view({ ...browseDefaults, mode: 'bins' }));
     expect(screen.getByRole('button', { name: /^Winter Box/ })).toHaveTextContent('Contents 1');
     expect(screen.getByText('Contents 0')).toBeVisible();
+  });
+
+  it('bounds cached Browse rows, keeps the page on record return, and resets it for a new search', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const snapshot = await loadInventory(connection, env.adapters);
+    const example = snapshot.things.find(({ id }) => id === env.boxId);
+    if (!example) throw new Error('Expected an inventory fixture');
+    const things = Array.from({ length: 85 }, (_, index) => ({
+      ...example,
+      id: index === 40 ? env.boxId : `fixture-${index}`,
+      name: `Fixture item ${String(index).padStart(3, '0')}`,
+    }));
+    await env.adapters.outbox.saveCache(connection, JSON.stringify({ ...snapshot, things }));
+    env.setOnline(false);
+    env.renderApp();
+    const user = userEvent.setup();
+    const browse = within(await screen.findByRole('navigation')).getByRole('button', {
+      name: 'Browse',
+    });
+    await waitFor(() => expect(browse).toBeEnabled());
+    await user.click(browse);
+
+    const results = await screen.findByText(/Matches 85.*Page 1 of 3/);
+    expect(results).toHaveAttribute('role', 'status');
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(results).toHaveFocus();
+    expect(results).toHaveTextContent(/Matches 85.*Page 2 of 3/);
+    expect(screen.queryByText('Fixture item 039')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(results).toHaveTextContent('Page 2 of 3');
+    await user.click(screen.getByRole('button', { name: /^Fixture item 040/ }));
+    expect(await screen.findByRole('heading', { name: 'Fixture item 040' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(/Page 2 of 3/)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+    await user.type(screen.getByRole('textbox', { name: 'Search' }), 'Fixture item 001');
+    expect(screen.getByText('Matches 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Fixture item 001/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
   });
 
   it('adds manually or from the camera on Home and keeps Scan in the tab bar', async () => {

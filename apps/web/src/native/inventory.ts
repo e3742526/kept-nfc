@@ -132,22 +132,28 @@ export function inventorySearchTerm(input: string): string {
 
 const searchTerms = (value: string | null | undefined) => queryWords(value ?? '');
 
-type SearchIndex = { codes: Map<string, string[]>; terms: Map<SnapThing, string> };
-// A new snapshot or a local detail edit publishes a new cache object. Keep the same
-// normalization rules and populate terms only for rows a query reaches.
-const searchIndexes = new WeakMap<InventoryCache, SearchIndex>();
+type RowTerms = { detail: RecordDetail | undefined; text: string };
+type SearchIndex = { codes: Map<string, string[]>; terms: WeakMap<SnapThing, RowTerms> };
+// Detail-only edits reuse the snapshot code arrays. A new code array starts a new index,
+// and a replacement row or detail rebuilds only that row's normalized search text.
+const searchIndexes = new WeakMap<SnapCode[], WeakMap<SnapLegacyCode[], SearchIndex>>();
 
-function searchIndex(cache: InventoryCache): SearchIndex {
-  const existing = searchIndexes.get(cache);
+function searchIndex({ codes, legacyCodes }: InventoryCache): SearchIndex {
+  let byLegacyCodes = searchIndexes.get(codes);
+  if (!byLegacyCodes) {
+    byLegacyCodes = new WeakMap();
+    searchIndexes.set(codes, byLegacyCodes);
+  }
+  const existing = byLegacyCodes.get(legacyCodes);
   if (existing) return existing;
-  const byThing = legacyCodesByThing(cache.legacyCodes);
-  for (const code of cache.codes) {
+  const byThing = legacyCodesByThing(legacyCodes);
+  for (const code of codes) {
     if (!code.thingId || code.state !== 'assigned') continue;
     const key = codesKey({ id: code.thingId, locationId: code.locationId });
     byThing.set(key, [...(byThing.get(key) ?? []), code.code]);
   }
-  const index: SearchIndex = { codes: byThing, terms: new Map() };
-  searchIndexes.set(cache, index);
+  const index: SearchIndex = { codes: byThing, terms: new WeakMap() };
+  byLegacyCodes.set(legacyCodes, index);
   return index;
 }
 
@@ -164,9 +170,9 @@ export function localInventorySearch(
   const index = searchIndex(cache);
   const results: SnapThing[] = [];
   for (const thing of cache.things) {
+    const detail = cache.details[thing.id];
     let terms = index.terms.get(thing);
-    if (!terms) {
-      const detail = cache.details[thing.id];
+    if (!terms || terms.detail !== detail) {
       const words = [
         ...termsOf(thing, index.codes.get(codesKey(thing))),
         ...searchTerms(detail?.notes),
@@ -175,10 +181,10 @@ export function localInventorySearch(
           ...searchTerms(attachment.name?.replace(/[-_.]+/g, ' ')),
         ]) ?? []),
       ];
-      terms = ` ${words.join(' ')}`;
+      terms = { detail, text: ` ${words.join(' ')}` };
       index.terms.set(thing, terms);
     }
-    if (!prefixes.every((prefix) => terms.includes(prefix))) continue;
+    if (!prefixes.every((prefix) => terms.text.includes(prefix))) continue;
     results.push(thing);
     if (results.length === count) break;
   }

@@ -792,6 +792,7 @@ export function Inventory({
   }
 
   const [browseFilters, setBrowseFilters] = useState(browseDefaults);
+  const [cachedBrowsePage, setCachedBrowsePage] = useState(1);
   useEffect(() => {
     let active = true;
     void adapters.outbox
@@ -920,6 +921,7 @@ export function Inventory({
     [adapters.images, connection],
   );
   const resetBrowseFilters = (mode: typeof browseDefaults.mode, q = '') => {
+    setCachedBrowsePage(1);
     setBrowseFilters((previous) => ({
       ...browseDefaults,
       mode,
@@ -1882,6 +1884,7 @@ export function Inventory({
               onCategories={() => openBrowse('categories')}
               onLostAndFound={() => pushScreen({ kind: 'lostAndFound' })}
               onMissing={() => {
+                setCachedBrowsePage(1);
                 setBrowseFilters((previous) => ({
                   ...browseDefaults,
                   state: 'uncertain',
@@ -2138,6 +2141,7 @@ export function Inventory({
           onAdd={canWrite ? () => pushScreen({ kind: 'foundItem' }) : undefined}
           onOpen={(target) => pushScreen({ kind: 'record', target })}
           onBrowse={(types) => {
+            setCachedBrowsePage(1);
             setBrowseFilters((previous) => ({ ...browseDefaults, grid: previous.grid, types }));
             pushScreen({ kind: 'browse' });
           }}
@@ -2345,6 +2349,8 @@ export function Inventory({
           online={online}
           cache={cache}
           filters={browseFilters}
+          cachedPage={cachedBrowsePage}
+          onCachedPage={setCachedBrowsePage}
           onFilters={(next) => {
             if (next.grid !== browseFilters.grid || next.sort !== browseFilters.sort) {
               void adapters.outbox

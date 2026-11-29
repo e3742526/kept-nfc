@@ -163,6 +163,30 @@ describe('inventory snapshot, path, and offline search', () => {
     expect(localInventorySearch(revised, 'cafe').map((t) => t.id)).toEqual(['item-1']);
     expect(localInventorySearch(revised, 'fragile')).toEqual([]);
     expect(localInventorySearch(cache, 'fragile').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch({ ...revised, details: {} }, 'cafe')).toEqual([]);
+    expect(localInventorySearch(revised, 'assembly').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch({ ...cache, details: {} }, 'assembly')).toEqual([]);
+
+    const codes = cache.codes.map((code) => ({ ...code, code: '4NQC8Y' }));
+    const relabeled = { ...cache, codes };
+    expect(localInventorySearch(relabeled, '4NQC8Y').map((t) => t.id)).toEqual(['box-1']);
+    expect(localInventorySearch(cache, '4NQC8Y')).toEqual([]);
+    expect(localInventorySearch({ ...relabeled, codes: [] }, '4NQC8Y')).toEqual([]);
+    const imported = {
+      ...cache,
+      legacyCodes: [
+        {
+          locationId: target.locationId,
+          source: 'fixture',
+          sourceCollection: 'boxes',
+          code: 'legacy123',
+          thingId: target.id,
+          placeId: null,
+        },
+      ],
+    };
+    expect(localInventorySearch(imported, 'legacy123').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch(cache, 'legacy123')).toEqual([]);
     expect(inventoryPath({ ...cache, things: [target] }, target)).toEqual(['Home']);
 
     const browseIds = (filters: Partial<BrowseFilters>) =>

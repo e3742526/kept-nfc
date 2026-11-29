@@ -1,7 +1,7 @@
 import { builtinType, type SnapThing } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { CornerDownLeft, MessageSquare, Package, Plus } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { Brand, Page, ThingRow } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
@@ -32,6 +32,8 @@ import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 
 export { browseDefaults } from './browse-filters';
+
+const PAGE_SIZE = 40;
 
 type Option = { id: string; name: string };
 type BrowsePage = Page<ThingRow> & { total?: number; categoryInheritedIds?: string[] };
@@ -151,6 +153,8 @@ export function Browse({
   cache,
   filters: f,
   onFilters,
+  cachedPage,
+  onCachedPage,
   onBack,
   onOpen,
   onCreateContainer,
@@ -167,6 +171,8 @@ export function Browse({
   cache: InventoryCache;
   filters: BrowseFilters;
   onFilters: (next: BrowseFilters) => void;
+  cachedPage: number;
+  onCachedPage: (page: number) => void;
   onBack: () => void;
   onOpen: (target: Target) => void;
   onCreateContainer?: () => void;
@@ -190,10 +196,18 @@ export function Browse({
   const [brands, setBrands] = useState<Brand[]>([]);
   const [account, setAccount] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const rooms = cache.places.filter((p) => p.kindKey === 'room' && !p.isUnplaced);
-  const boxes = cache.things
-    .filter((thing) => thing.isContainer && thing.name)
-    .map((box) => ({ id: box.id, name: box.name ?? '' }));
+  const resultsStatus = useRef<HTMLParagraphElement>(null);
+  const rooms = useMemo(
+    () => cache.places.filter((p) => p.kindKey === 'room' && !p.isUnplaced),
+    [cache.places],
+  );
+  const boxes = useMemo(
+    () =>
+      cache.things
+        .filter((thing) => thing.isContainer && thing.name)
+        .map((box) => ({ id: box.id, name: box.name ?? '' })),
+    [cache.things],
+  );
   const accounts = [
     ...new Map(
       cache.locations.filter((l) => l.ownerAccountId).map((l) => [l.ownerAccountId, l]),
@@ -221,7 +235,7 @@ export function Browse({
   }, [accountId, advanced, online, connection, transport]);
   const query = qs({
     count: 1,
-    limit: 40,
+    limit: PAGE_SIZE,
     q: inventorySearchTerm(f.q),
     roomId: f.rooms,
     binId: f.bins,
@@ -238,7 +252,10 @@ export function Browse({
     container: f.mode === 'bins' ? 1 : undefined,
     sort: f.sort,
   });
-  const update = (patch: Partial<BrowseFilters>) => onFilters({ ...f, ...patch });
+  const update = (patch: Partial<BrowseFilters>) => {
+    onCachedPage(1);
+    onFilters({ ...f, ...patch });
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision refreshes the active query after a write.
   useEffect(() => {
     setPage(undefined);
@@ -268,39 +285,50 @@ export function Browse({
   const displayedSort =
     useCache && (f.sort === 'recorded' || f.sort === 'updated') ? 'name' : f.sort;
   const needsOnlineFilter = useCache && f.brands.length > 0;
-  const cachedRows = useMemo(() => {
-    if (!useCache || needsOnlineFilter) return [];
-    const allTags = f.categoryMode === 'all';
-    const matchingBins = new Set<string>();
-    if (f.inherit && f.tags.length > 0) {
+  const cachedMatches = useMemo(
+    () => (useCache && !needsOnlineFilter ? cachedBrowse(cache, f) : []),
+    [cache, f, needsOnlineFilter, useCache],
+  );
+  const pages = Math.max(1, Math.ceil(cachedMatches.length / PAGE_SIZE));
+  const currentPage = Math.min(cachedPage, pages);
+  const cachedPageText = (page: number) => t`Page ${page} of ${pages}`;
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const allTags = f.categoryMode === 'all';
+  const matchingBins = useMemo(() => {
+    const ids = new Set<string>();
+    if (useCache && f.inherit && f.tags.length > 0) {
       for (const box of cache.things) {
-        if (box.isContainer && matchTags(box.tagIds ?? [], f.tags, allTags))
-          matchingBins.add(box.id);
+        if (box.isContainer && matchTags(box.tagIds ?? [], f.tags, allTags)) ids.add(box.id);
       }
     }
-    return cachedBrowse(cache, f).map((thing) => {
-      const tags = cache.tags?.filter(({ id }) => thing.tagIds?.includes(id)) ?? [];
-      return {
-        id: thing.id,
-        typeId: thing.typeId,
-        name: thing.name,
-        locationId: thing.locationId,
-        shortCode: thing.shortCode,
-        path: inventoryPath(cache, thing).join(' › '),
-        thumb: undefined,
-        thumbnailRotation: undefined,
-        tags,
-        categoryInherited:
-          matchingBins.size > 0 &&
-          !matchTags(
-            tags.map(({ id }) => id),
-            f.tags,
-            allTags,
-          ) &&
-          ancestry(cache, thing).bins.some(({ id }) => matchingBins.has(id)),
-      };
-    });
-  }, [cache, f, needsOnlineFilter, useCache]);
+    return ids;
+  }, [allTags, cache.things, f.inherit, f.tags, useCache]);
+  const cachedRows = useMemo(
+    () =>
+      cachedMatches.slice(pageStart, pageStart + PAGE_SIZE).map((thing) => {
+        const tags = cache.tags?.filter(({ id }) => thing.tagIds?.includes(id)) ?? [];
+        return {
+          id: thing.id,
+          typeId: thing.typeId,
+          name: thing.name,
+          locationId: thing.locationId,
+          shortCode: thing.shortCode,
+          path: inventoryPath(cache, thing).join(' › '),
+          thumb: undefined,
+          thumbnailRotation: undefined,
+          tags,
+          categoryInherited:
+            matchingBins.size > 0 &&
+            !matchTags(
+              tags.map(({ id }) => id),
+              f.tags,
+              allTags,
+            ) &&
+            ancestry(cache, thing).bins.some(({ id }) => matchingBins.has(id)),
+        };
+      }),
+    [allTags, cache, cachedMatches, f.tags, matchingBins, pageStart],
+  );
   const rows = useCache
     ? cachedRows
     : (page?.items.map((thing) => ({
@@ -330,7 +358,11 @@ export function Browse({
     return counts;
   }, [cache.things, f.mode]);
   const cachedThings = directContents && thingsById(cache.things);
-  const count = needsOnlineFilter ? undefined : useCache ? cachedRows.length : page?.total;
+  const count = needsOnlineFilter ? undefined : useCache ? cachedMatches.length : page?.total;
+  const navigateCachedPage = (nextPage: number) => {
+    onCachedPage(nextPage);
+    resultsStatus.current?.focus();
+  };
   const options = [
     { id: 'all', name: t`All` },
     { id: 'unplaced', name: t`Unplaced` },
@@ -432,12 +464,16 @@ export function Browse({
         <Button variant="secondary" aria-expanded={advanced} onPress={() => setAdvanced(!advanced)}>
           <Trans>Filters</Trans>
         </Button>
-        <Button variant="secondary" aria-pressed={f.grid} onPress={() => update({ grid: !f.grid })}>
+        <Button
+          variant="secondary"
+          aria-pressed={f.grid}
+          onPress={() => onFilters({ ...f, grid: !f.grid })}
+        >
           <Trans>Grid</Trans>
         </Button>
         <Button
           variant="ghost"
-          onPress={() => onFilters({ ...browseDefaults, mode: f.mode, grid: f.grid })}
+          onPress={() => update({ ...browseDefaults, mode: f.mode, grid: f.grid })}
         >
           <Trans>Clear all</Trans>
         </Button>
@@ -644,8 +680,14 @@ export function Browse({
         </p>
       )}
       {count !== undefined && (
-        <p role="status" className="m-0 text-small text-ink-2">
+        <p ref={resultsStatus} role="status" tabIndex={-1} className="m-0 text-small text-ink-2">
           {t`Matches`} {count}
+          {pages > 1 && (
+            <>
+              {sep()}
+              {cachedPageText(currentPage)}
+            </>
+          )}
         </p>
       )}
       {count === 0 && (
@@ -780,6 +822,24 @@ export function Browse({
           );
         })}
       </ul>
+      {pages > 1 && (
+        <div className="flex justify-between gap-2">
+          <Button
+            variant="secondary"
+            isDisabled={currentPage === 1}
+            onPress={() => navigateCachedPage(currentPage - 1)}
+          >
+            <Trans>Previous</Trans>
+          </Button>
+          <Button
+            variant="secondary"
+            isDisabled={currentPage === pages}
+            onPress={() => navigateCachedPage(currentPage + 1)}
+          >
+            <Trans>Next</Trans>
+          </Button>
+        </div>
+      )}
       {online && !useCache && page?.next_cursor && (
         <Button
           variant="secondary"
