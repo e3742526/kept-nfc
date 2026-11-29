@@ -24,7 +24,7 @@ and Simulator checks on disposable inventory.
    ```
 
 2. Use Xcode 26 or later. Select the `App` scheme and an iPhone simulator or
-   device. The iOS deployment target is 15.0. A Debug simulator build can connect
+   device running iOS 18 or later. A Debug simulator build can connect
    to a loopback Kept server such as `http://localhost:8080`. Use an ad hoc
    simulator signature if needed so the simulator can exercise Keychain.
 

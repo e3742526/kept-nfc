@@ -30,9 +30,8 @@ holds no pixels.
 **Live scanning decoded on the main thread.** The three iPhone scanners now use the existing
 scan worker (`camera/worker-detect.ts`) through `native/scan-decoder.ts`. The camera,
 preview, screens, formats, payloads, duplicate suppression and manual entry are the same.
-One worker serves all scanners on WebViews with 2D OffscreenCanvas. Older WebViews use the
-main-thread decoder. The scan loop also falls back if the worker fails to load, has no decoder,
-or doesn't answer within 8 s.
+One worker serves all scanners. If it fails to load, has no decoder, or doesn't answer within
+8 s, the scan loop decodes on the main thread.
 
 ## Why there is no native live scanner
 
@@ -77,7 +76,7 @@ decision and comes from the iOS SDK headers.
 | `data_matrix` | Fixture, with GS1 | Yes | Not requested |
 | `code_39`, `code_93` | Fixture | Yes | Not requested |
 | `itf` | Fixture | ITF-14 and Interleaved 2 of 5 | Mac check, ITF-14 |
-| `codabar` | Fixture | iOS 15.4; the app supports 15.0 | Not requested |
+| `codabar` | Fixture | Yes on supported iOS versions | Not requested |
 | `pdf417`, `aztec` | Fixture | Yes | Not requested |
 
 "Mac check" is one run of the app's Vision request on macOS over generated symbols. Its

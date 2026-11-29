@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "KeptNativeStore",
-    platforms: [.iOS(.v15), .macOS(.v13)],
+    platforms: [.iOS("18.0"), .macOS(.v13)],
     products: [.library(name: "KeptNativeStore", targets: ["KeptNativeStore"])],
     targets: [
         // Label rendering, PDF output and printer protocols. KeptNativeStore re-exports it, so the
