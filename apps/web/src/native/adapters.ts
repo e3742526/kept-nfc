@@ -96,6 +96,7 @@ export type PlatformOutbox = {
   status?(connection: Connection): Promise<OutboxStatus>;
   cached(connection: Connection, projection?: 'inventoryRefresh'): Promise<string | undefined>;
   saveCache(connection: Connection, data: string): Promise<void>;
+  clearCache(connection: Connection): Promise<void>;
   getValue(connection: Connection, key: string): Promise<string | undefined>;
   setValue(connection: Connection, key: string, data: string): Promise<void>;
   deleteValue(connection: Connection, key: string): Promise<void>;
@@ -574,6 +575,9 @@ export const capacitorAdapters: PlatformAdapters = {
     },
     async saveCache(connection, data) {
       await callOutbox(connection, 'saveCache', { data });
+    },
+    async clearCache(connection) {
+      await callOutbox(connection, 'clearCache');
     },
     async getValue(connection, key) {
       const { data } = await callOutbox(connection, 'getValue', { key });
