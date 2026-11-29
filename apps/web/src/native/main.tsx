@@ -81,7 +81,11 @@ import {
   previewUrl,
   type RecordDetail,
   readInventory,
+  readInventoryRefresh,
+  sameRecordDetail,
   shownInventory,
+  survivingDetails,
+  thingsById,
   withoutLocation,
   withPendingPlaces,
 } from './inventory';
@@ -833,6 +837,9 @@ export function Inventory({
   const backStack = useRef<Screen[]>([]);
   const [authoritativeCache, setCache] = useState<InventoryCache>();
   const cacheRef = useRef<InventoryCache | undefined>(undefined);
+  const cacheWrites = useRef(Promise.resolve());
+  const cacheWriteRevision = useRef(0);
+  const unsavedCache = useRef(false);
   const [pending, setPending] = useState<PendingCapture[]>([]);
   const allInventory = useMemo(
     () => withPendingPlaces(authoritativeCache, pending),
@@ -1017,15 +1024,65 @@ export function Inventory({
     setHeld(heldEntries);
   }, [adapters, connection]);
 
-  const cacheDetail = useCallback(
-    (detail: RecordDetail) => {
-      const current = cacheRef.current;
-      if (!current?.things.some((entry) => entry.id === detail.id)) return;
-      const next = { ...current, details: { ...current.details, [detail.id]: detail } };
-      display(next);
-      void adapters.outbox.saveCache(connection, JSON.stringify(next)).catch(() => {});
+  const writeInventoryCache = useCallback(<T,>(write: () => Promise<T>) => {
+    const result = cacheWrites.current.then(write);
+    cacheWrites.current = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }, []);
+
+  const persistInventoryCache = useCallback(
+    async (next: InventoryCache) => {
+      await adapters.outbox.saveCache(connection, JSON.stringify(next));
+      unsavedCache.current = false;
+      cacheWriteRevision.current++;
     },
-    [adapters, connection, display],
+    [adapters, connection],
+  );
+
+  const cacheDetail = useCallback(
+    (locationId: string, detail: RecordDetail) => {
+      void writeInventoryCache(async () => {
+        const current = cacheRef.current;
+        if (!mounted.current || !current) return;
+        const record = thingsById(current.things).get(detail.id);
+        if (!record || record.deleted || record.locationId !== locationId) return;
+        if (!current.locations.some(({ id }) => id === locationId)) return;
+        const unchanged = sameRecordDetail(current.details[detail.id], detail);
+        if (unchanged && !unsavedCache.current) return;
+        const next = unchanged
+          ? current
+          : { ...current, details: { ...current.details, [detail.id]: detail } };
+        if (!unchanged) display(next);
+        unsavedCache.current = true;
+        await persistInventoryCache(next);
+      }).catch(() => {});
+    },
+    [display, persistInventoryCache, writeInventoryCache],
+  );
+
+  const refreshInventory = useCallback(
+    (personal?: InventoryCache['personal'] | null) => {
+      const initialRevision = cacheWriteRevision.current;
+      return loadInventory(connection, adapters, personal, (snapshot) =>
+        writeInventoryCache(async () => {
+          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
+          const next = snapshot;
+          if (initialRevision !== cacheWriteRevision.current) {
+            const latest = await readInventoryRefresh(connection, adapters);
+            next.details = survivingDetails(latest?.details, next.things);
+          }
+          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
+          await persistInventoryCache(next);
+          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
+          display(next);
+          return next;
+        }),
+      );
+    },
+    [adapters, connection, display, persistInventoryCache, writeInventoryCache],
   );
 
   const failureText = useCallback(
@@ -1113,7 +1170,7 @@ export function Inventory({
             me.personalLocationId && typeof me.profile?.hidePersonal === 'boolean'
               ? { id: me.personalLocationId, hide: me.profile.hidePersonal }
               : null;
-          display(await loadInventory(connection, adapters, personal));
+          await refreshInventory(personal);
           if (mounted.current) {
             setStatus(count ? t`Synced entries: ${count}` : '');
           }
@@ -1144,19 +1201,25 @@ export function Inventory({
       });
       return running.current;
     },
-    [adapters, connection, display, onSignOut, refreshPendingState, t],
+    [adapters, connection, onSignOut, refreshInventory, refreshPendingState, t],
   );
 
   async function updateLocationCache(update: (current: InventoryCache) => InventoryCache) {
     // A refresh that started before the write might still deliver the previous snapshot.
     await running.current;
-    const current = cacheRef.current;
-    if (current) {
+    await writeInventoryCache(async () => {
+      const current = cacheRef.current;
+      if (!mounted.current || !current) return;
       const next = update(current);
       display(next);
       // Best effort: the server already has the change, and the refresh below saves its snapshot.
-      await adapters.outbox.saveCache(connection, JSON.stringify(next)).catch(() => {});
-    }
+      try {
+        unsavedCache.current = true;
+        await persistInventoryCache(next);
+      } catch {
+        // Refresh retries the cache publication without reverting the confirmed server change.
+      }
+    });
     await refresh();
   }
 
@@ -1321,7 +1384,7 @@ export function Inventory({
         const ok = await retryCapture(connection, id, adapters);
         await refreshPendingState();
         if (ok) {
-          display(await loadInventory(connection, adapters));
+          await refreshInventory();
           setStatus(t`Synced entries: ${1}`);
         } else {
           setStatus(t`Could not sync this capture. Review the error below.`);

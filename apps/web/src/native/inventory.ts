@@ -272,19 +272,51 @@ export async function readInventory(
   return raw ? (JSON.parse(raw) as InventoryCache) : undefined;
 }
 
+export async function readInventoryRefresh(connection: Connection, adapters: PlatformAdapters) {
+  const raw = await adapters.outbox.cached(connection, 'inventoryRefresh');
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as Pick<
+      InventoryCache,
+      'personal' | 'types' | 'typesHash' | 'tags' | 'tagsHash' | 'details'
+    > | null;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    // A complete server snapshot can rebuild a malformed advisory cache.
+    return undefined;
+  }
+}
+
+export function survivingDetails(
+  details: InventoryCache['details'] | undefined,
+  things: readonly SnapThing[],
+): InventoryCache['details'] {
+  const ids = thingsById(things);
+  return Object.fromEntries(Object.entries(details ?? {}).filter(([id]) => ids.has(id)));
+}
+
+export function sameRecordDetail(previous: RecordDetail | undefined, detail: RecordDetail) {
+  return (
+    previous?.notes === detail.notes &&
+    previous.attachments.length === detail.attachments.length &&
+    previous.attachments.every(({ id, name, role }, index) => {
+      const current = detail.attachments[index];
+      return id === current?.id && name === current.name && role === current.role;
+    })
+  );
+}
+
 export async function loadInventory(
   connection: Connection,
   adapters: PlatformAdapters = capacitorAdapters,
   // From /me: undefined keeps the cached Personal setting, null clears it.
   personal?: InventoryCache['personal'] | null,
+  publish = async (next: InventoryCache) => {
+    await adapters.outbox.saveCache(connection, JSON.stringify(next));
+    return next;
+  },
 ): Promise<InventoryCache> {
-  const raw = await adapters.outbox.cached(connection, 'inventoryRefresh');
-  const old = raw
-    ? (JSON.parse(raw) as Pick<
-        InventoryCache,
-        'personal' | 'types' | 'typesHash' | 'tags' | 'tagsHash' | 'details'
-      >)
-    : undefined;
+  const old = await readInventoryRefresh(connection, adapters);
   const places = new Map<string, SnapPlace>();
   const things = new Map<string, SnapThing>();
   const codes = new Map<string, SnapCode>();
@@ -353,7 +385,8 @@ export async function loadInventory(
     if (page.complete) {
       const inScope = <T extends { locationId: string }>(items: Iterable<T>) =>
         [...items].filter((item) => visible.has(item.locationId));
-      const next: InventoryCache = {
+      const scopedThings = inScope(things.values());
+      const next = await publish({
         asOf: page.asOf,
         truncated: page.truncated === true,
         personal: (personal === undefined ? old?.personal : personal) ?? undefined,
@@ -363,17 +396,11 @@ export async function loadInventory(
         tags,
         tagsHash,
         places: inScope(places.values()),
-        things: inScope(things.values()),
+        things: scopedThings,
         codes: inScope(codes.values()),
         legacyCodes: inScope(legacyCodes.values()),
-        details: Object.fromEntries(
-          Object.entries(old?.details ?? {}).filter(([id]) => {
-            const thing = things.get(id);
-            return !!thing && visible.has(thing.locationId);
-          }),
-        ),
-      };
-      await adapters.outbox.saveCache(connection, JSON.stringify(next));
+        details: survivingDetails(old?.details, scopedThings),
+      });
       void refreshPlacePhotoCache(
         connection,
         adapters,

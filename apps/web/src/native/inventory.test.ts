@@ -335,8 +335,8 @@ describe('inventory snapshot, path, and offline search', () => {
     expect(next.personal).toEqual({ id: 'personal', hide: true });
   });
 
-  it('reuses snapshot catalog hashes across pages and completed refreshes', async () => {
-    let savedCache: string | undefined;
+  it('rebuilds malformed cache and reuses catalog hashes across completed refreshes', async () => {
+    let savedCache: string | undefined = '{malformed';
     const base = {
       asOf: '2026-11-22T20:00:00Z',
       locations: [],
