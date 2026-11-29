@@ -1032,6 +1032,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                         : store.cache(context: context)
                     if let contents { return ["data": contents] }
                 case "saveCache":
+                    guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
                     guard let contents = call.getString("data") else { throw KeptNativeError.invalidRequest }
                     try store.saveCache(context: context, contents: contents)
                 case "getValue":

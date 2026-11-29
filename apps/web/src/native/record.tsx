@@ -288,7 +288,7 @@ export function RecordScreen({
   /** Opens the box's photo library (current and archived photos). */
   onPhotoLibrary?: (name: string, location: string) => void;
   onLabel: (mode: 'find' | 'enroll', box: OpenBox) => void;
-  onCache: (detail: RecordDetail) => void;
+  onCache: (locationId: string, detail: RecordDetail) => void;
   onInventoryChanged: () => void;
   /** A photo was saved on the phone for this record (the AI fill-in's camera photo). */
   onPhotoQueued?: () => void;
@@ -357,7 +357,7 @@ export function RecordScreen({
           setCachedNotice(false);
           setDetail(next);
           setStatus('');
-          onCache({
+          onCache(next.thing.locationId, {
             id: next.thing.id,
             notes: next.thing.notes,
             attachments: next.attachments.map(({ id, name, role }) =>

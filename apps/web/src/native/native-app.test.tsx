@@ -38,7 +38,7 @@ import {
 } from './bridge';
 import { Browse, browseDefaults } from './browse';
 import type { BrowseFilters } from './browse-filters';
-import { loadInventory } from './inventory';
+import { type InventoryCache, loadInventory } from './inventory';
 import { KeptPhone } from './main';
 import { saveOnPhone } from './outbox';
 
@@ -5533,20 +5533,147 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByLabelText('Description')).toHaveValue('');
   });
 
-  it('shows remaining places when the selected location is revoked', async () => {
-    const env = createFakeEnvironment({
-      cabinLocation: true,
-      initialConnection: {
+  it('skips cache writes when reopening an unchanged online record', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const snapshot = await loadInventory(connection, env.adapters);
+    await env.adapters.outbox.saveCache(
+      connection,
+      JSON.stringify({
+        ...snapshot,
+        details: { [env.boxId]: { id: env.boxId, notes: 'Top shelf', attachments: [] } },
+      }),
+    );
+    const save = vi.spyOn(env.adapters.outbox, 'saveCache');
+    const user = userEvent.setup();
+    env.renderApp();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+    expect(await screen.findByText('Top shelf')).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries an unchanged detail after its previous cache write failed', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const save = vi.spyOn(env.adapters.outbox, 'saveCache');
+    const user = userEvent.setup();
+    const firstMount = env.renderApp();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    save.mockRejectedValueOnce(new StorageFullError());
+    await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+    expect(await screen.findByText('Top shelf')).toBeVisible();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    const cache = JSON.parse(
+      (await env.adapters.outbox.cached(connection)) ?? '{}',
+    ) as InventoryCache;
+    expect(cache.details[env.boxId]?.notes).toBe('Top shelf');
+
+    firstMount.unmount();
+    env.setOnline(false);
+    env.renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+    expect(await screen.findByText('Top shelf')).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['detail first', 'snapshot first'] as const)(
+    'orders an inventory refresh and a record read when %s',
+    async (order) => {
+      const connection = {
         id: 'https://kept.example.com|ibrahim|epoch-1',
         origin: 'https://kept.example.com',
         account: 'ibrahim',
         epoch: 'epoch-1',
-      },
-    });
+      };
+      const env = createFakeEnvironment({ initialConnection: connection });
+      await loadInventory(connection, env.adapters);
+      const request = env.adapters.transport.request;
+      const snapshotStarted = Promise.withResolvers<void>();
+      const releaseSnapshot = Promise.withResolvers<void>();
+      const detailStarted = Promise.withResolvers<void>();
+      const releaseDetail = Promise.withResolvers<void>();
+      env.adapters.transport.request = async <T,>(
+        conn: Connection,
+        path: string,
+        options?: NativeRequestOptions,
+      ) => {
+        const response = await request<T>(conn, path, options);
+        if (path.startsWith(capturePaths.syncSnapshot)) {
+          snapshotStarted.resolve();
+          await releaseSnapshot.promise;
+          const snapshot = response as SnapshotPage;
+          if (order === 'snapshot first') {
+            snapshot.changes.things = snapshot.changes.things.filter(({ id }) => id !== env.boxId);
+          }
+        }
+        if (path === inventoryPaths.thing(env.boxId)) {
+          detailStarted.resolve();
+          await releaseDetail.promise;
+        }
+        return response;
+      };
+      const saveCache = vi.spyOn(env.adapters.outbox, 'saveCache');
+      const user = userEvent.setup();
+      env.renderApp();
+      try {
+        await snapshotStarted.promise;
+        await user.click(await screen.findByRole('button', { name: 'Browse' }));
+        await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
+        await detailStarted.promise;
+        if (order === 'detail first') {
+          await act(async () => releaseDetail.resolve());
+          await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(1));
+          await act(async () => releaseSnapshot.resolve());
+          await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(2));
+        } else {
+          await act(async () => releaseSnapshot.resolve());
+          await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(1));
+          await act(async () => releaseDetail.resolve());
+          expect(saveCache).toHaveBeenCalledTimes(1);
+        }
+        const raw = await env.adapters.outbox.cached(connection);
+        const stored = JSON.parse(raw ?? '{}') as InventoryCache;
+        if (order === 'detail first') expect(stored.details[env.boxId]?.notes).toBe('Top shelf');
+        else {
+          expect(stored.things.some(({ id }) => id === env.boxId)).toBe(false);
+          expect(stored.details[env.boxId]).toBeUndefined();
+        }
+      } finally {
+        releaseDetail.resolve();
+        releaseSnapshot.resolve();
+      }
+    },
+  );
+
+  it('shows remaining places when the selected location is revoked', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ cabinLocation: true, initialConnection: connection });
     const user = userEvent.setup();
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: '1 Places' }));
-    await user.click(screen.getByRole('button', { name: /Location/ }));
+    await user.click(await screen.findByRole('button', { name: /Location/ }));
     await user.click(screen.getByRole('option', { name: 'Cabin' }));
     expect(screen.queryByRole('button', { name: /Garage/ })).not.toBeInTheDocument();
 
@@ -5554,6 +5681,10 @@ describe('KeptPhone mobile workflows', () => {
     act(() => env.emitAppState(true));
     expect(await screen.findByRole('button', { name: /^Garage/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Location/ })).not.toBeInTheDocument();
+    const cache = JSON.parse(
+      (await env.adapters.outbox.cached(connection)) ?? '{}',
+    ) as InventoryCache;
+    expect(cache.locations.map(({ name }) => name)).toEqual(['Home']);
   });
 
   it('archives a box photo from its photo library and restores it', async () => {

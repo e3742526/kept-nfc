@@ -46,6 +46,8 @@ The iOS bundle guard now caps the HTML's startup JavaScript at 935,000 bytes, ab
 
 ## Phase 7B priorities
 
+The [Phase 7B results](ios-phase7b-system-performance.md) record how these candidates were tested.
+
 1. Trace cold launch and background refresh on the same iPhone with small and large scopes. Time the bridge read, cache parse, React commits and first input separately. Attribute CPU and RSS to the app and WebContent processes. Start at `KeptBridge.swift` actions `cached` and `saveCache`, `Outbox.swift` and the `readInventory` and `cacheDetail` call sites.
 2. Measure active bytes and write amplification for details and snapshots. Explore scoped detail updates or a native query projection if the full-cache overhead is material. Preserve location revocation, restore epochs, atomic publication, backwards compatibility and offline search rules. A full snapshot or a filtered projection that replaces its code arrays can still rebuild search terms.
 3. Run repeatable scrolling and typing traces in Browse, Rooms, unplaced inventory and container contents. Inspect path and ancestry work, image decoding, layout, paint and frame delivery with realistic nested inventories. Sanity-check progress event rates during sync and compare time blocked by `SessionTransfers`, photo work, AI and printing before considering concurrency, scheduling or dependency changes.
