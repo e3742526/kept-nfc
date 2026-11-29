@@ -71,6 +71,14 @@ const DE_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: DE_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'Ein Apple Account wurde mit deinem SheepKeep-Konto verknüpft',
+    paragraphs: [
+      'Mit dem verknüpften Apple Account kann man sich auf dem iPhone bei deinem SheepKeep-Konto anmelden.',
+    ],
+    footnote:
+      'Falls du das nicht warst, trenne die Apple-Verknüpfung unter Einstellungen → Anmeldung und Sicherheit und setze dein SheepKeep-Passwort zurück.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'Von deinem SheepKeep-Konto wurde eine Anmeldung getrennt',
     paragraphs: [

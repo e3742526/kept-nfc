@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   NATIVE_ADD_ITEM_PAYLOAD_VERSION,
   NATIVE_CAPTURE_PAYLOAD_VERSION,
@@ -26,6 +26,7 @@ import {
   type AppleIdentity,
   appleNonce,
   digest,
+  NATIVE_SETUP_TOKEN_PREFIX,
   verifyNativeApple,
 } from './native-apple.js';
 
@@ -36,13 +37,18 @@ const grantPrefix = 'kept-native-apple:grant:';
 const setupAgent = 'SheepKeep for iPhone setup';
 const randomToken = () => randomBytes(32).toString('base64url');
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const deviceCode = z.string().regex(/^[A-Za-z0-9_-]{12}$/);
 const AppleStart = z.strictObject({
   identityToken: z.string().min(1).max(8192),
   verifier: token,
   state: token,
 });
 const Handshake = z.strictObject({ appleToken: token });
-const Approval = Handshake.extend({ confirmLink: z.literal('yes').optional() });
+const AppleProof = Handshake.extend({ linkCode: deviceCode.optional() });
+const Approval = Handshake.extend({
+  confirmLink: z.literal('yes').optional(),
+  linkCode: deviceCode.optional(),
+});
 const Exchange = z.strictObject({ code: token, verifier: token });
 const NativeContext = z.object({ account: z.uuid(), epoch: z.uuid() });
 
@@ -197,7 +203,12 @@ function htmlText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-type AppleTicket = AppleIdentity & { challenge: string; state: string; setupSession?: string };
+type AppleTicket = AppleIdentity & {
+  challenge: string;
+  state: string;
+  linkChallenge?: string;
+  setupSession?: string;
+};
 
 async function appleOwner(db: AuthQuery, subject: string): Promise<string | undefined> {
   const { rows } = await db.query<{ user_id: string }>(
@@ -262,7 +273,7 @@ export async function nativeAuthRoutes(
     '/api/v1/native/apple',
     {
       config: { auth: 'none' },
-      schema: { hide: true, body: AppleStart, response: { 200: Handshake } },
+      schema: { hide: true, body: AppleStart, response: { 200: AppleProof } },
       bodyLimit: 9_216,
     },
     async (req, reply) => {
@@ -275,6 +286,16 @@ export async function nativeAuthRoutes(
       const appleToken = randomToken();
       const id = ticketId(epoch, appleToken);
       const claim = `${applePrefix}nonce:${nonce}`;
+      const linkCode =
+        identity.email && !(await appleOwner(pools.auth, identity.subject))
+          ? randomBytes(9).toString('base64url')
+          : undefined;
+      const ticket: AppleTicket = {
+        ...identity,
+        challenge,
+        state,
+        ...(linkCode ? { linkChallenge: digest(linkCode) } : {}),
+      };
       await pools.auth.query(
         'DELETE FROM auth.verification WHERE identifier LIKE $1 AND expires_at <= now()',
         [`${applePrefix}%`],
@@ -287,10 +308,10 @@ export async function nativeAuthRoutes(
          )
          INSERT INTO auth.verification (id, identifier, value, expires_at)
          SELECT $2, $2, $3, now() + interval '10 minutes' FROM claimed`,
-        [claim, id, JSON.stringify({ ...identity, challenge, state } satisfies AppleTicket)],
+        [claim, id, JSON.stringify(ticket)],
       );
       if (rowCount !== 1) throw unauthenticated();
-      return { appleToken };
+      return { appleToken, linkCode };
     },
   );
 
@@ -325,7 +346,11 @@ export async function nativeAuthRoutes(
           confirmsLink = false,
         ) => `<form method="post" action="${connectPath}">
 <input type="hidden" name="appleToken" value="${appleToken}">
-${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
+${
+  confirmsLink
+    ? '<input type="hidden" name="confirmLink" value="yes"><label>Code shown in the iPhone app <input name="linkCode" required minlength="12" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
+    : ''
+}
 <button type="submit">${htmlText(label)}</button></form>`;
 
         let content: string;
@@ -336,8 +361,11 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
         } else if (!ticket.email) {
           content =
             '<p>Apple did not provide a verified email address. Restart Sign in with Apple and share an email address to link your account.</p>';
+        } else if (!ticket.linkChallenge) {
+          content =
+            '<p>Restart Sign in with Apple in the iPhone app to get a new linking code.</p>';
         } else if (source) {
-          content = `<p>Link Apple Account ${htmlText(ticket.email)} to SheepKeep account ${htmlText(source.email)}. Only continue if both accounts are yours.</p>${form('Link Apple Account and connect', true)}`;
+          content = `<p>Link Apple Account ${htmlText(ticket.email)} to SheepKeep account ${htmlText(source.email)}. Enter the code shown by SheepKeep on your iPhone. Never enter a code someone sent you. If the app does not show a code, update it and try again.</p>${form('Link Apple Account and connect', true)}`;
         } else {
           content = `<p>This Apple Account has not been linked to SheepKeep. Sign in to your existing SheepKeep account once to approve the link. You’ll use Apple for future iPhone sign-ins.</p>
 <a href="${login}">Sign in to link your SheepKeep account</a>`;
@@ -354,10 +382,10 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
         assertFromThisSite(req, url.origin);
         reply.header('cache-control', 'no-store');
         const epoch = await nativeSyncEpoch(pools.auth);
-        const { appleToken, confirmLink } = req.body;
+        const { appleToken, confirmLink, linkCode } = req.body;
         const id = ticketId(epoch, appleToken);
         const client = await pools.auth.connect();
-        let linked: { userId: string; linkId: string } | undefined;
+        let linked: { userId: string; email: string; linkId: string } | undefined;
         try {
           await client.query('BEGIN');
           const ticket = await readTicket(client, id, true);
@@ -374,7 +402,7 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
             // An Apple proof can start exactly one short-lived browser session for SheepKeep MFA.
             if (ticket.setupSession) throw unauthenticated();
             const setupId = newId();
-            const sessionToken = randomToken();
+            const sessionToken = `${NATIVE_SETUP_TOKEN_PREFIX}${randomToken()}`;
             const result = await client.query(
               `INSERT INTO auth.session (id, token, user_id, user_agent, expires_at, updated_at, created_at)
                SELECT $1, $2, u.id, $3, now() + interval '10 minutes', now(), now()
@@ -398,6 +426,13 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
           if (!owner) {
             if (!confirmLink || !ticket.email || isUndeliverableEmail(source.email))
               throw forbidden();
+            if (
+              !linkCode ||
+              !ticket.linkChallenge ||
+              !timingSafeEqual(Buffer.from(digest(linkCode)), Buffer.from(ticket.linkChallenge))
+            ) {
+              throw forbidden('Enter the linking code shown in SheepKeep on your iPhone.');
+            }
             if (Date.now() - source.created_at.getTime() >= FRESH_SESSION_SECONDS * 1000) {
               throw new AppError(
                 'forbidden',
@@ -422,7 +457,7 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
                VALUES ($1, $2, $3, $4, now())`,
               [linkId, source.user_id, APPLE_PROVIDER, ticket.subject],
             );
-            linked = { userId: source.user_id, linkId };
+            linked = { userId: source.user_id, email: source.email, linkId };
           }
           const code = randomToken();
           const identifier = `${grantPrefix}${epoch}:${digest(code)}:${ticket.challenge}`;
@@ -441,6 +476,7 @@ ${confirmsLink ? '<input type="hidden" name="confirmLink" value="yes">' : ''}
           );
           await client.query('COMMIT');
           if (linked) {
+            auth.securityNotice(linked, 'apple-sign-in-linked');
             await auditAccountEvent(pools.app, linked.userId, {
               action: 'sign_in.apple_linked',
               entity: { type: 'account', id: linked.linkId },

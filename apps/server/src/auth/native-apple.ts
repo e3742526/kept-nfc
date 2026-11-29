@@ -5,6 +5,7 @@ import { AppError, unauthenticated } from '../http/errors.js';
 
 export const APPLE_PROVIDER = 'apple';
 export const IPHONE_BUNDLE_ID = 'info.keptinventory.nfc';
+export const NATIVE_SETUP_TOKEN_PREFIX = 'native-setup-';
 const issuer = 'https://appleid.apple.com';
 const appleKeys = createRemoteJWKSet(new URL('/auth/keys', issuer), { timeoutDuration: 5_000 });
 

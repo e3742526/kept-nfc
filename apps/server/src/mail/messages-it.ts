@@ -69,6 +69,12 @@ const IT_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: IT_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'Un Apple Account è stato collegato al tuo account SheepKeep',
+    paragraphs: ['L’Apple Account collegato consente di accedere a SheepKeep su iPhone.'],
+    footnote:
+      'Se non sei stato tu, scollega Apple in Impostazioni → Accesso e sicurezza e reimposta la password di SheepKeep.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'È stato scollegato un metodo di accesso dal tuo account SheepKeep',
     paragraphs: [

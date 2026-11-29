@@ -39,11 +39,15 @@ export async function appleTicket(t: TestApp, subject: string) {
   const input = await appleProof(t.publicUrl, subject);
   const result = await call(t, '/api/v1/native/apple', { body: input });
   expect(result.statusCode, result.body).toBe(200);
-  const { appleToken } = result.json<{ appleToken: string }>();
+  const { appleToken, linkCode } = result.json<{ appleToken: string; linkCode?: string }>();
   return {
     ...input,
     url: `/native/connect?${new URLSearchParams({ appleToken })}`,
-    form: new URLSearchParams({ appleToken, confirmLink: 'yes' }).toString(),
+    form: new URLSearchParams({
+      appleToken,
+      confirmLink: 'yes',
+      ...(linkCode ? { linkCode } : {}),
+    }).toString(),
   };
 }
 

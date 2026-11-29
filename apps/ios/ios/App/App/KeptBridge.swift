@@ -476,11 +476,34 @@ final class NativeSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
         // The Apple authorization sheet can finish before UIKit reactivates SheepKeep's window.
         for _ in 0..<30 {
             guard let scene = anchor.windowScene else { throw KeptNativeError.signInFailed }
-            if scene.activationState == .foregroundActive, anchor.isKeyWindow { return }
+            if scene.activationState == .foregroundActive, anchor.isKeyWindow,
+               anchor.rootViewController?.presentedViewController == nil { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         NativeAuthDiagnostics.log.error("SheepKeep window did not reactivate for browser sign-in")
         throw KeptNativeError.signInFailed
+    }
+
+    private func showLinkCode(_ code: String, in window: UIWindow) async throws {
+        guard let presenter = window.rootViewController else { throw KeptNativeError.signInFailed }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let alert = UIAlertController(
+                title: "Apple linking code",
+                message: "\(code)\n\nPaste this code on the SheepKeep page to link your Apple Account.",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+                continuation.resume(throwing: ASWebAuthenticationSessionError(.canceledLogin))
+            })
+            alert.addAction(UIAlertAction(title: "Copy code and continue", style: .default) { _ in
+                UIPasteboard.general.setItems(
+                    [[UTType.plainText.identifier: code]],
+                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)]
+                )
+                continuation.resume()
+            })
+            presenter.present(alert, animated: true)
+        }
     }
 
     private func randomToken() throws -> String {
@@ -543,13 +566,20 @@ final class NativeSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
             throw KeptNativeError.appleSignInUnsupported
         }
         guard proofResponse.statusCode == 200 else { throw KeptNativeError.signInFailed }
-        struct AppleProof: Decodable { let appleToken: String }
+        struct AppleProof: Decodable {
+            let appleToken: String
+            let linkCode: String?
+        }
         let apple = try JSONDecoder().decode(AppleProof.self, from: proofData)
         var start = URLComponents(url: origin.appendingPathComponent("native/connect"), resolvingAgainstBaseURL: false)
         start?.queryItems = [URLQueryItem(name: "appleToken", value: apple.appleToken)]
         guard let url = start?.url else { throw KeptNativeError.invalidServer }
 
         try await waitForBrowserPresentation(in: window)
+        if let linkCode = apple.linkCode {
+            try await showLinkCode(linkCode, in: window)
+            try await waitForBrowserPresentation(in: window)
+        }
         let callback = try await BrowserAuthentication.waitForCallback(startError: KeptNativeError.signInFailed) { complete in
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "kept-nfc") { callback, error in
                 if let callback {
@@ -791,8 +821,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             }
             if let user = connection.appleUser, await self.appleCredentialWasRevoked(user) {
                 if try KeptKeychain.read() == connection {
-                    try KeptKeychain.delete()
                     self.cancelSessionWork()
+                    try self.chatGPT.endSession(context: connection.id)
+                    try KeptKeychain.delete()
                     try? await KeptPhotos.files.clear(scope: connection.id)
                     try? await self.store.use { try $0.clearCache(context: connection.id) }
                     let request = try KeptHTTP.request(
@@ -848,6 +879,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         run(call) {
             let connection = try KeptKeychain.read()
             self.cancelSessionWork()
+            if let connection { try self.chatGPT.endSession(context: connection.id) }
             try KeptKeychain.delete()
             self.loggedAuthorizedRequest = false
             var revoked = true

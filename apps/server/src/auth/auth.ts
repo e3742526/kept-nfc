@@ -3,7 +3,7 @@ import { passkey } from '@better-auth/passkey';
 import { describeUserAgent } from '@kept/shared';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware, setShouldSkipSessionRefresh } from 'better-auth/api';
 import { admin, magicLink, twoFactor, username } from 'better-auth/plugins';
 import { genericOAuth } from 'better-auth/plugins/generic-oauth';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -23,6 +23,7 @@ import { CLIENT_IP_HEADER } from './client-ip.js';
 import { isUndeliverableEmail } from './emails.js';
 import type { GoogleConfig } from './google.js';
 import { INGRESS_ORIGIN_HEADER } from './ingress-origin.js';
+import { NATIVE_SETUP_TOKEN_PREFIX } from './native-apple.js';
 import {
   ACCOUNT_OPTIONS,
   type AuthOidc,
@@ -436,6 +437,19 @@ export function createAuth(deps: AuthDeps) {
       // Measured from the row's created_at, which a renewal doesn't touch: a sign-in kept alive
       // for days is still not a recent one.
       freshAge: FRESH_SESSION_SECONDS,
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        // An Apple setup cookie keeps its original lifetime on both HTTP and internal auth calls.
+        if (!ctx.headers?.get('cookie')?.includes(NATIVE_SETUP_TOKEN_PREFIX)) return;
+        const token = await ctx.getSignedCookie(
+          ctx.context.authCookies.sessionToken.name,
+          ctx.context.secret,
+        );
+        if (typeof token === 'string' && token.startsWith(NATIVE_SETUP_TOKEN_PREFIX)) {
+          await setShouldSkipSessionRefresh(true);
+        }
+      }),
     },
     databaseHooks: {
       // The IdP's access, refresh and id tokens are never stored (auth/oidc.ts).

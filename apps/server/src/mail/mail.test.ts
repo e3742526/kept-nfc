@@ -27,6 +27,7 @@ const SECURITY: SecurityEvent[] = [
   'passkey-added',
   'two-factor-disabled',
   'password-changed',
+  'apple-sign-in-linked',
   'unverified-account-reset',
   'unverified-account-link',
 ];

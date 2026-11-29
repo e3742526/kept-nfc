@@ -70,6 +70,12 @@ const VI_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: VI_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'Một tài khoản Apple đã được liên kết với tài khoản SheepKeep của bạn',
+    paragraphs: ['Tài khoản Apple đã liên kết có thể đăng nhập vào SheepKeep trên iPhone.'],
+    footnote:
+      'Nếu đây không phải là bạn, hãy hủy liên kết Apple trong Cài đặt → Đăng nhập và bảo mật rồi đặt lại mật khẩu SheepKeep.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'Một phương thức đăng nhập đã được hủy liên kết khỏi tài khoản SheepKeep của bạn',
     paragraphs: [

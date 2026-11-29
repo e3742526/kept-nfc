@@ -94,6 +94,7 @@ final class ChatGPTPlan {
                 accessToken: tokens.access_token, refreshToken: refresh,
                 expiresAt: Date().addingTimeInterval(tokens.expires_in)
             )
+            try Task.checkCancellation()
             try Self.write(saved, context: context)
             return saved.label
         }
@@ -102,24 +103,40 @@ final class ChatGPTPlan {
     func disconnect(context: String) async throws -> Bool {
         try await perform {
             guard var saved = try Self.read(context) else { return true }
-            let refresh = saved.refreshToken
+            let previous = saved
             // Clear local access first so a failed network request never leaves the app connected.
             saved.accessToken = nil
             saved.refreshToken = nil
             saved.idToken = nil
             saved.expiresAt = nil
             try Self.write(saved, context: context)
-            guard let refresh else { return true }
-            let form = [
-                "token": refresh, "token_type_hint": "refresh_token", "client_id": saved.clientID
-            ]
-            do {
-                let request = try Self.form(Self.issuer + "/api/accounts/oauth/revoke", form)
-                let (_, response) = try await KeptHTTP.send(request)
-                return response.statusCode == 200
-            } catch {
-                return false
-            }
+            return await Self.revoke(previous)
+        }
+    }
+
+    /// Called after cancelling session work, before the SheepKeep session leaves the Keychain.
+    func endSession(context: String) throws {
+        let saved = try? Self.read(context)
+        let status = SecItemDelete(Self.keychainQuery(Self.accountKey(context)) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeptNativeError.keychain
+        }
+        if let saved, saved.refreshToken != nil {
+            Task { _ = await Self.revoke(saved) }
+        }
+    }
+
+    private static func revoke(_ saved: Registration) async -> Bool {
+        guard let refresh = saved.refreshToken else { return true }
+        let fields = [
+            "token": refresh, "token_type_hint": "refresh_token", "client_id": saved.clientID
+        ]
+        do {
+            let request = try form(issuer + "/api/accounts/oauth/revoke", fields)
+            let (_, response) = try await KeptHTTP.send(request)
+            return response.statusCode == 200
+        } catch {
+            return false
         }
     }
 
@@ -233,6 +250,7 @@ final class ChatGPTPlan {
             saved.refreshToken = tokens.refresh_token ?? refresh
             saved.expiresAt = Date().addingTimeInterval(tokens.expires_in)
             // Keep the previously verified ID token as the login hint.
+            try Task.checkCancellation()
             try Self.write(saved, context: context)
         }
         var request = URLRequest(url: try Self.url(Self.resource + path))

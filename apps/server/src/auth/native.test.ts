@@ -77,6 +77,16 @@ describe('SheepKeep for iPhone sign-in', () => {
     expect(
       (await approveApple(test, ticket.form, user.cookie, 'https://elsewhere.example')).statusCode,
     ).toBe(403);
+    expect(page.body).toContain('Code shown in the iPhone app');
+    const linkOnly = new URLSearchParams(ticket.form);
+    const linkCode = linkOnly.get('linkCode');
+    expect(linkCode).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(page.body).not.toContain(linkCode as string);
+    linkOnly.delete('linkCode');
+    expect((await approveApple(test, linkOnly.toString(), user.cookie)).statusCode).toBe(403);
+    linkOnly.set('linkCode', randomBytes(9).toString('base64url'));
+    expect((await approveApple(test, linkOnly.toString(), user.cookie)).statusCode).toBe(403);
+    expect(test.auth.notices).toEqual([]);
     expect((await approveApple(test, ticket.form)).statusCode).toBe(401);
     const withoutConsent = new URLSearchParams(ticket.form);
     withoutConsent.delete('confirmLink');
@@ -99,6 +109,9 @@ describe('SheepKeep for iPhone sign-in', () => {
       "SELECT action FROM public.audit_events WHERE action = 'sign_in.apple_linked'",
     );
     expect(audit.rows).toEqual([{ action: 'sign_in.apple_linked' }]);
+    expect(test.auth.notices).toEqual([
+      { email: 'ibrahim@kept.test', event: 'apple-sign-in-linked' },
+    ]);
   });
 
   it('rejects invalid Apple claims, mismatched origins, and replayed proof', async () => {
@@ -181,6 +194,42 @@ describe('SheepKeep for iPhone sign-in', () => {
     });
     expect(revoke.statusCode, revoke.body).toBe(204);
     expect((await call(test, '/api/v1/locations', { as: device })).statusCode).toBe(401);
+  });
+
+  it('keeps the setup deadline through both session lookups and stops accepting it after expiry', async () => {
+    await grant();
+    const ticket = await appleTicket(test, subject);
+    const kickoff = await approveApple(test, ticket.form);
+    expect(kickoff.statusCode, kickoff.body).toBe(303);
+    const pending = { cookie: jar(kickoff) };
+    const deadline = () =>
+      db.pools.auth.query<{ id: string; expires_at: Date; created_at: Date }>(
+        "SELECT id, expires_at, created_at FROM auth.session WHERE user_agent = 'SheepKeep for iPhone setup'",
+      );
+    const setup = (await deadline()).rows[0];
+    if (!setup) throw new Error('Missing native setup session');
+    expect(setup.expires_at.getTime() - setup.created_at.getTime()).toBe(600_000);
+
+    const browser = await test.app.inject({ url: ticket.url, headers: pending });
+    expect(browser.statusCode).toBe(200);
+    const auth = await call(test, '/api/v1/auth/get-session', { as: pending });
+    expect(auth.statusCode).toBe(200);
+    expect(auth.json().session.id).toBe(setup.id);
+    expect(browser.headers['set-cookie']).toBeUndefined();
+    expect(auth.headers['set-cookie']).toBeUndefined();
+    expect((await deadline()).rows).toEqual([setup]);
+
+    // The database enforces the same deadline even if a replica tries to renew the session.
+    await db.pools.auth.query(
+      "UPDATE auth.session SET expires_at = now() + interval '1 month' WHERE id = $1",
+      [setup.id],
+    );
+    expect((await deadline()).rows).toEqual([setup]);
+    await db.pools.auth.query(
+      "UPDATE auth.session SET created_at = now() - interval '11 minutes' WHERE id = $1",
+      [setup.id],
+    );
+    expect((await call(test, '/api/v1/locations', { as: pending })).statusCode).toBe(401);
   });
 
   it('revokes native access on unlinking and invalidates previously issued Apple grants', async () => {
