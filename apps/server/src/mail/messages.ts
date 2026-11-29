@@ -100,6 +100,12 @@ const EN_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: EN_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'An Apple Account was linked to your SheepKeep account',
+    paragraphs: ['Someone linked an Apple Account to sign in to your SheepKeep account on iPhone.'],
+    footnote:
+      'If this wasn’t you, unlink Apple in Settings → Sign-in and security and reset your SheepKeep password.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'A sign-in was unlinked from your SheepKeep account',
     paragraphs: [
@@ -610,6 +616,12 @@ const AR_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
       'أُنشئت رموز احتياطية جديدة للتحقق بخطوتين لحسابك على SheepKeep، وسُجِّل الخروج من جميع الأجهزة الأخرى. لم تعد الرموز الاحتياطية القديمة تعمل.',
     ],
     footnote: AR_NOT_YOU,
+  }),
+  'apple-sign-in-linked': () => ({
+    subject: 'رُبط حساب Apple بحسابك على SheepKeep',
+    paragraphs: ['رُبط حساب Apple لتسجيل الدخول إلى حسابك على SheepKeep من iPhone.'],
+    footnote:
+      'إذا لم تكن أنت، فألغِ ربط Apple في الإعدادات ← تسجيل الدخول والأمان، ثم أعد تعيين كلمة مرور SheepKeep.',
   }),
   'sign-in-unlinked': () => ({
     subject: 'أُلغي ربط طريقة دخول بحسابك على SheepKeep',

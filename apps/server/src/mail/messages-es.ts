@@ -74,6 +74,14 @@ const ES_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: ES_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'Se ha vinculado una cuenta de Apple a tu cuenta de SheepKeep',
+    paragraphs: [
+      'La cuenta de Apple vinculada permite iniciar sesión en tu cuenta de SheepKeep desde el iPhone.',
+    ],
+    footnote:
+      'Si no has sido tú, desvincula Apple en Ajustes → Inicio de sesión y seguridad y restablece tu contraseña de SheepKeep.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'Se desvinculó un inicio de sesión de tu cuenta de SheepKeep',
     paragraphs: [

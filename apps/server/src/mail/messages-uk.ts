@@ -73,6 +73,12 @@ const UK_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: UK_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'До вашого облікового запису SheepKeep прив’язано обліковий запис Apple',
+    paragraphs: ['Прив’язаний обліковий запис Apple дає змогу входити до SheepKeep з iPhone.'],
+    footnote:
+      'Якщо це не ви, відв’яжіть Apple у розділі Налаштування → Вхід і безпека та скиньте пароль SheepKeep.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'Вхід було від’єднано від вашого облікового запису SheepKeep',
     paragraphs: [

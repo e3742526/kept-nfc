@@ -190,19 +190,20 @@ describe('startKept()', () => {
     try {
       const id = await kept.boss?.send('purge', {});
       expect(id).toEqual(expect.any(String));
-      let state: string | undefined;
-      for (let i = 0; i < 60 && state !== 'completed' && state !== 'failed'; i++) {
-        state = (await kept.boss?.getJobById('purge', id as string))?.state;
-        if (state !== 'completed') await new Promise((r) => setTimeout(r, 250));
-      }
-      expect(state).toBe('completed');
+      // Scheduled jobs poll every 30 seconds when the worker is idle.
+      await expect
+        .poll(async () => (await kept.boss?.getJobById('purge', String(id)))?.state, {
+          timeout: 45_000,
+          interval: 250,
+        })
+        .toBe('completed');
       const messages = lines.map((l) => l.msg);
       expect(messages).toContain('purge done');
       expect(messages.filter((m) => m?.includes('no file storage configured'))).toEqual([]);
     } finally {
       await kept.stop();
     }
-  });
+  }, 60_000);
 
   it('poolMax caps every pool and pg-boss (the e2e run starts nine servers on one Postgres)', async () => {
     const kept = await startKept(await envFor('all'), {

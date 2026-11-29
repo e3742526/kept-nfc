@@ -130,7 +130,8 @@ item("Zip ties", "Bin 2", 0, desc="Bag of 100", notes="Ran out, buy more")
 item("Sewing machine", "Shelf C", 1, price=120.0, manufacturer="Stitchwell",
      notes="Gift, price is a guess")
 item("Spare light bulbs", "Shelf B", 0, desc="E27, warm white")
-item("Dehumidifier", "Shelf B", 1, tags=["Appliances"], price=179.0, bought="2026-11-28",
+# Keep this date in the future so preview always leaves it in the notes.
+item("Dehumidifier", "Shelf B", 1, tags=["Appliances"], price=179.0, bought="9999-12-31",
      shop="Appliance Depot", manufacturer="DryAir", model="DA-20", insured=1,
      fields=[("Wattage", "number", 240)])
 clock[0] = datetime(2024, 6, 2, 19, 40, tzinfo=timezone.utc)

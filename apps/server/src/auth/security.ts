@@ -52,6 +52,7 @@ export type SecurityEvent =
   /** Set up again with a new authenticator app (auth/sign-in-security.ts). */
   | 'two-factor-replaced'
   | 'backup-codes-new'
+  | 'apple-sign-in-linked'
   /** An outside sign-in (Google, OIDC) unlinked (auth/sign-in-security.ts). */
   | 'sign-in-unlinked'
   | 'password-changed'

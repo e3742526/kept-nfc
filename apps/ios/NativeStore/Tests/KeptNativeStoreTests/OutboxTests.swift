@@ -283,24 +283,40 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(try reopened.completions(context: "other|account|epoch").isEmpty)
     }
 
+    func testFailedFinishLeavesCapturePendingAndRollsBackCompletion() throws {
+        let root = try scratch()
+        let saved = try preparedCapture(in: root)
+        let outbox = try Outbox(root: root)
+        let ops = try outbox.enqueueSyncOps(context: context, capture: saved.id, ops: [("pending", "{}")])
+        try outbox.sql("""
+            CREATE TEMP TRIGGER interrupt_finish BEFORE UPDATE OF completed ON captures
+            BEGIN SELECT RAISE(ABORT, 'interrupted finish'); END
+            """)
+
+        XCTAssertThrowsError(try outbox.discard(context: context, id: saved.id))
+        XCTAssertTrue(try outbox.completions(context: context).isEmpty)
+        XCTAssertEqual(try outbox.pending(context: context).map(\.capture), [saved])
+        XCTAssertEqual(try outbox.syncOps(context: context, capture: saved.id), ops)
+    }
+
     func testRepairPreservesDiscardedCompletionState() throws {
         let root = try scratch()
         let saved = try preparedCapture(in: root)
         let accountFolder = root.appendingPathComponent(digest(Data(context.utf8)))
         let final = accountFolder.appendingPathComponent(saved.id)
         let outbox = try Outbox(root: root)
-        try outbox.discard(context: context, id: saved.id)
-        // Simulate a crash after recording `.discarded` and `completed = 1`, before folder/row cleanup.
-        try FileManager.default.createDirectory(at: final, withIntermediateDirectories: true)
-        var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(root.appendingPathComponent("outbox.sqlite").path, &db), SQLITE_OK)
-        let stmtSql = "INSERT OR REPLACE INTO captures (id, context, manifest, completed) VALUES ('\(saved.id)', '\(context)', '{}', 1)"
-        XCTAssertEqual(sqlite3_exec(db, stmtSql, nil, nil, nil), SQLITE_OK)
-        sqlite3_close(db)
+        // Older versions recorded the completion before the capture's completed flag.
+        try outbox.sql(
+            "INSERT INTO completions (context, id, state) VALUES (?, ?, ?)",
+            [context, saved.id, CompletionState.discarded.rawValue]
+        )
+        _ = try outbox.enqueueSyncOps(context: context, capture: saved.id, ops: [("stale", "{}")])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: final.path))
 
         let restarted = try Outbox(root: root)
         XCTAssertTrue(try restarted.pending(context: context).isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: final.path))
+        XCTAssertTrue(try restarted.syncOps(context: context, capture: saved.id).isEmpty)
         XCTAssertEqual(try restarted.completions(context: context)[saved.id], .discarded)
     }
 

@@ -76,6 +76,12 @@ const FR_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     ],
     footnote: FR_NOT_YOU,
   }),
+  'apple-sign-in-linked': () => ({
+    subject: 'Un compte Apple a été associé à votre compte SheepKeep',
+    paragraphs: ['Le compte Apple associé permet de vous connecter à SheepKeep sur iPhone.'],
+    footnote:
+      'Si vous n’êtes pas à l’origine de cet ajout, dissociez Apple dans Paramètres → Connexion et sécurité, puis réinitialisez votre mot de passe SheepKeep.',
+  }),
   'sign-in-unlinked': () => ({
     subject: 'Un moyen de connexion a été dissocié de votre compte SheepKeep',
     paragraphs: [

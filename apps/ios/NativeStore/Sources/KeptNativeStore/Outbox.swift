@@ -417,17 +417,18 @@ public final class Outbox {
     }
 
     private func finish(context: String, id: String, state: CompletionState) throws {
+        let normalizedId = id.lowercased()
         try transaction {
             try sql("""
                 INSERT INTO completions (context, id, state) VALUES (?, ?, ?)
                 ON CONFLICT (context, id) DO UPDATE SET state = EXCLUDED.state
-                """, [context, id.lowercased(), state.rawValue])
+                """, [context, normalizedId, state.rawValue])
             // A finished capture's queued sync ops have nothing left to do (SyncQueue.swift).
-            try sql("DELETE FROM sync_ops WHERE context = ? AND capture = ?", [context, id.lowercased()])
+            try sql("DELETE FROM sync_ops WHERE context = ? AND capture = ?", [context, normalizedId])
+            try sql("UPDATE captures SET completed = 1 WHERE context = ? AND id = ?", [context, normalizedId])
         }
         // Record confirmation durably before removing file bytes. Repair never reopens a
         // completed capture even if the app stops before file cleanup finishes.
-        try sql("UPDATE captures SET completed = 1 WHERE context = ? AND id = ?", [context, id.lowercased()])
         try cleanupCompleted(context: context, id: id)
     }
 
@@ -607,6 +608,19 @@ public final class Outbox {
                     try insert(capture)
                 }
             }
+        }
+        // Repair stores interrupted after the completion was committed by older app versions.
+        try transaction {
+            try sql("""
+                DELETE FROM sync_ops WHERE EXISTS (
+                    SELECT 1 FROM completions WHERE context = sync_ops.context AND id = sync_ops.capture
+                )
+                """)
+            try sql("""
+                UPDATE captures SET completed = 1 WHERE completed = 0 AND EXISTS (
+                    SELECT 1 FROM completions WHERE context = captures.context AND id = captures.id
+                )
+                """)
         }
         let completed = try query("SELECT context, id FROM captures WHERE completed = 1", []) { row in
             (try string(row, 0), try string(row, 1))
