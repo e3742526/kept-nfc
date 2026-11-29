@@ -131,6 +131,7 @@ export function CaptureForm({
   cache,
   initialName = '',
   initialPhoto,
+  onInitialPhotoConsumed,
   initialUpc,
   initialNfcDraft,
   blankTag,
@@ -157,7 +158,8 @@ export function CaptureForm({
   cache?: InventoryCache;
   /** Description prefilled from a search that found nothing. */
   initialName?: string;
-  initialPhoto?: File;
+  initialPhoto?: PhotoInput;
+  onInitialPhotoConsumed?: (photo: PhotoInput) => void;
   initialUpc?: string;
   initialNfcDraft?: NfcCaptureDraft;
   /** A blank NFC tag scanned on the way here: the label step offers to write it. */
@@ -643,13 +645,13 @@ export function CaptureForm({
   async function stageNfcFiles(id: string, chosen: ChosenFile[]) {
     const originals: NfcCaptureDraft['originals'] = [];
     for (const { key, file, role } of chosen) {
-      await stageOriginal(connection, adapters, id, key, file);
+      const { mime, bytes } = await stageOriginal(connection, adapters, id, key, file);
       originals.push({
         id: key,
         name: file.name.slice(0, 120),
-        mime: file.type || 'application/octet-stream',
+        mime: mime || 'application/octet-stream',
         role,
-        bytes: file.size,
+        bytes,
       });
     }
     return originals;
@@ -714,9 +716,9 @@ export function CaptureForm({
     );
   }
 
-  const attachInitialPhoto = useEffectEvent((photo: File) => {
-    const next = prepareFiles([photo], 'photo');
-    if (next) setFiles(next);
+  const attachInitialPhoto = useEffectEvent((photo: PhotoInput) => {
+    void choose([photo], 'photo');
+    onInitialPhotoConsumed?.(photo);
   });
   useEffect(() => {
     if (initialPhoto) attachInitialPhoto(initialPhoto);
@@ -948,6 +950,10 @@ export function CaptureForm({
     }
   }
 
+  const photoSlots = Math.max(
+    0,
+    (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) - (nfcDraft?.originals.length ?? files.length),
+  );
   const headerTitle = locationPhoto
     ? t`Add location photos`
     : photosOnly
@@ -1128,27 +1134,24 @@ export function CaptureForm({
               <PhotoTrigger
                 connection={connection}
                 camera
+                limit={Math.min(1, photoSlots)}
                 onSelect={(list) => choose(list, 'photo')}
                 onError={pickError}
                 variant="secondary"
                 className="kept-media-btn"
-                isDisabled={busy}
+                isDisabled={busy || labelBusy}
               >
                 <Camera size={20} aria-hidden />
                 <Trans>Camera</Trans>
               </PhotoTrigger>
               <PhotoTrigger
                 connection={connection}
-                limit={Math.max(
-                  0,
-                  (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) -
-                    (nfcDraft?.originals.length ?? files.length),
-                )}
+                limit={photoSlots}
                 onSelect={(list) => choose(list, 'photo')}
                 onError={pickError}
                 variant="secondary"
                 className="kept-media-btn"
-                isDisabled={busy}
+                isDisabled={busy || labelBusy}
               >
                 <Images size={20} aria-hidden />
                 <Trans>Photos</Trans>
@@ -1191,11 +1194,12 @@ export function CaptureForm({
               <PhotoTrigger
                 connection={connection}
                 camera
+                limit={Math.min(1, photoSlots)}
                 onSelect={(list) => choose(list, 'photo')}
                 onError={pickError}
                 variant="secondary"
                 className="kept-media-btn"
-                isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
+                isDisabled={busy || labelBusy}
               >
                 <Camera size={20} aria-hidden />
                 <Trans>Take a photo</Trans>
@@ -1203,12 +1207,12 @@ export function CaptureForm({
               <PhotoTrigger
                 allowFiles
                 connection={connection}
-                limit={Math.max(0, (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) - files.length)}
+                limit={photoSlots}
                 onSelect={(list) => choose(list, 'photo')}
                 onError={pickError}
                 variant="secondary"
                 className="kept-media-btn"
-                isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
+                isDisabled={busy || labelBusy}
               >
                 <Images size={20} aria-hidden />
                 <Trans>Choose photos</Trans>
@@ -1581,6 +1585,7 @@ export function CaptureForm({
             <PhotoTrigger
               connection={connection}
               camera
+              limit={Math.min(1, photoSlots)}
               onSelect={(list) => choose(list, 'photo')}
               onError={pickError}
               variant="secondary"

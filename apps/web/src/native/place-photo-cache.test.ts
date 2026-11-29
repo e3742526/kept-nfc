@@ -56,7 +56,43 @@ function harness() {
 }
 
 describe('offline place photos', () => {
-  it('stores only native cover identity and forgets a newly downloaded cover after invalidation', async () => {
+  it('keeps the old cover when a replacement download fails and does not block other places', async () => {
+    const { adapters, request, cached, settled } = harness();
+    const started = Promise.withResolvers<void>();
+    const download = Promise.withResolvers<string>();
+    const first = placeWithPhoto('original');
+    const updated = {
+      ...first,
+      attachments: first.attachments.map((photo) => ({ ...photo, rowVersion: 2 })),
+    };
+    const cover = vi.fn<NonNullable<typeof adapters.media.cover>>(async (_scope, input) => {
+      if (input.version?.startsWith('original:2:')) {
+        started.resolve();
+        return download.promise;
+      }
+      return 'kept-image://preview/cover';
+    });
+    adapters.media.cover = cover;
+    request
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(updated)
+      .mockResolvedValueOnce({
+        ...placeWithPhoto('other'),
+        id: 'box',
+      });
+    await loadPlace(connection, 'shelf', adapters);
+    await settled();
+    await loadPlace(connection, 'shelf', adapters);
+    await started.promise;
+    await loadPlace(connection, 'box', adapters);
+    await settled();
+    expect(await cached()).toContain('"fileId":"other"');
+    download.reject(new Error('Connection lost'));
+    await vi.waitFor(async () => expect(await cached()).toContain('"rowVersion":2'));
+    expect(await cached()).toContain('"version":"original:1:');
+    expect(cover).not.toHaveBeenCalledWith(connection, { place: 'shelf', forget: true });
+  });
+  it('stores only native cover identity and invalidates a place without waiting for a download', async () => {
     const { adapters, request, readThumbnail, cached, settled } = harness();
     const pending = Promise.withResolvers<string>();
     const started = Promise.withResolvers<void>();
@@ -77,9 +113,9 @@ describe('offline place photos', () => {
     expect(readThumbnail).not.toHaveBeenCalled();
     await loadPlace(connection, 'shelf', adapters);
     await started.promise;
-    const forgotten = forgetPlacePhotos(connection, adapters, 'shelf');
+    await forgetPlacePhotos(connection, adapters, 'shelf');
     pending.resolve('kept-image://preview/replacement');
-    await forgotten;
+    await settled();
     expect(cover).toHaveBeenLastCalledWith(connection, { place: 'shelf', forget: true });
     expect(await cached()).toBeUndefined();
   });

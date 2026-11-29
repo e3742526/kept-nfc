@@ -22,14 +22,14 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { FileTrigger } from 'react-aria-components';
 import { Button } from '@/components/ui/button';
 import { useFormat } from '@/lib/format';
 import { usePlatform } from './adapters';
-import type { Connection } from './bridge';
+import { type Connection, type PhotoInput, StorageFullError } from './bridge';
 import type { Destination } from './destination';
 import { type InventoryCache, inventoryPath } from './inventory';
 import type { Target } from './labels';
+import { PhotoTrigger } from './photo-input';
 import { readRecentBoxes } from './recent-destinations';
 
 /** What the four Home tiles count. Items and boxes match what Browse lists (drafts excluded). */
@@ -239,7 +239,7 @@ export function HomeDashboard({
   onAddManually: () => void;
   onAddToBin: () => void;
   onAddToBox: (destination: Destination) => void;
-  onAddWithCamera: (photo: File) => void;
+  onAddWithCamera: (photo: PhotoInput) => void;
   onCategories: () => void;
   onLabels: () => void;
   onReview: () => void;
@@ -252,6 +252,11 @@ export function HomeDashboard({
 }) {
   const { t } = useLingui();
   const fmt = useFormat();
+  const [cameraError, setCameraError] = useState('');
+  const cameraErrorText = (error: unknown) =>
+    error instanceof StorageFullError
+      ? t`Your iPhone storage is full. Free up space and try again.`
+      : t`Could not read these photos. Try choosing them again.`;
   const stats = useMemo(() => homeStats(cache), [cache]);
   const { drafts } = stats;
   const ready = !!cache;
@@ -296,21 +301,23 @@ export function HomeDashboard({
           </span>
           <Trans>Add manually</Trans>
         </Button>
-        <FileTrigger
-          acceptedFileTypes={['image/*']}
-          defaultCamera="environment"
-          onSelect={(files) => {
-            const photo = files?.[0];
-            if (canWrite && photo) onAddWithCamera(photo);
+        <PhotoTrigger
+          connection={connection}
+          camera
+          variant="secondary"
+          className="kept-action"
+          isDisabled={!canWrite}
+          onSelect={([photo]) => {
+            setCameraError('');
+            if (photo) onAddWithCamera(photo);
           }}
+          onError={(error) => setCameraError(cameraErrorText(error))}
         >
-          <Button variant="secondary" className="kept-action" isDisabled={!canWrite}>
-            <span className="kept-action-well" aria-hidden>
-              <Camera size={20} />
-            </span>
-            <Trans>Add with camera</Trans>
-          </Button>
-        </FileTrigger>
+          <span className="kept-action-well" aria-hidden>
+            <Camera size={20} />
+          </span>
+          <Trans>Add with camera</Trans>
+        </PhotoTrigger>
         <Button
           variant="secondary"
           className="kept-action"
@@ -336,6 +343,7 @@ export function HomeDashboard({
           </Button>
         )}
       </div>
+      {cameraError && <p role="alert">{cameraError}</p>}
       <div className="kept-shortcuts">
         <Button variant="ghost" className="kept-shortcut" isDisabled={!ready} onPress={onMissing}>
           <span className="kept-shortcut-well" aria-hidden>

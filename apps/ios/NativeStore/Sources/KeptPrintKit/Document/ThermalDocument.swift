@@ -86,9 +86,16 @@ public struct ThermalDocument: Codable, Equatable, Sendable {
     public let pages: [DotPage]
 }
 
-public enum PrintKitError: Error, Equatable {
+public enum PrintKitError: LocalizedError, Equatable {
     case invalidDocument
     case renderFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidDocument: return "The label layout could not be read."
+        case .renderFailed: return "The labels could not be rendered."
+        }
+    }
 }
 
 /// Bounds for anything that crosses the bridge, so a malformed request cannot allocate a huge
@@ -106,7 +113,10 @@ public enum ThermalLimits {
 extension DotPage {
     func validate(width: Int, height: Int) throws {
         guard ink.count <= ThermalLimits.maximumInkPerPage, text.count <= ThermalLimits.maximumTextPerPage,
-              ink.allSatisfy({ $0.x >= 0 && $0.y >= 0 && $0.w > 0 && $0.h > 0 && $0.x + $0.w <= width && $0.y + $0.h <= height }),
+              ink.allSatisfy({ rect in
+                  (0..<width).contains(rect.x) && (0..<height).contains(rect.y)
+                      && (1...(width - rect.x)).contains(rect.w) && (1...(height - rect.y)).contains(rect.h)
+              }),
               text.allSatisfy({ line in
                   line.value.count <= ThermalLimits.maximumTextLength
                       && [line.x, line.y, line.size].allSatisfy(\.isFinite)
@@ -133,16 +143,24 @@ extension ThermalDocument {
 
     /// Decodes a bridge payload (a JSON object) and checks its bounds.
     public static func decode(_ object: Any) throws -> ThermalDocument {
-        let document = try decodeJSON(ThermalDocument.self, object)
+        try decode(json: jsonData(object))
+    }
+
+    public static func decode(json data: Data) throws -> ThermalDocument {
+        let document = try decodeJSON(ThermalDocument.self, data)
         try document.validate()
         return document
     }
 }
 
-func decodeJSON<T: Decodable>(_ type: T.Type, _ object: Any) throws -> T {
+func jsonData(_ object: Any) throws -> Data {
     guard JSONSerialization.isValidJSONObject(object) else { throw PrintKitError.invalidDocument }
+    return try JSONSerialization.data(withJSONObject: object)
+}
+
+func decodeJSON<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
     do {
-        return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+        return try JSONDecoder().decode(type, from: data)
     } catch {
         throw PrintKitError.invalidDocument
     }

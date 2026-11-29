@@ -85,8 +85,10 @@ final class KeptPhotoScheme: NSObject, WKURLSchemeHandler {
 
 @MainActor
 final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
-    UIImagePickerControllerDelegate, UIDocumentPickerDelegate, UINavigationControllerDelegate {
+    UIImagePickerControllerDelegate, UIDocumentPickerDelegate, UINavigationControllerDelegate,
+    UIPopoverPresentationControllerDelegate {
     private var completion: CheckedContinuation<[Selection], Never>?
+    private var sourceCompletion: CheckedContinuation<Bool?, Never>?
     private var controller: UIViewController?
 
     enum Selection {
@@ -95,8 +97,16 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
         case camera(UIImage, URL?)
     }
 
+    private func checkPresenter(_ presenter: UIViewController) throws {
+        guard presenter.viewIfLoaded?.window != nil,
+              !presenter.isBeingDismissed, presenter.transitionCoordinator == nil,
+              UIApplication.shared.applicationState != .background
+        else { throw KeptNativeError.previewUnavailable }
+        guard controller == nil, presenter.presentedViewController == nil else { throw KeptNativeError.busy }
+    }
+
     func pick(from presenter: UIViewController, limit: Int, camera: Bool, documents: Bool = false) async throws -> [Selection] {
-        guard completion == nil, presenter.presentedViewController == nil else { throw KeptNativeError.busy }
+        try checkPresenter(presenter)
         if camera {
             guard UIImagePickerController.isSourceTypeAvailable(.camera) else { throw KeptNativeError.invalidRequest }
             let picker = UIImagePickerController()
@@ -130,22 +140,51 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
     }
 
     func source(from presenter: UIViewController, labels: [String: String]) async throws -> Bool? {
-        guard presenter.presentedViewController == nil,
-              let photos = labels["photos"], let files = labels["files"], let cancel = labels["cancel"],
+        try checkPresenter(presenter)
+        guard let photos = labels["photos"], let files = labels["files"], let cancel = labels["cancel"],
               [photos, files, cancel].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 240 })
         else { throw OutboxError.invalid }
-        return await withCheckedContinuation { done in
-            let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-            sheet.addAction(UIAlertAction(title: photos, style: .default) { _ in done.resume(returning: false) })
-            sheet.addAction(UIAlertAction(title: files, style: .default) { _ in done.resume(returning: true) })
-            sheet.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in done.resume(returning: nil) })
-            if let popover = sheet.popoverPresentationController {
-                popover.sourceView = presenter.view
-                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
-                popover.permittedArrowDirections = []
-            }
+        let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: photos, style: .default) { [weak self, weak sheet] _ in
+            self?.finishSource(sheet, selection: false)
+        })
+        sheet.addAction(UIAlertAction(title: files, style: .default) { [weak self, weak sheet] _ in
+            self?.finishSource(sheet, selection: true)
+        })
+        sheet.addAction(UIAlertAction(title: cancel, style: .cancel) { [weak self, weak sheet] _ in
+            self?.finishSource(sheet, selection: nil)
+        })
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+            popover.delegate = self
+        }
+        sheet.presentationController?.delegate = self
+        controller = sheet
+        defer { controller = nil }
+        let selection: Bool? = await withCheckedContinuation { done in
+            sourceCompletion = done
             presenter.present(sheet, animated: true)
         }
+        guard let selection else { return nil }
+        // UIKit owns action-sheet dismissal. Wait for the transition before presenting a picker.
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while presenter.presentedViewController === sheet || sheet.isBeingDismissed {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { throw KeptNativeError.previewUnavailable }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return selection
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishSource(presentationController.presentedViewController, selection: nil)
+    }
+
+    private func finishSource(_ sheet: UIViewController?, selection: Bool?) {
+        guard let sheet, controller === sheet, let sourceCompletion else { return }
+        self.sourceCompletion = nil
+        sourceCompletion.resume(returning: selection)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -214,7 +253,8 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
                 guard let data = image.jpegData(compressionQuality: 0.95),
                       (1...PhotoProcessor.maxOriginalBytes).contains(data.count)
                 else { throw OutboxError.invalid }
-                try data.write(to: target, options: .completeFileProtection)
+                do { try data.write(to: target, options: .completeFileProtection) }
+                catch { throw mapStorageError(error) }
                 return ("Photo.jpg", "image/jpeg")
             }
         }
@@ -224,8 +264,10 @@ final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
         let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize,
               (1...PhotoProcessor.maxOriginalBytes).contains(size) else { throw OutboxError.invalid }
-        try FileManager.default.copyItem(at: source, to: target)
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
+        } catch { throw mapStorageError(error) }
     }
 }
 
@@ -258,12 +300,6 @@ extension KeptBridge {
                     return
                 }
                 documents = selected
-                // UIKit's action handler can run before the sheet finishes dismissing.
-                if let sheet = controller.presentedViewController {
-                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                        sheet.dismiss(animated: true) { done.resume() }
-                    }
-                }
             }
             guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
             let selections = try await self.photoPicker.pick(from: controller, limit: limit, camera: camera, documents: documents)
@@ -353,11 +389,11 @@ extension KeptBridge {
                     }
                     guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
                     let stage = selected
-                    try await self.store.use { try $0.stageFile(context: connection.id, draft: draft, file: file, from: stage) }
-                    return mime
+                    let bytes = try await self.store.use { try $0.stageFile(context: connection.id, draft: draft, file: file, from: stage) }
+                    return (mime, bytes)
                 }
                 guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
-                call.resolve(["mime": result])
+                call.resolve(["mime": result.0, "bytes": result.1])
             default: throw OutboxError.invalid
             }
         }
@@ -375,30 +411,32 @@ extension KeptBridge {
             let file = try KeptPhotos.id(call.getString("file")).uuidString.lowercased()
             guard let version = call.getString("version"), version.utf8.count <= 180 else { throw OutboxError.invalid }
             let key = file + ":" + version
-            let generation = await KeptPhotos.files.coverGeneration
-            var token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key)
-            if token == nil, call.getBool("fetch") == true {
-                var request = try KeptHTTP.request(connection.origin, path: "/api/v1/files/\(file)/url",
-                                                   method: "POST", connection: connection)
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = Data(#"{"variant":"thumb"}"#.utf8)
-                let (body, response) = try await KeptHTTP.send(request)
-                struct Link: Decodable { let url: String }
-                guard response.statusCode == 200,
-                      let link = try? JSONDecoder().decode(Link.self, from: body),
-                      let url = URL(string: link.url, relativeTo: connection.origin)?.absoluteURL,
-                      url.scheme == "https", url.user == nil, url.password == nil
-                else { throw OutboxError.missing }
-                let bytes = try await Self.smallThumbnail(url)
-                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
-                token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key, data: bytes, generation: generation)
+            let token: UUID?
+            if call.getBool("fetch") == true {
+                token = try await KeptPhotos.files.fetchCoverToken(scope: connection.id, place: place, version: key) {
+                    var request = try KeptHTTP.request(connection.origin, path: "/api/v1/files/\(file)/url",
+                                                       method: "POST", connection: connection)
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = Data(#"{"variant":"thumb"}"#.utf8)
+                    let (body, response) = try await KeptHTTP.send(request)
+                    struct Link: Decodable { let url: String }
+                    guard response.statusCode == 200,
+                          let link = try? JSONDecoder().decode(Link.self, from: body)
+                    else { throw OutboxError.missing }
+                    let url = try KeptHTTP.mediaURL(link.url, from: connection.origin)
+                    let bytes = try await Self.smallThumbnail(url)
+                    guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+                    return bytes
+                }
+            } else {
+                token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key)
             }
             guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
             call.resolve(token.map { ["url": KeptPhotos.src($0)] } ?? [:])
         }
     }
 
-    nonisolated private static func smallThumbnail(_ url: URL) async throws -> Data {
+    nonisolated static func smallThumbnail(_ url: URL) async throws -> Data {
         let (bytes, response) = try await KeptHTTP.stream(URLRequest(url: url))
         let limit = 40 * 1024
         guard response.statusCode == 200, response.expectedContentLength <= Int64(limit)

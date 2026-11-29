@@ -11,8 +11,13 @@ public struct NiimbotJobRequest: Decodable, Sendable {
 
     /// Decodes and checks a bridge payload against the printer's limits.
     public static func decode(_ object: Any) throws -> NiimbotJobRequest {
+        guard let data = try? jsonData(object) else { throw NiimbotError.invalidImage }
+        return try decode(json: data)
+    }
+
+    public static func decode(json data: Data) throws -> NiimbotJobRequest {
         let job: NiimbotJobRequest
-        do { job = try decodeJSON(NiimbotJobRequest.self, object) } catch { throw NiimbotError.invalidImage }
+        do { job = try decodeJSON(NiimbotJobRequest.self, data) } catch { throw NiimbotError.invalidImage }
         guard (1...NiimbotPage.maximumWidth).contains(job.width), (1...NiimbotPage.maximumHeight).contains(job.height),
               (1...NiimbotPage.maximumCopies).contains(job.copies), (1...5).contains(job.density),
               (1...NiimbotPage.maximumPages).contains(job.pages.count)
@@ -28,6 +33,7 @@ public struct NiimbotJobRequest: Decodable, Sendable {
     /// anything can print. A page is about 42 KB, so a full job stays under 2 MB.
     public func rasterize() throws -> [NiimbotPage] {
         try pages.map { page in
+            try Task.checkCancellation()
             let raster = try MonoRaster.render(page, width: width, height: height)
             return try NiimbotPage(raster: raster)
         }

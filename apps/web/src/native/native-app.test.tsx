@@ -3105,10 +3105,10 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     const { container } = env.renderApp();
     await user.click(await screen.findByRole('button', { name: /Places$/ }));
-    await user.click(screen.getByRole('button', { name: /^Garage/ }));
+    await user.click(await screen.findByRole('button', { name: /^Garage/ }));
     expect(await screen.findByRole('button', { name: 'Take photo' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Shelf layout' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Replace photo' }));
+    expect(await screen.findByRole('button', { name: 'Shelf layout' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Replace photo' }));
     const input = container.querySelector<HTMLInputElement>(
       'input[aria-label="Choose reference photo"]',
     );
@@ -5143,6 +5143,49 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText('Description')).toHaveValue('');
     expect(screen.queryByText('camera.jpg')).not.toBeInTheDocument();
+  });
+
+  it('hands the Home camera asset to capture and releases it when removed', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const photo = {
+      assetId: 'home-camera-id',
+      name: 'native-camera.jpg',
+      size: 10,
+      type: 'image/jpeg',
+    };
+    const pick = vi.fn(async () => [photo]);
+    const preview = vi.fn(async () => 'kept-image://preview/home-camera');
+    const release = vi.fn(async () => {});
+    env.adapters.images = {
+      capabilities: vi.fn(async () => ({ camera: true, library: true })),
+      pick,
+      preview,
+      release,
+      stage: vi.fn(),
+      hash: vi.fn(),
+      productCodes: vi.fn(),
+    };
+    const user = userEvent.setup();
+    const { container } = env.renderApp();
+    const camera = () => screen.getByRole('button', { name: 'Add with camera' });
+    await screen.findByRole('button', { name: 'Add with camera' });
+    await waitFor(() => {
+      expect(camera()).toBeEnabled();
+      expect(container.querySelector('input[capture]')).not.toBeInTheDocument();
+    });
+    await user.click(camera());
+    expect(await screen.findByText(photo.name)).toBeVisible();
+    expect(pick).toHaveBeenCalledWith(connection, true, 1, undefined);
+    expect(preview).toHaveBeenCalledWith(connection, photo, expect.any(Number));
+    expect(release).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(release).toHaveBeenCalledExactlyOnceWith(connection, photo);
   });
 
   it('switches the Add tab between an item and a box', async () => {

@@ -126,6 +126,7 @@ type NativeKept = {
     cover?: boolean;
   }): Promise<{
     mime?: string;
+    bytes?: number;
     hash?: string;
     url?: string;
     codes?: { text: string; format: string }[];
@@ -232,7 +233,9 @@ type NativeKept = {
     showOtherDevices: boolean;
   }): Promise<{ devices: NiimbotDevice[] }>;
   identifyNiimbot(input: { context: string; deviceId: string }): Promise<NiimbotIdentity>;
-  printNiimbot(input: NiimbotJob & { context: string; deviceId: string }): Promise<NiimbotResult>;
+  printNiimbot(
+    input: NiimbotJob & { context: string; deviceId: string; jobId: string },
+  ): Promise<NiimbotResult>;
   cancelNiimbot(input: { context: string }): Promise<void>;
   thermalPdf(input: {
     context: string;
@@ -266,7 +269,7 @@ type NativeKept = {
   ): Promise<PluginListenerHandle>;
   addListener(
     event: 'niimbotProgress',
-    callback: (progress: NiimbotProgress) => void,
+    callback: (progress: NiimbotProgress & { jobId?: string }) => void,
   ): Promise<PluginListenerHandle>;
 };
 

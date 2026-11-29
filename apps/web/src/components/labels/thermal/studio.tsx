@@ -139,6 +139,7 @@ export function ThermalStudio({
   const [selected, setSelected] = useState<Prepared | null>(null);
   const [pdf, setPdf] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [attempt, setAttempt] = useState<PrintState | null>(null);
+  const [outputNotRecorded, setOutputNotRecorded] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -400,6 +401,7 @@ export function ThermalStudio({
     setPdf(null);
     setSelected({ ...prepared, stock: physicalStock, queue: profile.queue?.trim() });
     setAttempt(observedAttempt(latest?.state));
+    setOutputNotRecorded(false);
     setConfirmed(false);
     setReported(undefined);
     setFirstPage(1);
@@ -553,11 +555,24 @@ export function ThermalStudio({
     const key = selected && receiptKey(selected);
     if (bluetoothId && key) await printStore.receipts.put({ owner, key, state });
     if (selected?.kind === 'local') {
-      await recordPrint(printStore, selected.job.id, state);
-      const row = await printStore.jobs.get(selected.job.id);
+      const count = await recordPrint(printStore, selected.job.id, state);
+      if (!count) throw new Error('Print job is missing');
+      const row = await printStore.jobs.get(selected.job.id).catch(() => undefined);
       if (row) setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
     }
     setAttempt(state);
+    setOutputNotRecorded(false);
+  }
+
+  async function recordOutput(state: PrintState) {
+    try {
+      await mark(state);
+      return true;
+    } catch {
+      setAttempt(null);
+      setOutputNotRecorded(true);
+      return false;
+    }
   }
 
   async function outputAllowed() {
@@ -575,7 +590,7 @@ export function ThermalStudio({
     if (!selected) return;
     if (!(await outputAllowed())) return;
     if (
-      (attempt === 'uncertain' || attempt === 'partial') &&
+      (outputNotRecorded || attempt === 'uncertain' || attempt === 'partial') &&
       !(await confirmDialog({
         title: t`Print these labels again?`,
         body: t`Check the printer output first. Printing again can produce duplicate labels.`,
@@ -597,36 +612,41 @@ export function ThermalStudio({
       await mark('connecting');
       bluetoothActive.current = true;
       setReported(undefined);
+      let state: PrintState;
+      let printerError = '';
       try {
         // The printer's own page counter, as it advances: labels printed, not data sent.
         const result = await bluetooth.print(bluetoothId, job, ({ completed }) =>
           setReported(completed),
         );
         setReported(result.completed);
-        await mark(result.state === 'completed' ? 'printer-completed' : result.state);
+        state = result.state === 'completed' ? 'printer-completed' : result.state;
       } catch (error) {
         // A response lost after dispatch cannot distinguish a print from a dropped connection.
         // Native NIIMBOT errors only escape before a print job has been started.
-        await mark(isNiimbotError(error) ? 'failed' : 'uncertain');
-        setProblem(bluetoothErrorText(error));
+        state = isNiimbotError(error) ? 'failed' : 'uncertain';
+        printerError = bluetoothErrorText(error);
       } finally {
         bluetoothActive.current = false;
       }
+      if (await recordOutput(state)) setProblem(printerError);
       return;
     }
 
+    let state: PrintState;
     try {
       if (nativeOutput) {
         const result = await nativeOutput(nativeThermalDocument(selected.doc), false);
-        await mark(result === 'cancelled' ? 'cancelled' : 'submitted');
+        state = result === 'cancelled' ? 'cancelled' : 'submitted';
       } else {
         window.print();
-        await mark('opened');
+        state = 'opened';
       }
     } catch (error) {
-      await mark('failed');
+      await recordOutput('failed');
       throw error;
     }
+    await recordOutput(state);
   }
 
   async function confirm() {
@@ -961,7 +981,13 @@ export function ThermalStudio({
               <Trans>Print confirmed.</Trans>
             </Notice>
           ) : null}
-          {attempt === 'connecting' && (
+          {outputNotRecorded && (
+            <Notice tone="warn">
+              <Trans>Could not save the print result. Check the output before reprinting.</Trans>
+              {reported !== undefined && <p>{t`Labels reported complete: ${reported}`}</p>}
+            </Notice>
+          )}
+          {attempt === 'connecting' && !outputNotRecorded && (
             <Notice>
               <Trans>Connecting to the printer or sending labels…</Trans>
               {reported !== undefined && <p>{t`Labels reported complete: ${reported}`}</p>}
@@ -998,7 +1024,8 @@ export function ThermalStudio({
           )}
           {selected.kind !== 'calibration' &&
             selected.kind !== 'cached' &&
-            (attempt === 'opened' ||
+            (outputNotRecorded ||
+              attempt === 'opened' ||
               attempt === 'submitted' ||
               attempt === 'printer-completed' ||
               attempt === 'uncertain' ||
@@ -1007,7 +1034,8 @@ export function ThermalStudio({
                 <Button variant="secondary" isDisabled={busy} onPress={() => void run(confirm)}>
                   <Trans>Confirm printed</Trans>
                 </Button>
-                {(attempt === 'opened' ||
+                {(outputNotRecorded ||
+                  attempt === 'opened' ||
                   attempt === 'submitted' ||
                   attempt === 'printer-completed' ||
                   attempt === 'uncertain') && (

@@ -174,7 +174,7 @@ export function matchedRegistration(job: PrintManifest, batch: LabelBatch): bool
 }
 
 export async function recordPrint(store: PrintStore, id: string, state: PrintState) {
-  await store.jobs
+  return store.jobs
     .where('id')
     .equals(id)
     .modify((row) => {

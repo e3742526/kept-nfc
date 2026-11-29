@@ -194,7 +194,8 @@ public final class Outbox {
 
     /// Copies an app-owned selection into the existing staging directory. The selection
     /// stays available for the current form to retry until the form releases it.
-    public func stageFile(context: String, draft: String, file: String, from source: URL) throws {
+    @discardableResult
+    public func stageFile(context: String, draft: String, file: String, from source: URL) throws -> Int {
         guard UUID(uuidString: file) != nil, source.isFileURL else { throw OutboxError.invalid }
         let folder = try captureFolder(context: context, id: draft, staged: true)
         let final = folder.appendingPathComponent(file.lowercased())
@@ -210,7 +211,7 @@ public final class Outbox {
                 guard try PhotoProcessor.sha256(source) == PhotoProcessor.sha256(final) else {
                     throw OutboxError.invalid
                 }
-                return
+                return bytes
             }
             try fs.createDirectory(at: folder, withIntermediateDirectories: true)
             try fs.copyItem(at: source, to: partial)
@@ -218,6 +219,7 @@ public final class Outbox {
             try fs.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: partial.path)
             #endif
             try fs.moveItem(at: partial, to: final)
+            return bytes
         } catch {
             throw mapStorageError(error)
         }

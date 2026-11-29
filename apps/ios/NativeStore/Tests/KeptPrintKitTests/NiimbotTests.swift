@@ -71,6 +71,18 @@ final class NiimbotTests: XCTestCase {
     }
 
     @MainActor
+    func testDisconnectKeepsCounterObservedWithinACopyRun() async throws {
+        let link = PrinterFixture()
+        link.pageCounts = [1, 2, 1]
+        var reported: [Int] = []
+        let result = try await NiimbotV4(transport: link).print(pages: [page()], copies: 3, density: 3) {
+            reported.append($0)
+        }
+        XCTAssertEqual(result, NiimbotPrintResult(state: .uncertain, completed: 2))
+        XCTAssertEqual(reported, [1, 2])
+    }
+
+    @MainActor
     func testEndRefusalReportsUncertaintyEvenWhenPageCounterReachedTarget() async throws {
         let link = PrinterFixture()
         link.pageCounts = [1]
@@ -125,7 +137,9 @@ private final class PrinterFixture: NiimbotTransport {
         case (0x40, [8]): return NiimbotPacket(response, model)
         case (0xF3, _) where refuseEnd: return NiimbotPacket(response, [0])
         case (0xDC, _): return NiimbotPacket(response, heartbeat)
-        case (0xA3, _): return NiimbotPacket(response, [0, pageCounts.removeFirst(), 100, 100])
+        case (0xA3, _):
+            guard !pageCounts.isEmpty else { throw NiimbotError.disconnected }
+            return NiimbotPacket(response, [0, pageCounts.removeFirst(), 100, 100])
         case (0xE3, _) where cancelSecondPage && requests.filter({ $0.command == 0xE3 }).count == 2:
             throw NiimbotError.cancelled
         default: return NiimbotPacket(response, [1])

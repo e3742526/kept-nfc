@@ -141,8 +141,12 @@ export function FoundItemForm({
     }
   }
 
-  function pickError() {
-    setStatus(t`Could not read these photos. Try choosing them again.`);
+  function pickError(error: unknown) {
+    setStatus(
+      error instanceof StorageFullError
+        ? t`Your iPhone storage is full. Free up space and try again.`
+        : t`Could not read these photos. Try choosing them again.`,
+    );
   }
 
   async function save() {

@@ -10,7 +10,13 @@ import type { FormValues } from '@/components/things/form-model';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { usePlatform } from './adapters';
-import { type CaptureAIModel, type Connection, nativeErrorCode, type PhotoInput } from './bridge';
+import {
+  type CaptureAIModel,
+  type Connection,
+  nativeErrorCode,
+  type PhotoInput,
+  StorageFullError,
+} from './bridge';
 import { ChatGPTConnection, useCaptureAI } from './capture-ai';
 import type { InventoryCache } from './inventory';
 import { previewUrl } from './inventory';
@@ -247,6 +253,8 @@ export function PhotoDetailsPanel({
     const code = nativeErrorCode(error);
     if (isAuthRefusal(error)) onAuthError?.('expired');
     else if (isRestoreEpochMismatch(error)) onAuthError?.('restored');
+    else if (error instanceof StorageFullError)
+      setStatus(t`Your iPhone storage is full. Free up space and try again.`);
     else if (code === 'quota') setStatus(t`Your ChatGPT plan reached a usage limit.`);
     else if (code === 'reconnect') setStatus(t`Reconnect ChatGPT and try again.`);
     else if (code === 'ai_unavailable') setStatus(t`AI isn't set up here`);

@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { DeviceItemLookup, type DeviceItemLookupRequest, PhotoDetails } from '@kept/shared';
+import { DeviceItemLookup, type DeviceItemLookupRequest, newId, PhotoDetails } from '@kept/shared';
 import { createContext, createElement, type ReactNode, useContext } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import { inventoryPaths } from '@/api/inventory/paths';
@@ -187,7 +187,7 @@ export type PlatformImages = {
     id: string,
     file: string,
     cover?: boolean,
-  ): Promise<string>;
+  ): Promise<{ mime: string; bytes: number }>;
   preview(connection: Connection, photo: NativePhoto, pixels: number): Promise<string | undefined>;
   hash(connection: Connection, photo: NativePhoto): Promise<string>;
   productCodes(
@@ -287,9 +287,15 @@ const images: PlatformImages = {
         .pickImages({ context, camera, limit, ...(sources ? { sources } : {}) })
         .catch(networkError)
     ).assets,
-  stage: async (connection, photo, id, file, cover) =>
-    (await imageFile(connection, photo, { action: 'stage', id, file, ...(cover ? { cover } : {}) }))
-      .mime ?? photo.type,
+  async stage(connection, photo, id, file, cover) {
+    const result = await imageFile(connection, photo, {
+      action: 'stage',
+      id,
+      file,
+      ...(cover ? { cover } : {}),
+    });
+    return { mime: result.mime ?? photo.type, bytes: result.bytes ?? photo.size };
+  },
   preview: async (connection, photo, pixels) =>
     (await imageFile(connection, photo, { action: 'preview', pixels })).url,
   hash: async (connection, photo) => {
@@ -306,20 +312,40 @@ const images: PlatformImages = {
 
 export const capacitorAdapters: PlatformAdapters = {
   ...(iosImages ? { images } : {}),
-  niimbot: ({ id: context }) => ({
-    discover: async (showOtherDevices) =>
-      (await native.discoverNiimbot({ context, showOtherDevices })).devices,
-    identify: (deviceId) => native.identifyNiimbot({ context, deviceId }),
-    print: async (deviceId, job, onProgress) => {
-      const listener = onProgress && (await native.addListener('niimbotProgress', onProgress));
-      try {
-        return await native.printNiimbot({ context, deviceId, ...job });
-      } finally {
-        await listener?.remove();
-      }
-    },
-    cancel: () => native.cancelNiimbot({ context }),
-  }),
+  niimbot: ({ id: context }) => {
+    let waitingForListener: { cancelled: boolean } | undefined;
+    return {
+      discover: async (showOtherDevices) =>
+        (await native.discoverNiimbot({ context, showOtherDevices })).devices,
+      identify: (deviceId) => native.identifyNiimbot({ context, deviceId }),
+      async print(deviceId, job, onProgress) {
+        if (waitingForListener)
+          throw Object.assign(new Error('A print is already starting.'), { code: 'niimbot_busy' });
+        const jobId = newId();
+        const pending = { cancelled: false };
+        waitingForListener = pending;
+        let listener: Awaited<ReturnType<typeof native.addListener>> | undefined;
+        try {
+          if (onProgress) {
+            listener = await native.addListener('niimbotProgress', (event) => {
+              if (event.jobId === jobId)
+                onProgress({ completed: event.completed, total: event.total });
+            });
+          }
+          waitingForListener = undefined;
+          if (pending.cancelled) return { state: 'cancelled', completed: 0 };
+          return await native.printNiimbot({ ...job, context, deviceId, jobId });
+        } finally {
+          if (waitingForListener === pending) waitingForListener = undefined;
+          await listener?.remove().catch(() => {});
+        }
+      },
+      cancel() {
+        if (waitingForListener) waitingForListener.cancelled = true;
+        return native.cancelNiimbot({ context });
+      },
+    };
+  },
   captureAI: {
     async serverProposals(connection, locationId, file) {
       if ('assetId' in file)
@@ -344,7 +370,7 @@ export const capacitorAdapters: PlatformAdapters = {
     async photoDetails(connection, thingId, { attachmentIds, photo }) {
       if (photo && 'assetId' in photo)
         return PhotoDetails.parse(
-          unwrap(
+          await unwrap(
             await native
               .photoServerAI({
                 context: connection.id,
@@ -366,13 +392,15 @@ export const capacitorAdapters: PlatformAdapters = {
       const asset = photo && 'assetId' in photo ? photo : undefined;
       const jpegs = photo && !('assetId' in photo) ? [await photoJpeg(photo)] : [];
       return (
-        await native.readItemDetails({
-          context: id,
-          model,
-          jpegs,
-          urls,
-          ...(asset ? { assetId: asset.assetId } : {}),
-        })
+        await native
+          .readItemDetails({
+            context: id,
+            model,
+            jpegs,
+            urls,
+            ...(asset ? { assetId: asset.assetId } : {}),
+          })
+          .catch(networkError)
       ).text;
     },
     status: ({ id }) => native.captureAIStatus({ context: id }),
@@ -580,10 +608,10 @@ export const capacitorAdapters: PlatformAdapters = {
         }
       : {}),
     async readThumbnail(connection, url) {
-      return (await native.readThumbnail({ context: connection.id, url })).data;
+      return (await native.readThumbnail({ context: connection.id, url }).catch(networkError)).data;
     },
     openRemote(connection, input) {
-      return native.openMedia({ context: connection.id, ...input });
+      return native.openMedia({ context: connection.id, ...input }).catch(networkError);
     },
     openPending(connection, input) {
       return native.openPendingMedia({ context: connection.id, ...input });

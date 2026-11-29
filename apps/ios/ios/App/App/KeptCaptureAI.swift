@@ -178,14 +178,14 @@ extension KeptBridge {
             guard newPhotos + urls.count > 0, newPhotos + urls.count <= 4, newPhotos <= 2 else {
                 throw CaptureAIError.image
             }
-            var images = try await Task.detached(priority: .userInitiated) {
+            var images = try await PhotoWork.shared.run {
                 for encoded in jpegs {
                     guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
                           Self.isPhotoJPEG(data)
                     else { throw CaptureAIError.image }
                 }
                 return jpegs
-            }.value
+            }
             if let asset { images.append(try await Self.prepareJPEG(asset, connection: connection)) }
             for raw in urls {
                 images.append(try await Self.ownPhoto(raw, connection: connection))
@@ -235,14 +235,15 @@ extension KeptBridge {
     ) async throws -> String {
         do {
             return try await KeptPhotos.files.withSource(asset, scope: connection.id) { source, _ in
-                try await KeptPhotos.jpeg(source) { path, size in
-                    guard (size + 2) / 3 * 4 <= limit else { throw CaptureAIError.image }
-                    return try await PhotoWork.shared.run {
-                        try Data(contentsOf: path).base64EncodedString()
-                    }
+                try await PhotoWork.shared.run {
+                    // Base64 uses four bytes per three JPEG bytes, rounded up.
+                    try PhotoProcessor.inferenceJPEG(source, maxBytes: limit / 4 * 3).base64EncodedString()
                 }
             }
-        } catch is OutboxError { throw CaptureAIError.image }
+        } catch let error as OutboxError {
+            if error == .storageFull { throw error }
+            throw CaptureAIError.image
+        }
     }
 
     /// A JPEG of at most 4096 px a side.
@@ -260,16 +261,15 @@ extension KeptBridge {
     /// server answers a path (`/f/<token>`) for local storage, so it is read against the origin.
     private static func ownPhoto(_ raw: String, connection: KeptConnection) async throws -> String {
         guard raw.utf8.count <= 2048,
-              let url = URL(string: raw, relativeTo: connection.origin)?.absoluteURL, url.scheme == "https",
-              url.user == nil, url.password == nil,
+              let url = try? KeptHTTP.mediaURL(raw, from: connection.origin),
               let host = url.host?.lowercased(), host == connection.origin.host?.lowercased()
         else { throw CaptureAIError.image }
         let (data, response) = try await KeptHTTP.send(URLRequest(url: url))
         guard response.statusCode == 200, data.count <= 8 * 1024 * 1024 else { throw CaptureAIError.image }
-        return try await Task.detached(priority: .userInitiated) {
+        return try await PhotoWork.shared.run {
             guard isPhotoJPEG(data) else { throw CaptureAIError.image }
             return data.base64EncodedString()
-        }.value
+        }
     }
 
     // Only safe status codes cross into the WebView. Vendor errors can include request data.
@@ -282,8 +282,10 @@ extension KeptBridge {
                 let result = try await operation(connection)
                 guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
                 call.resolve(result)
+            } catch let error as OutboxError where error == .storageFull {
+                throw error
             } catch let error as CaptureAIError {
-                call.reject("Capture AI request did not complete.", error.rawValue)
+                throw error
             } catch {
                 call.reject("Capture AI request did not complete.", CaptureAIError.unavailable.rawValue)
             }

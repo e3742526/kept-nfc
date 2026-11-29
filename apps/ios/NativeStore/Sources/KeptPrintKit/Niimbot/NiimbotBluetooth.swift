@@ -65,6 +65,7 @@ private final class BluetoothLink: NSObject, @preconcurrency CBCentralManagerDel
     private var selected: CBPeripheral?
     private var channel: CBCharacteristic?
     private var devices: [UUID: NiimbotDevice] = [:]
+    private var possiblePrinters: Set<UUID> = []
     private var scanningFor: UUID?
     private var includeOtherDevices = false
     private var failure: NiimbotError?
@@ -97,8 +98,8 @@ private final class BluetoothLink: NSObject, @preconcurrency CBCentralManagerDel
         defer { central.stopScan() }
         do { try await wait(4) { false } } catch NiimbotError.timeout {}
         return devices.values.sorted {
-            let firstIsPrinter = Self.printerName($0.name)
-            let secondIsPrinter = Self.printerName($1.name)
+            let firstIsPrinter = possiblePrinters.contains($0.id)
+            let secondIsPrinter = possiblePrinters.contains($1.id)
             if firstIsPrinter != secondIsPrinter { return firstIsPrinter }
             return $0.name < $1.name
         }
@@ -260,10 +261,16 @@ private final class BluetoothLink: NSObject, @preconcurrency CBCentralManagerDel
             .trimmingCharacters(in: .whitespacesAndNewlines)
         // A service match is also a useful hint on firmware that advertises the service.
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        guard let name, !name.isEmpty, devices.count < 50,
-              includeOtherDevices || Self.printerName(name) || services.contains(serviceID)
-        else { return }
-        devices[peripheral.identifier] = NiimbotDevice(id: peripheral.identifier, name: String(name.prefix(100)))
+        guard let name, !name.isEmpty else { return }
+        let id = peripheral.identifier
+        let isPrinter = Self.printerName(name) || services.contains(serviceID)
+        guard includeOtherDevices || isPrinter else { return }
+        if devices[id] == nil && devices.count >= 50 {
+            guard isPrinter, let other = devices.keys.first(where: { !possiblePrinters.contains($0) }) else { return }
+            devices.removeValue(forKey: other)
+        }
+        if isPrinter { possiblePrinters.insert(id) }
+        devices[id] = NiimbotDevice(id: id, name: String(name.prefix(100)))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

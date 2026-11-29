@@ -16,7 +16,7 @@ type PlacePhotos = {
   nativeCover?: { fileId: string; version: string };
 };
 type PlaceScope = (place: Pick<PlacePhotos, 'id' | 'locationId'>) => boolean;
-type PlaceRead = { inScope?: PlaceScope };
+type PlaceRead = { inScope?: PlaceScope; place?: Pick<PlacePhotos, 'id' | 'locationId'> };
 const placeReads = new Map<string, Map<string, PlaceRead>>();
 
 async function read(connection: Connection, adapters: PlatformAdapters): Promise<PlacePhotos[]> {
@@ -78,58 +78,56 @@ function update(connection: Connection, adapters: PlatformAdapters, apply: Chang
   });
 }
 
-function rememberPlacePhotos(
+async function rememberPlacePhotos(
   connection: Connection,
   adapters: PlatformAdapters,
   place: Pick<PlaceView, 'id' | 'locationId' | 'attachments'>,
   isCurrent: () => boolean,
 ) {
+  const photos = referencePhotos(place.attachments).slice(0, 12);
+  const selected = photos[0];
+  const file = selected?.file;
+  let downloaded: PlacePhotos['nativeCover'];
+  let thumbnail: PlacePhotos['cover'];
+  if (selected && file?.thumbUrl && isCurrent()) {
+    if (adapters.media.cover) {
+      const version = `${selected.id}:${selected.rowVersion}:${file.sha256}`;
+      const measure = measureImage('cover');
+      const url = await adapters.media
+        .cover(connection, { place: place.id, file: file.id, version, fetch: true })
+        .catch(() => undefined);
+      measure(1, 0);
+      if (url) downloaded = { fileId: file.id, version };
+    } else if (adapters.media.readThumbnail) {
+      // Skip fetching a WebView thumbnail already present in metadata.
+      const previous = (await read(connection, adapters)).find(({ id }) => id === place.id);
+      if (previous?.cover?.fileId === file.id) thumbnail = previous.cover;
+      else if (isCurrent()) {
+        const jpeg = await adapters.media
+          .readThumbnail(connection, file.thumbUrl)
+          .catch(() => undefined);
+        if (jpeg && jpeg.length <= 54_616) thumbnail = { fileId: file.id, jpeg };
+      }
+    }
+  }
   return update(connection, adapters, async (places) => {
     if (!isCurrent()) return places;
     const remaining = places.filter(({ id }) => id !== place.id);
-    const photos = referencePhotos(place.attachments).slice(0, 12);
     if (!photos.length) {
-      if (remaining.length !== places.length)
-        await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
+      await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
       return remaining.length === places.length ? places : remaining;
     }
-    const file = photos[0]?.file;
     const previous = places.find(({ id }) => id === place.id);
-    let cover = previous?.cover?.fileId === file?.id ? previous?.cover : undefined;
-    let nativeCover: PlacePhotos['nativeCover'];
-    const selected = photos[0];
-    if (selected && file?.thumbUrl && adapters.media.cover) {
-      const version = `${selected.id}:${selected.rowVersion}:${file.sha256}`;
-      if (previous?.nativeCover && previous.nativeCover.version !== version)
-        await adapters.media.cover(connection, { place: place.id, forget: true }).catch(() => {});
-      const measure = measureImage('cover');
-      const url = await adapters.media
-        .cover(connection, {
-          place: place.id,
-          file: file.id,
-          version,
-          fetch: true,
-        })
-        .catch(() => undefined);
-      measure(1, 0);
-      if (url) {
-        nativeCover = { fileId: file.id, version };
-        cover = undefined;
-      }
-    }
-    if (!file?.thumbUrl && previous?.nativeCover)
-      await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
-    if (!adapters.media.cover && !cover && file?.thumbUrl && adapters.media.readThumbnail) {
-      const jpeg = await adapters.media
-        .readThumbnail(connection, file.thumbUrl)
-        .catch(() => undefined);
-      if (jpeg && jpeg.length <= 54_616) cover = { fileId: file.id, jpeg };
-    }
-    if (!isCurrent()) {
-      if (nativeCover)
-        await adapters.media.cover?.(connection, { place: place.id, forget: true }).catch(() => {});
-      return places;
-    }
+    const stillAttached = (id: string) => photos.some((photo) => photo.file?.id === id);
+    const nativeCover =
+      downloaded ??
+      (previous?.nativeCover && stillAttached(previous.nativeCover.fileId)
+        ? previous.nativeCover
+        : undefined);
+    const cover = nativeCover
+      ? undefined
+      : (thumbnail ??
+        (previous?.cover && stillAttached(previous.cover.fileId) ? previous.cover : undefined));
     return [
       {
         id: place.id,
@@ -167,6 +165,7 @@ export async function loadPlaceWithPhotoCache(
   try {
     const place = await request();
     if (isCurrent() && place?.id === id && Array.isArray(place.attachments)) {
+      read.place = place;
       save = rememberPlacePhotos(
         connection,
         adapters,
@@ -219,8 +218,13 @@ export async function refreshPlacePhotoCache(
   reload: (id: string) => Promise<unknown>,
 ) {
   // A pending detail response must still belong to the refreshed inventory.
-  for (const read of placeReads.get(connection.id)?.values() ?? []) read.inScope = keep;
-  await prunePlacePhotos(connection, adapters, keep);
+  const invalidated: Promise<void>[] = [];
+  for (const [id, read] of placeReads.get(connection.id) ?? []) {
+    read.inScope = keep;
+    if (read.place && !keep(read.place))
+      invalidated.push(forgetPlacePhotos(connection, adapters, id));
+  }
+  await Promise.all([...invalidated, prunePlacePhotos(connection, adapters, keep)]);
   const cached = await read(connection, adapters);
   await Promise.allSettled(cached.map(({ id }) => reload(id)));
 }

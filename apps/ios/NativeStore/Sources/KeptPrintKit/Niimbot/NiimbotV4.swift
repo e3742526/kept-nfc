@@ -57,7 +57,7 @@ struct NiimbotFrames {
     }
 }
 
-public struct NiimbotPage {
+public struct NiimbotPage: Sendable {
     public static let maximumWidth = 567
     public static let maximumHeight = 591
     public static let maximumPages = 40
@@ -234,8 +234,10 @@ struct NiimbotV4 {
                 if let last = transport.lastReceivedRow, last != page.height - 1 {
                     throw NiimbotError.rejected
                 }
-                completed = try await awaitPage((index + 1) * copies, completed: completed, copies: copies)
-                progress(completed)
+                try await awaitPage((index + 1) * copies, completed: completed, copies: copies) { count in
+                    completed = count
+                    progress(count)
+                }
             }
         } catch {
             if started {
@@ -258,15 +260,20 @@ struct NiimbotV4 {
         }
     }
 
-    private func awaitPage(_ target: Int, completed: Int, copies: Int) async throws -> Int {
+    private func awaitPage(_ target: Int, completed: Int, copies: Int, progress: (Int) -> Void) async throws {
         // Multiple copies upload one image. Give the feed time for the selected quantity.
         let deadline = ProcessInfo.processInfo.systemUptime + 25 + Double(copies - 1) * 4
+        var last = completed
         while ProcessInfo.processInfo.systemUptime < deadline {
             let status = try await optional(0xA3, [1], 0xB3)
             if status.count >= 4 {
                 let page = (Int(status[0]) << 8) | Int(status[1])
                 guard page >= completed, page <= target else { throw NiimbotError.rejected }
-                if page == target { return page }
+                if page > last {
+                    last = page
+                    progress(page)
+                }
+                if page == target { return }
             }
             try await Task.sleep(nanoseconds: 150_000_000)
         }

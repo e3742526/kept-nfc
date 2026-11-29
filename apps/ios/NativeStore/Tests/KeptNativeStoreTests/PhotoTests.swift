@@ -95,8 +95,8 @@ final class PhotoTests: XCTestCase {
         let metadata = StagedOriginal(id: file, name: "source.jpg", mime: "image/jpeg", role: "photo", bytes: expected.count)
         do {
             let outbox = try Outbox(root: outboxRoot)
-            try outbox.stageFile(context: scope, draft: draft, file: file, from: source)
-            try outbox.stageFile(context: scope, draft: draft, file: file, from: source)
+            XCTAssertEqual(try outbox.stageFile(context: scope, draft: draft, file: file, from: source), expected.count)
+            XCTAssertEqual(try outbox.stageFile(context: scope, draft: draft, file: file, from: source), expected.count)
             let other = root.appendingPathComponent("other.jpg")
             try photo(at: other, width: 90)
             XCTAssertThrowsError(try outbox.stageFile(context: scope, draft: draft, file: file, from: other))
@@ -195,7 +195,7 @@ final class PhotoTests: XCTestCase {
         XCTAssertNotNil(retained)
     }
 
-    func testCoverReopensAndReplacementRevokesOldToken() async throws {
+    func testCoverReopensAndPreviousVersionStaysReadableUntilInvalidated() async throws {
         let sample = root.appendingPathComponent("sample.jpg")
         try photo(at: sample, width: 80, height: 60)
         let bytes = try Data(contentsOf: sample)
@@ -214,15 +214,44 @@ final class PhotoTests: XCTestCase {
         XCTAssertEqual(cached.0, bytes)
         let newToken = try await reopened.coverToken(scope: scope, place: place, version: "two", data: bytes)
         XCTAssertNotEqual(newToken, firstToken)
-        let removed = try await reopened.coverToken(scope: scope, place: place, version: "one")
-        XCTAssertNil(removed)
-        let generation = await reopened.coverGeneration
-        try await reopened.clear(scope: scope)
-        do {
-            _ = try await reopened.coverToken(scope: scope, place: place, version: "two", data: bytes, generation: generation)
-            XCTFail("a download started before logout was stored after logout")
-        } catch { XCTAssertEqual(error as? OutboxError, .missing) }
-        let signedOut = try await reopened.coverToken(scope: scope, place: place, version: "two")
-        XCTAssertNil(signedOut)
+        let previous = try await reopened.coverToken(scope: scope, place: place, version: "one")
+        XCTAssertEqual(previous, firstToken)
+        try await reopened.forgetCover(scope: scope, place: place)
+        for version in ["one", "two"] {
+            let removed = try await reopened.coverToken(scope: scope, place: place, version: version)
+            XCTAssertNil(removed)
+        }
+    }
+
+    func testCoverDownloadCannotRepopulateAfterInvalidation() async throws {
+        let sample = root.appendingPathComponent("sample.jpg")
+        try photo(at: sample, width: 80, height: 60)
+        let bytes = try Data(contentsOf: sample)
+        let files = PhotoFiles(root: root.appendingPathComponent("images"))
+        let scope = self.scope
+        let place = UUID()
+        for signedOut in [false, true] {
+            let (started, begin) = AsyncStream<Void>.makeStream()
+            let (released, finish) = AsyncStream<Void>.makeStream()
+            let download = Task {
+                try await files.fetchCoverToken(scope: scope, place: place, version: "old") {
+                    begin.yield(())
+                    begin.finish()
+                    for await _ in released { break }
+                    return bytes
+                }
+            }
+            for await _ in started { break }
+            if signedOut { try await files.clear(scope: scope) }
+            else { try await files.forgetCover(scope: scope, place: place) }
+            finish.yield(())
+            finish.finish()
+            do {
+                _ = try await download.value
+                XCTFail("Invalidated cover download succeeded")
+            } catch { XCTAssertEqual(error as? OutboxError, .missing) }
+            let token = try await files.coverToken(scope: scope, place: place, version: "old")
+            XCTAssertNil(token)
+        }
     }
 }

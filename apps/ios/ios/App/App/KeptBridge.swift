@@ -386,11 +386,20 @@ enum KeptHTTP {
         return (bytes, http)
     }
 
-    static func downloadMedia(_ location: String, from origin: URL) async throws -> URL {
+    static func mediaURL(_ location: String, from origin: URL) throws -> URL {
         guard let url = URL(string: location, relativeTo: origin)?.absoluteURL,
-              url.user == nil, url.password == nil,
-              url.scheme == "https" || (url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port)
+              url.user == nil, url.password == nil
         else { throw KeptNativeError.invalidRequest }
+        if url.scheme == "https" { return url }
+        #if DEBUG
+        if url.scheme == "http", url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
+           let host = url.host, ["localhost", "127.0.0.1"].contains(host) { return url }
+        #endif
+        throw KeptNativeError.invalidRequest
+    }
+
+    static func downloadMedia(_ location: String, from origin: URL) async throws -> URL {
+        let url = try mediaURL(location, from: origin)
         let (file, response) = try await session.download(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             try? FileManager.default.removeItem(at: file)
@@ -715,6 +724,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @MainActor private let match = KeptMatchFeedback()
     @MainActor private lazy var preview = KeptPreview()
     @MainActor private lazy var niimbot = NiimbotBluetooth()
+    @MainActor private var preparingPrint: Task<(pages: [NiimbotPage], copies: Int, density: Int), Error>?
 
     private static let mimeExtensions = [
         "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic",
@@ -743,14 +753,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         notifyListeners("keptLink", data: [:])
     }
 
-    @objc private func appDidEnterBackground() {
-        Task { @MainActor in
-            // The Core NFC system sheet can temporarily take focus while the app is still foregrounded.
-            guard UIApplication.shared.applicationState == .background else { return }
-            self.nfc?.interruptForBackground()
-            self.niimbot.cancel()
-            self.notifyListeners("appState", data: ["active": false])
-        }
+    @MainActor @objc private func appDidEnterBackground() {
+        nfc?.interruptForBackground()
+        stopPrinting()
+        notifyListeners("appState", data: ["active": false])
     }
 
     @objc private func appDidBecomeActive() {
@@ -782,6 +788,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             if let user = connection.appleUser, await self.appleCredentialWasRevoked(user) {
                 if try KeptKeychain.read() == connection {
                     try KeptKeychain.delete()
+                    self.cancelSessionWork()
                     try? await KeptPhotos.files.clear(scope: connection.id)
                     try? await self.store.use { try $0.clearCache(context: connection.id) }
                     let request = try KeptHTTP.request(
@@ -836,10 +843,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func disconnect(_ call: CAPPluginCall) {
         run(call) {
             let connection = try KeptKeychain.read()
-            self.pendingScan = nil
-            for task in self.visualUploads.values { task.cancel() }
-            self.nfc?.cancel()
-            self.niimbot.cancel()
+            self.cancelSessionWork()
             try KeptKeychain.delete()
             self.loggedAuthorizedRequest = false
             var revoked = true
@@ -1319,19 +1323,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func readThumbnail(_ call: CAPPluginCall) {
         run(call) {
             let connection = try self.requireConnection(call)
-            guard let raw = call.getString("url"),
-                  let url = URL(string: raw, relativeTo: connection.origin)?.absoluteURL,
-                  url.scheme == "https", url.user == nil, url.password == nil
-            else { throw KeptNativeError.invalidRequest }
-            let limit = 40 * 1024
-            let (bytes, response) = try await KeptHTTP.stream(URLRequest(url: url))
-            guard response.statusCode == 200, response.expectedContentLength <= Int64(limit)
-            else { throw KeptNativeError.invalidRequest }
-            var data = Data()
-            for try await byte in bytes {
-                guard data.count < limit else { throw KeptNativeError.invalidRequest }
-                data.append(byte)
-            }
+            guard let raw = call.getString("url") else { throw KeptNativeError.invalidRequest }
+            let url = try KeptHTTP.mediaURL(raw, from: connection.origin)
+            let data = try await Self.smallThumbnail(url)
             guard data.starts(with: [0xff, 0xd8, 0xff]), try KeptKeychain.read() == connection
             else { throw KeptNativeError.invalidRequest }
             call.resolve(["data": data.base64EncodedString()])
@@ -1366,20 +1360,50 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func printNiimbot(_ call: CAPPluginCall) {
         run(call) {
-            _ = try self.requireConnection(call)
+            let connection = try self.requireConnection(call)
+            guard self.preparingPrint == nil else { throw NiimbotError.busy }
+            guard UIApplication.shared.applicationState != .background else {
+                call.resolve(["state": "cancelled", "completed": 0])
+                return
+            }
             guard let id = call.getString("deviceId").flatMap(UUID.init(uuidString:)),
                   let pages = call.getArray("pages")
             else { throw NiimbotError.invalidImage }
-            // The web layout sends dot pages; they are rasterized here, before the printer is
-            // touched, so a bad page fails the job before anything prints.
-            let job = try NiimbotJobRequest.decode([
+            let request: [String: Any] = [
                 "width": call.getInt("width") ?? 0, "height": call.getInt("height") ?? 0,
                 "copies": call.getInt("copies") ?? 0, "density": call.getInt("density") ?? 0,
-                "pages": Self.plainJSON(pages),
-            ] as [String: Any])
-            let rasters = try await Task.detached(priority: .userInitiated) { try job.rasterize() }.value
-            let result = try await self.niimbot.print(id, pages: rasters, copies: job.copies, density: job.density) {
-                self.notifyListeners("niimbotProgress", data: ["completed": $0, "total": $1])
+                "pages": pages,
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: request) else { throw NiimbotError.invalidImage }
+            let preparation = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                let job = try NiimbotJobRequest.decode(json: data)
+                return (pages: try job.rasterize(), copies: job.copies, density: job.density)
+            }
+            // Hold the slot until transmission ends. Cancellation can reach both phases.
+            self.preparingPrint = preparation
+            defer { self.preparingPrint = nil }
+            let job: (pages: [NiimbotPage], copies: Int, density: Int)
+            do {
+                job = try await preparation.value
+            } catch {
+                if preparation.isCancelled {
+                    call.resolve(["state": "cancelled", "completed": 0])
+                    return
+                }
+                if error is PrintKitError { throw NiimbotError.invalidImage }
+                throw error
+            }
+            guard !preparation.isCancelled, UIApplication.shared.applicationState != .background else {
+                call.resolve(["state": "cancelled", "completed": 0])
+                return
+            }
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            let jobId = call.getString("jobId")
+            let result = try await self.niimbot.print(id, pages: job.pages, copies: job.copies, density: job.density) {
+                var progress: JSObject = ["completed": $0, "total": $1]
+                if let jobId { progress["jobId"] = jobId }
+                self.notifyListeners("niimbotProgress", data: progress)
             }
             call.resolve(["state": result.state.rawValue, "completed": result.completed])
         }
@@ -1388,9 +1412,21 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func cancelNiimbot(_ call: CAPPluginCall) {
         run(call) {
             _ = try self.requireConnection(call)
-            self.niimbot.cancel()
+            self.stopPrinting()
             call.resolve()
         }
+    }
+
+    @MainActor private func stopPrinting() {
+        preparingPrint?.cancel()
+        niimbot.cancel()
+    }
+
+    @MainActor private func cancelSessionWork() {
+        pendingScan = nil
+        for task in visualUploads.values { task.cancel() }
+        nfc?.cancel()
+        stopPrinting()
     }
 
     @objc func thermalPdf(_ call: CAPPluginCall) {
@@ -1398,13 +1434,19 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             let connection = try self.requireConnection(call)
             // The PDF is drawn here from the dot pages: the web side sends no PDF bytes.
             guard let object = call.getObject("document"),
-                  let document = try? ThermalDocument.decode(Self.plainJSON(object))
+                  let payload = try? JSONSerialization.data(withJSONObject: object)
             else { throw KeptNativeError.invalidRequest }
             let title = String((call.getString("title") ?? "SheepKeep").prefix(100))
-            let render: @Sendable () throws -> Data = { try ThermalPDF.render(document, title: title) }
+            let render: @Sendable () throws -> Data = {
+                guard let document = try? ThermalDocument.decode(json: payload) else { throw KeptNativeError.invalidRequest }
+                return try ThermalPDF.render(document, title: title)
+            }
             if call.getBool("share") == true {
-                try await self.shareProtectedPDF(filename: "SheepKeep-thermal-labels.pdf", connection: connection, render: render)
-                call.resolve(["outcome": "shared"])
+                try await self.shareProtectedPDF(filename: "SheepKeep-thermal-labels.pdf", connection: connection, render: render) {
+                    completed, error in
+                    if let error { call.reject(error.localizedDescription) }
+                    else { call.resolve(["outcome": completed ? "shared" : "cancelled"]) }
+                }
                 return
             }
             let data = try await Task.detached(priority: .userInitiated) { try render() }.value
@@ -1438,15 +1480,6 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Capacitor values as Foundation JSON, for KeptPrintKit's decoders.
-    private static func plainJSON(_ value: JSValue) -> Any {
-        switch value {
-        case let object as JSObject: return object.mapValues(plainJSON)
-        case let array as JSArray: return array.map(plainJSON)
-        default: return value
-        }
-    }
-
     @objc func shareLabelPdf(_ call: CAPPluginCall) {
         run(call) {
             let connection = try self.requireConnection(call)
@@ -1466,9 +1499,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 page = CGRect(x: 0, y: 0, width: widthMm * 72 / 25.4, height: heightMm * 72 / 25.4)
             }
             let label = KeptLabelPDF.Label(code: code, name: name, url: url)
-            try await self.shareProtectedPDF(filename: "SheepKeep-\(code).pdf", connection: connection) {
+            try await self.shareProtectedPDF(filename: "SheepKeep-\(code).pdf", connection: connection, render: {
                 try KeptLabelPDF.single(label, page: page)
-            }
+            })
             call.resolve()
         }
     }
@@ -1489,15 +1522,16 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 else { throw KeptNativeError.invalidRequest }
                 return KeptLabelPDF.Label(code: code, name: String((entry["name"] as? String ?? "").prefix(200)), url: url)
             }
-            try await self.shareProtectedPDF(filename: "SheepKeep-label-sheet.pdf", connection: connection) {
+            try await self.shareProtectedPDF(filename: "SheepKeep-label-sheet.pdf", connection: connection, render: {
                 try KeptLabelPDF.sheet(labels, columns: columns, rows: rows)
-            }
+            })
             call.resolve()
         }
     }
 
     @MainActor private func shareProtectedPDF(
-        filename: String, connection: KeptConnection, render: @escaping @Sendable () throws -> Data
+        filename: String, connection: KeptConnection, render: @escaping @Sendable () throws -> Data,
+        completion: ((Bool, Error?) -> Void)? = nil
     ) async throws {
         guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
         let file = try await Task.detached(priority: .userInitiated) {
@@ -1519,8 +1553,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         activity.popoverPresentationController?.sourceView = controller.view
         activity.popoverPresentationController?.sourceRect = CGRect(
             x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
-        activity.completionWithItemsHandler = { _, _, _, _ in
+        activity.completionWithItemsHandler = { _, completed, _, error in
             Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
+            completion?(completed, error)
         }
         controller.present(activity, animated: true)
     }
@@ -1691,6 +1726,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             }
             catch KeptNativeError.invalidVisualPhoto {
                 call.reject(KeptNativeError.invalidVisualPhoto.localizedDescription, "invalid_visual_photo")
+            }
+            catch let error as CaptureAIError {
+                call.reject("Capture AI request did not complete.", error.rawValue)
             }
             catch let error as NiimbotError { call.reject("Bluetooth printer operation failed.", "niimbot_" + error.rawValue) }
             catch let error as URLError { call.reject("Could not connect to SheepKeep.", "network", error) }

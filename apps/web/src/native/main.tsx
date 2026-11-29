@@ -56,6 +56,7 @@ import {
   type CompletionState,
   type Connection,
   nativeErrorCode,
+  type PhotoInput,
   type StorageStats,
   type TagReading,
 } from './bridge';
@@ -95,6 +96,7 @@ import {
   syncOutbox,
 } from './outbox';
 import { applyPalette, type PaletteId, setPalette, usePalette } from './palette';
+import { releasePhoto } from './photo-input';
 import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 import {
   readLastAddDestination,
@@ -158,7 +160,7 @@ type Screen =
       location?: string;
       fromRecord?: boolean;
       name?: string;
-      initialPhoto?: File;
+      initialPhoto?: PhotoInput;
       upc?: string;
       /** A blank NFC tag from Scan, ready to be written as the new item's label. */
       blankTag?: TagReading;
@@ -862,9 +864,11 @@ export function Inventory({
   const running = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
   const canLeaveCapture = useRef<() => Promise<boolean>>(null);
+  const pendingCameraPhoto = useRef<PhotoInput | undefined>(undefined);
   const searchRef = useRef<HTMLDivElement>(null);
   const pushScreen = (next: Screen) => {
-    backStack.current = [...backStack.current.slice(-9), screen];
+    const previous = screen.kind === 'capture' ? { ...screen, initialPhoto: undefined } : screen;
+    backStack.current = [...backStack.current.slice(-9), previous];
     setScreen(next);
   };
   const addToBox = (destination: Destination) =>
@@ -888,11 +892,29 @@ export function Inventory({
     backStack.current = [];
     setScreen({ kind: 'home' });
   };
+  const consumeCameraPhoto = (photo: PhotoInput) => {
+    if (pendingCameraPhoto.current === photo) pendingCameraPhoto.current = undefined;
+    setScreen((current) =>
+      current.kind === 'capture' && current.initialPhoto === photo
+        ? { ...current, initialPhoto: undefined }
+        : current,
+    );
+  };
   useEffect(() => {
-    if (screen.kind !== 'capture' || !screen.initialPhoto) return;
-    // The form owns the photo after mounting. Keep it out of subsequent Back navigation.
-    setScreen((current) => (current === screen ? { ...screen, initialPhoto: undefined } : current));
-  }, [screen]);
+    const photo = pendingCameraPhoto.current;
+    if (photo && (screen.kind !== 'capture' || screen.initialPhoto !== photo)) {
+      pendingCameraPhoto.current = undefined;
+      releasePhoto(adapters.images, connection, photo);
+    }
+  }, [adapters.images, connection, screen]);
+  useEffect(
+    () => () => {
+      const photo = pendingCameraPhoto.current;
+      pendingCameraPhoto.current = undefined;
+      if (photo) releasePhoto(adapters.images, connection, photo);
+    },
+    [adapters.images, connection],
+  );
   const resetBrowseFilters = (mode: typeof browseDefaults.mode, q = '') => {
     setBrowseFilters((previous) => ({
       ...browseDefaults,
@@ -1834,7 +1856,10 @@ export function Inventory({
               onAddManually={() => pushScreen({ kind: 'capture' })}
               onAddToBin={() => openBrowse('bins')}
               onAddToBox={addToBox}
-              onAddWithCamera={(initialPhoto) => pushScreen({ kind: 'capture', initialPhoto })}
+              onAddWithCamera={(initialPhoto) => {
+                pendingCameraPhoto.current = initialPhoto;
+                pushScreen({ kind: 'capture', initialPhoto });
+              }}
               onLabels={() => pushScreen({ kind: 'labelSheets' })}
               onReview={() => pushScreen({ kind: 'batches' })}
               onOpen={open}
@@ -2100,6 +2125,7 @@ export function Inventory({
           location={screen.location}
           initialName={screen.name}
           initialPhoto={screen.initialPhoto}
+          onInitialPhotoConsumed={consumeCameraPhoto}
           initialUpc={screen.upc}
           initialNfcDraft={screen.nfcDraft}
           blankTag={screen.blankTag}

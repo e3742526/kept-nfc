@@ -111,7 +111,12 @@ describe('native photo search', () => {
     await screen.findByRole('button', { name: 'Cancel' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => completeUpload(uploaded));
-    expect(adapter.upload).toHaveBeenCalledWith(connection, image, locationId);
+    expect(adapter.upload).toHaveBeenCalledWith(
+      connection,
+      image,
+      locationId,
+      expect.any(AbortSignal),
+    );
     expect(adapter.search).not.toHaveBeenCalled();
     expect(adapter.cancel).toHaveBeenCalledWith(connection, uploaded.inputId);
   });

@@ -177,6 +177,7 @@ final class RenderTests: XCTestCase {
         refused { $0["dpi"] = 300 } // The dot grid no longer matches the physical page.
         refused { $0["pages"] = [] }
         refused { $0["pages"] = [["ink": [-1, 0, 1, 1], "text": []]] }
+        refused { $0["pages"] = [["ink": [Int.max, 0, 1, 1], "text": []]] }
         refused { $0["pages"] = [["ink": [0, 0, 1], "text": []]] }
         refused { $0["pages"] = [["ink": [], "text": [["value": "x", "x": 0, "y": 0, "size": 9, "rotate": 45]]]] }
         refused { $0["pages"] = [["ink": [0.5, 0, 1, 1], "text": []]] }

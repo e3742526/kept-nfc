@@ -35,6 +35,11 @@ public actor PhotoFiles {
         var users: Set<UUID>
     }
 
+    private struct CoverLocation: Hashable {
+        let scope: String
+        let place: UUID
+    }
+
     private let root: URL
     private let fs = FileManager.default
     private let diskLimit: Int
@@ -42,7 +47,7 @@ public actor PhotoFiles {
     private var exports: [UUID: (scope: String, image: Export)] = [:]
     private var rendering: [Preview: Render] = [:]
     private var prepared = false
-    public private(set) var coverGeneration = UUID()
+    private var coverDownloads: [CoverLocation: UUID] = [:]
 
     public init(root: URL, diskLimit: Int = 32 * 1024 * 1024) {
         self.root = root
@@ -86,7 +91,7 @@ public actor PhotoFiles {
               mime.hasPrefix("image/"), sources.count < 40,
               sources.values.reduce(size, { $0 + $1.asset.size }) <= 500 * 1024 * 1024
         else { throw OutboxError.invalid }
-        try protect(url)
+        do { try protect(url) } catch { throw mapStorageError(error) }
         let info = PhotoProcessor.info(url)
         let asset = Asset(id: id, name: String(name.prefix(120)), size: size, mime: info?.mime ?? mime, info: info)
         sources[id] = Source(scope: scope, asset: asset, url: url)
@@ -226,10 +231,7 @@ public actor PhotoFiles {
         cache.appendingPathComponent("cover-\(digest(scope))-\(place.uuidString)-\(digest(version))")
     }
 
-    public func coverToken(
-        scope: String, place: UUID, version: String, data: Data? = nil, generation: UUID? = nil
-    ) throws -> UUID? {
-        guard generation == nil || generation == coverGeneration else { throw OutboxError.missing }
+    public func coverToken(scope: String, place: UUID, version: String, data: Data? = nil) throws -> UUID? {
         try prepare()
         let path = coverPath(scope: scope, place: place, version: version)
         if let data {
@@ -240,8 +242,7 @@ public actor PhotoFiles {
             try data.write(to: partial)
             try protect(partial)
             if !fs.fileExists(atPath: path.path) { try fs.moveItem(at: partial, to: path) }
-            let stem = "cover-\(digest(scope))-\(place.uuidString)-"
-            try removeCovers(prefix: stem, keeping: path)
+            // The WebView may still reference the previous version while a refresh is pending.
             try trim(keeping: path)
         }
         guard fs.fileExists(atPath: path.path) else { return nil }
@@ -253,7 +254,21 @@ public actor PhotoFiles {
         return try export(.cover(path), scope: scope)
     }
 
+    public func fetchCoverToken(
+        scope: String, place: UUID, version: String, download: @Sendable () async throws -> Data
+    ) async throws -> UUID? {
+        let location = CoverLocation(scope: scope, place: place)
+        let request = UUID()
+        coverDownloads[location] = request
+        defer { if coverDownloads[location] == request { coverDownloads[location] = nil } }
+        if let cached = try coverToken(scope: scope, place: place, version: version) { return cached }
+        let data = try await download()
+        guard coverDownloads[location] == request else { throw OutboxError.missing }
+        return try coverToken(scope: scope, place: place, version: version, data: data)
+    }
+
     public func forgetCover(scope: String, place: UUID) throws {
+        coverDownloads[CoverLocation(scope: scope, place: place)] = nil
         try prepare()
         try removeCovers(prefix: "cover-\(digest(scope))-\(place.uuidString)-")
     }
@@ -270,21 +285,21 @@ public actor PhotoFiles {
     }
 
     public func clear(scope: String) throws {
-        coverGeneration = UUID()
+        coverDownloads = coverDownloads.filter { $0.key.scope != scope }
         for (id, source) in sources where source.scope == scope { release(id, scope: scope) }
         exports = exports.filter { $0.value.scope != scope }
         try prepare()
         try removeCovers(prefix: "cover-\(digest(scope))-")
     }
 
-    private func removeCovers(prefix: String, keeping: URL? = nil) throws {
+    private func removeCovers(prefix: String) throws {
         for path in try fs.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
-            where path.lastPathComponent.hasPrefix(prefix) && path.lastPathComponent != keeping?.lastPathComponent {
+            where path.lastPathComponent.hasPrefix(prefix) {
             try fs.removeItem(at: path)
         }
         exports = exports.filter { _, entry in
             if case .cover(let path) = entry.image {
-                return path.lastPathComponent == keeping?.lastPathComponent || !path.lastPathComponent.hasPrefix(prefix)
+                return !path.lastPathComponent.hasPrefix(prefix)
             }
             return true
         }

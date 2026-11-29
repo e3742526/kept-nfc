@@ -745,7 +745,7 @@ export function RecordScreen({
       const key = newId();
       const capped = 'assetId' in file ? file : await capForUpload(file);
       try {
-        const mime = await stageOriginal(connection, adapters, key, key, capped, true);
+        const { mime } = await stageOriginal(connection, adapters, key, key, capped, true);
         const uploaded = await adapters.transport.uploadOriginal(connection, {
           id: key,
           file: key,

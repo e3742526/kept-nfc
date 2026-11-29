@@ -110,7 +110,7 @@ export function NativePlacePhotos({
         upload: async (file, key) => {
           const capped = 'assetId' in file ? file : await capForUpload(file);
           try {
-            const mime = await stageOriginal(connection, adapters, key, key, capped, true);
+            const { mime } = await stageOriginal(connection, adapters, key, key, capped, true);
             return await transport.uploadOriginal(connection, {
               id: key,
               file: key,

@@ -368,9 +368,12 @@ export function VisualSearchScreen({
         let input: { text: string } | { inputId: string };
         if ('photo' in query) {
           stage = 'photo';
-          const { inputId } = await ('assetId' in query.photo
-            ? adapter.upload(connection, query.photo, locationId, work.controller.signal)
-            : adapter.upload(connection, query.photo, locationId));
+          const { inputId } = await adapter.upload(
+            connection,
+            query.photo,
+            locationId,
+            work.controller.signal,
+          );
           work.inputId = inputId;
           input = { inputId };
           stage = 'search';

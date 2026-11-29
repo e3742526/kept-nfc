@@ -8804,6 +8804,7 @@ msgid "Could not open this pending original."
 msgstr "Could not open this pending original."
 
 #: src/native/found-item.tsx
+#: src/native/home.tsx
 msgid "Could not read these photos. Try choosing them again."
 msgstr "Could not read these photos. Try choosing them again."
 
@@ -8815,6 +8816,10 @@ msgstr "Could not save settings."
 #: src/native/capture-ai.tsx
 msgid "Could not save the photo AI default. Try again."
 msgstr "Could not save the photo AI default. Try again."
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Could not save the print result. Check the output before reprinting."
+msgstr "Could not save the print result. Check the output before reprinting."
 
 #: src/native/main.tsx
 msgid "Could not search SheepKeep. Try again."
@@ -35033,6 +35038,8 @@ msgstr "Your insurance report is ready"
 
 #: src/native/capture-form.tsx
 #: src/native/found-item.tsx
+#: src/native/home.tsx
+#: src/native/photo-details.tsx
 msgid "Your iPhone storage is full. Free up space and try again."
 msgstr "Your iPhone storage is full. Free up space and try again."
 

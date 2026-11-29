@@ -154,6 +154,24 @@ it('verifies the selected model, then retries an interrupted offline job with th
     ),
   );
 
+  print.mockImplementationOnce(async () => {
+    vi.spyOn(printStore.jobs, 'where').mockImplementationOnce(() => {
+      throw new Error('IndexedDB write failed');
+    });
+    return { state: 'completed', completed: 1 };
+  });
+  const reprintButton = screen.getByRole('button', { name: 'Print on B1 Pro' });
+  await waitFor(() => expect(reprintButton).toBeEnabled());
+  await user.click(reprintButton);
+  expect(
+    await screen.findByText('Could not save the print result. Check the output before reprinting.'),
+  ).toBeVisible();
+  expect(screen.queryByText(/Print completion is uncertain/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Print on B1 Pro' }));
+  const reprint = await screen.findByRole('alertdialog', { name: 'Print these labels again?' });
+  await user.click(within(reprint).getByRole('button', { name: 'Cancel' }));
+  expect(print).toHaveBeenCalledTimes(4);
+
   const calibration = screen.getByRole('button', { name: 'Prepare calibration print' });
   await waitFor(() => expect(calibration).toBeEnabled());
   await user.click(calibration);

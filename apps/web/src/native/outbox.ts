@@ -17,6 +17,7 @@ import { ApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, BuiltinPlaceKind, Page, PlaceView } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
+import { capForUpload } from '@/camera/image';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type {
   Capture,
@@ -269,7 +270,7 @@ export async function stageOriginal(
   fileId: string,
   file: Blob | Exclude<PhotoInput, File>,
   cover?: boolean,
-): Promise<string> {
+): Promise<{ mime: string; bytes: number }> {
   if (file.size <= 0 || file.size > mobileFileLimit) throw new Error('Invalid file size');
   const measure = measureImage('stage');
   if ('assetId' in file) {
@@ -293,7 +294,7 @@ export async function stageOriginal(
   } finally {
     measure(calls, bridgeBytes);
   }
-  return file.type;
+  return { mime: file.type, bytes: file.size };
 }
 
 export async function saveOnPhone(
@@ -312,6 +313,7 @@ export async function saveOnPhone(
   const id = staged?.id ?? newId();
   const takenAt = new Date().toISOString();
   const originals: OriginalMeta[] = [...(staged?.originals ?? [])];
+  const cover = fields.placePhoto ? true : undefined;
   const measure = measureImage('save');
   const payload = JSON.stringify({
     ...fields,
@@ -321,13 +323,14 @@ export async function saveOnPhone(
   try {
     for (const { file, role } of files) {
       const fileId = newId();
-      await stageOriginal(connection, adapters, id, fileId, file);
+      const source = cover && !('assetId' in file) ? await capForUpload(file) : file;
+      const { mime, bytes } = await stageOriginal(connection, adapters, id, fileId, source, cover);
       originals.push({
         id: fileId,
-        mime: file.type || 'application/octet-stream',
+        mime: mime || 'application/octet-stream',
         name: file.name.slice(0, 120),
         role,
-        bytes: file.size,
+        bytes,
       });
     }
     await adapters.outbox.save(connection, {

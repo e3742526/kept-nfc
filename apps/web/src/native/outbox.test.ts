@@ -93,7 +93,7 @@ it('preserves an offline replacement and its original when the cached version co
 
 it('stages a native photo by handle and keeps its original metadata in the durable capture', async () => {
   const { adapters } = makeInMemoryAdapters();
-  const nativeStage = vi.fn().mockResolvedValue('image/heic');
+  const nativeStage = vi.fn();
   const stage = vi.spyOn(adapters.outbox, 'stage');
   adapters.images = {
     capabilities: vi.fn(),
@@ -105,6 +105,7 @@ it('stages a native photo by handle and keeps its original metadata in the durab
     release: vi.fn(),
   };
   const photo = { assetId: newId(), name: 'drill.heic', type: 'image/heic', size: 2_459_284 };
+  nativeStage.mockResolvedValueOnce({ mime: photo.type, bytes: photo.size });
   const id = await saveOnPhone(
     connection,
     { locationId: newId(), name: 'Drill' },
@@ -116,6 +117,25 @@ it('stages a native photo by handle and keeps its original metadata in the durab
   expect(metadata).toMatchObject({ name: photo.name, mime: photo.type, bytes: photo.size });
   expect(nativeStage).toHaveBeenCalledWith(connection, photo, id, metadata?.id, undefined);
   expect(stage).not.toHaveBeenCalled();
+
+  nativeStage.mockResolvedValueOnce({ mime: 'image/jpeg', bytes: 48_120 });
+  const placeCapture = await saveOnPhone(
+    connection,
+    { locationId: newId(), placeId: newId(), placePhoto: {}, name: 'Shelf' },
+    [{ file: photo, role: 'photo' }],
+    adapters,
+  );
+  const placeFile = (await adapters.outbox.list(connection)).find(
+    ({ capture }) => capture.id === placeCapture,
+  )?.capture.files[0]?.file;
+  expect(placeFile).toMatchObject({ name: photo.name, mime: 'image/jpeg', bytes: 48_120 });
+  expect(nativeStage).toHaveBeenLastCalledWith(
+    connection,
+    photo,
+    placeCapture,
+    placeFile?.id,
+    true,
+  );
 });
 
 function makeInMemoryAdapters(

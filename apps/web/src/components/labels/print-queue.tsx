@@ -56,6 +56,7 @@ export function PrintQueue({
   const [failure, setFailure] = useState<unknown>();
   const [scanNotice, setScanNotice] = useState('');
   const activeScan = useRef<AbortController | null>(null);
+  const inFlight = useRef(false);
   const queueVersion = useRef(0);
   const [stock, setStock] = useState('letter_writable_12');
   const [template, setTemplate] = useState<LabelPrintSettings['template']>('standard');
@@ -116,6 +117,8 @@ export function PrintQueue({
   useEffect(() => () => activeScan.current?.abort(), []);
 
   async function run(work: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setFailure(undefined);
     setScanNotice('');
@@ -124,12 +127,13 @@ export function PrintQueue({
     } catch (error) {
       setFailure(error);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
 
   function scanAndQueue() {
-    if (!scanLabel || scanLabel.disabled || busy || activeScan.current) return;
+    if (!scanLabel || scanLabel.disabled || inFlight.current || activeScan.current) return;
     const controller = new AbortController();
     activeScan.current = controller;
     void run(async () => {

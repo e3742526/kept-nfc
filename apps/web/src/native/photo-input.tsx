@@ -11,7 +11,10 @@ const capabilities = new WeakMap<Connection, Promise<ImageCapabilities>>();
 function photoCapabilities(images: PlatformImages, connection: Connection) {
   let result = capabilities.get(connection);
   if (!result) {
-    result = images.capabilities(connection);
+    result = images.capabilities(connection).catch((error: unknown) => {
+      capabilities.delete(connection);
+      throw error;
+    });
     capabilities.set(connection, result);
   }
   return result;
@@ -108,7 +111,7 @@ export function PhotoTrigger({
         if (files?.length) void Promise.resolve(onSelect(Array.from(files))).catch(onError);
       }}
     >
-      <Button {...button} />
+      <Button {...button} isDisabled={button.isDisabled || limit < 1} />
     </FileTrigger>
   );
 }

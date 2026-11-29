@@ -48,15 +48,18 @@ public enum PhotoProcessor {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
             throw OutboxError.invalid
         }
-        return try downsample(source, profile: profile)
+        return try downsample(source, profile: profile).image
     }
 
     public static func render(_ url: URL, to output: URL, profile: Profile) throws -> String {
-        let image = try image(url, profile: profile)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+            throw OutboxError.invalid
+        }
+        let (image, mime) = try downsample(source, profile: profile)
         let png = profile.preservesAlpha && hasAlpha(image)
         let type = png ? UTType.png : .jpeg
         // The historical upload cap outputs PNG for PNG inputs and JPEG for other input types.
-        let outputType = profile == .uploadCover ? (info(url)?.mime == "image/png" ? .png : .jpeg) : type
+        let outputType = profile == .uploadCover ? (mime == "image/png" ? .png : .jpeg) : type
         guard let writer = CGImageDestinationCreateWithURL(
             output as CFURL, outputType.identifier as CFString, 1, nil
         ) else { throw OutboxError.storage }
@@ -68,13 +71,24 @@ public enum PhotoProcessor {
         guard !bytes.isEmpty, bytes.count <= maxQueryBytes,
               let source = CGImageSourceCreateWithData(bytes as CFData, sourceOptions)
         else { throw OutboxError.invalid }
-        let image = try downsample(source, profile: .inference)
-        let output = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
-        else { throw OutboxError.storage }
-        try encode(image, with: writer, type: .jpeg, quality: Profile.inference.quality)
-        guard output.length <= maxJPEGBytes else { throw OutboxError.invalid }
-        return output as Data
+        let image = try downsample(source, profile: .inference).image
+        return try inferenceJPEG(image, maxBytes: maxJPEGBytes, qualities: [Profile.inference.quality])
+    }
+
+    public static func inferenceJPEG(_ url: URL, maxBytes: Int) throws -> Data {
+        try inferenceJPEG(image(url, profile: .inference), maxBytes: maxBytes,
+                          qualities: [Profile.inference.quality, 0.70, 0.55])
+    }
+
+    private static func inferenceJPEG(_ image: CGImage, maxBytes: Int, qualities: [Double]) throws -> Data {
+        for quality in qualities {
+            let output = NSMutableData()
+            guard let writer = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
+            else { throw OutboxError.storage }
+            try encode(image, with: writer, type: .jpeg, quality: quality)
+            if output.length <= maxBytes { return output as Data }
+        }
+        throw OutboxError.invalid
     }
 
     public static func sha256(_ url: URL) throws -> String {
@@ -100,7 +114,7 @@ public enum PhotoProcessor {
         return (index, Info(width: side.0, height: side.1, mime: mime))
     }
 
-    private static func downsample(_ source: CGImageSource, profile: Profile) throws -> CGImage {
+    private static func downsample(_ source: CGImageSource, profile: Profile) throws -> (image: CGImage, mime: String) {
         guard let metadata = properties(source) else { throw OutboxError.invalid }
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -110,7 +124,7 @@ public enum PhotoProcessor {
         ] as CFDictionary
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, metadata.index, options)
         else { throw OutboxError.invalid }
-        return image
+        return (image, metadata.info.mime)
     }
 
     private static func hasAlpha(_ image: CGImage) -> Bool {
