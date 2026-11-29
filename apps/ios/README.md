@@ -95,15 +95,18 @@ reprinting. Check edge clearance and alignment when trying another stock size.
   - `NFCLogic.swift`: Strict NDEF label URL validator (`NFCLabelValidation`: HTTPS scheme + the server's origin or its label address + `/l/<code>` with Crockford folding, or `/l/<numbered alias>`), `NFCRepeatDebouncer` (2.5 s cooldown), and the `NDEFRecordSnapshot` SHA-256 fingerprint.
 - **`apps/ios/ios/App/App` (Capacitor iOS Host & Swift Bridge):**
   - `KeptBridge.swift`: Privileged native Capacitor plugin registered only when the WKWebView loads the bundled `capacitor://localhost` / `app://` assets. Handles PKCE browser auth (`ASWebAuthenticationSession`), Keychain credentials (`KeptKeychain`), scoped native HTTP requests (`X-Kept-Native-Account`, `X-Kept-Native-Epoch`), raw file uploads (`X-Kept-Sha256`), `Outbox` actions, label PDF rendering off the main actor, Quick Look preview (`QLPreviewController`), and `UIApplication` background/active lifecycle observers.
-  - `KeptPhotos.swift`: the Photos, Files and camera pickers, and the `kept-image:` URL scheme that serves previews to the WebView only for the signed-in scope.
+  - `KeptPhotos.swift`: the Photos and Files pickers, plus the native camera picker when `KeptNativeCameraProfile` is enabled and a camera is available. The default still-camera path uses the WebView file input. Native previews use the signed-in scope of the `kept-image:` URL scheme. Live barcode scanning uses the WebView worker with a main-thread fallback. Vision reads still-image codes on native assets.
   - `KeptCaptureAI.swift`: photo AI through Apple Intelligence, the ChatGPT plan or the server. Natively held photos are prepared in Swift, so only their asset IDs cross the WebView bridge, and abandoned requests can be cancelled.
   - `KeptNFC.swift`: Foreground `NFCNDEFReaderSession` coordinator for `.read`, `.inspect`, `.write(url, expected:)`, and continuous `.find` mode with repeat debounce, multi-tag polling restart (`restartPolling`), background interruption cleanup, and `KeptMatchFeedback` (prepared `UINotificationFeedbackGenerator` / `UIImpactFeedbackGenerator`, a chime built once and played with `AVAudioPlayer` under `AVAudioSession` `.ambient`, and `UIAccessibility` VoiceOver announcements).
+
 - **`apps/web/src/native/` (Bundled Web UI & Platform Adapters):**
   - `vite.ios.ts`: Dedicated production bundle config building `apps/web/dist-ios` (synced into `apps/ios/ios/App/App/public`).
   - `adapters.ts`: `PlatformAdapters` + `NativePlatformProvider` + `capacitorAdapters` isolating native bridge calls from shared/mobile UI modules.
   - `outbox.ts`, `inventory.ts`, `labels.ts`: Replay engine (`deduplicatedFrom` canonical ID handling, post-upload attachment verification, `reviewSuggestions: true`), offline cache + filename-tokenized local search, strict label URL checking, and unresolved-when-offline Find semantics.
   - `photo-input.tsx`, `scan-decoder.ts`: native photo selection with a file-input fallback, and live code decoding in a worker with a main-thread fallback.
   - `main.tsx`, `home.tsx`, `record.tsx`, `capture-form.tsx`, `label-panel.tsx`, `native.css`: Home dashboard and phone navigation, **Add to this box** destination-locked capture, multi-photo and PDF attachment pickers, non-blocking AI review, Find target persistence, failure retargeting, and RTL-ready logical CSS. The interface currently ships in English.
+
+Production builds, integration checks and device acceptance procedures are in the [Phase 7C qualification report](../../docs/mvp1/ios-phase7c-final-verification.md).
 
 ---
 

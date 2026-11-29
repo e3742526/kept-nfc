@@ -937,6 +937,10 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
       async saveCache(conn, data) {
         cacheByContext.set(conn.id, data);
       },
+      async clearCache(conn) {
+        cacheByContext.delete(conn.id);
+        getKv(conn.id).delete('placePhotoCache');
+      },
       async getValue(conn, key) {
         return getKv(conn.id).get(key);
       },
@@ -2627,10 +2631,13 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
 
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Expected a photo picker');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Expected a photo picker');
+      return input;
+    });
     const photo = new File(['image bytes'], 'cables.jpg', { type: 'image/jpeg' });
     await user.upload(picker, photo);
     const description = screen.getByRole('textbox', { name: 'Description' });
@@ -2639,7 +2646,14 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(await screen.findByRole('button', { name: /AI provider/ }));
     await user.click(await screen.findByRole('option', { name: 'Apple Intelligence' }));
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
-    expect(ai.suggest).toHaveBeenLastCalledWith(expect.anything(), 'apple', photo, undefined, true);
+    expect(ai.suggest).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'apple',
+      photo,
+      undefined,
+      true,
+      expect.any(AbortSignal),
+    );
     expect(description).toHaveValue('My draft');
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
 
@@ -2654,6 +2668,7 @@ describe('KeptPhone mobile workflows', () => {
       photo,
       'fixture-vision',
       true,
+      expect.any(AbortSignal),
     );
     expect(description).toHaveValue('My draft');
     expect(await screen.findByText('Replaces: My draft')).toBeVisible();
@@ -3949,10 +3964,12 @@ describe('KeptPhone mobile workflows', () => {
         body: { variant: 'display' },
       },
     ]);
-    expect(chatGPTDetails).toHaveBeenCalledWith(expect.anything(), 'gpt-6.1-terra', {
-      urls: [`${origin}/f/signed-display.jpg`],
-      photo: undefined,
-    });
+    expect(chatGPTDetails).toHaveBeenCalledWith(
+      expect.anything(),
+      'gpt-6.1-terra',
+      { urls: [`${origin}/f/signed-display.jpg`], photo: undefined },
+      expect.any(AbortSignal),
+    );
     expect(photoDetails).not.toHaveBeenCalled();
     expect(
       await env.adapters.outbox.getValue(
@@ -5593,7 +5610,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(save).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['detail first', 'snapshot first'] as const)(
+  it.each(['detail first', 'detail write fails', 'snapshot first', 'location revoked'] as const)(
     'orders an inventory refresh and a record read when %s',
     async (order) => {
       const connection = {
@@ -5622,6 +5639,7 @@ describe('KeptPhone mobile workflows', () => {
           if (order === 'snapshot first') {
             snapshot.changes.things = snapshot.changes.things.filter(({ id }) => id !== env.boxId);
           }
+          if (order === 'location revoked') snapshot.locations = [];
         }
         if (path === inventoryPaths.thing(env.boxId)) {
           detailStarted.resolve();
@@ -5630,6 +5648,7 @@ describe('KeptPhone mobile workflows', () => {
         return response;
       };
       const saveCache = vi.spyOn(env.adapters.outbox, 'saveCache');
+      if (order === 'detail write fails') saveCache.mockRejectedValueOnce(new StorageFullError());
       const user = userEvent.setup();
       env.renderApp();
       try {
@@ -5637,20 +5656,23 @@ describe('KeptPhone mobile workflows', () => {
         await user.click(await screen.findByRole('button', { name: 'Browse' }));
         await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
         await detailStarted.promise;
-        if (order === 'detail first') {
+        const detailFirst = order === 'detail first' || order === 'detail write fails';
+        if (detailFirst) {
           await act(async () => releaseDetail.resolve());
           await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(1));
           await act(async () => releaseSnapshot.resolve());
           await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(2));
         } else {
           await act(async () => releaseSnapshot.resolve());
-          await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(1));
+          const writes = order === 'location revoked' ? 2 : 1;
+          await waitFor(() => expect(saveCache).toHaveBeenCalledTimes(writes));
           await act(async () => releaseDetail.resolve());
-          expect(saveCache).toHaveBeenCalledTimes(1);
+          expect(saveCache).toHaveBeenCalledTimes(writes);
+          if (order === 'location revoked') expect(screen.queryByText('Top shelf')).toBeNull();
         }
         const raw = await env.adapters.outbox.cached(connection);
         const stored = JSON.parse(raw ?? '{}') as InventoryCache;
-        if (order === 'detail first') expect(stored.details[env.boxId]?.notes).toBe('Top shelf');
+        if (detailFirst) expect(stored.details[env.boxId]?.notes).toBe('Top shelf');
         else {
           expect(stored.things.some(({ id }) => id === env.boxId)).toBe(false);
           expect(stored.details[env.boxId]).toBeUndefined();
@@ -5685,6 +5707,52 @@ describe('KeptPhone mobile workflows', () => {
       (await env.adapters.outbox.cached(connection)) ?? '{}',
     ) as InventoryCache;
     expect(cache.locations.map(({ name }) => name)).toEqual(['Home']);
+  });
+
+  it('evicts a revoked location when the snapshot is interrupted and cache replacement fails', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ cabinLocation: true, initialConnection: connection });
+    const request = env.adapters.transport.request;
+    let interrupt = false;
+    env.adapters.transport.request = async <T,>(
+      conn: Connection,
+      path: string,
+      options?: NativeRequestOptions,
+    ) => {
+      if (interrupt && path.startsWith(capturePaths.syncSnapshot)) {
+        if (path.includes('cursor=')) throw new ApiError(0, 'internal', 'Snapshot interrupted');
+        const first = await request<SnapshotPage>(conn, path, options);
+        return { ...first, complete: false, nextCursor: 'interrupted' } as T;
+      }
+      return request<T>(conn, path, options);
+    };
+    const save = vi.spyOn(env.adapters.outbox, 'saveCache');
+    const user = userEvent.setup();
+    const firstMount = env.renderApp();
+    await user.click(await screen.findByRole('button', { name: '1 Places' }));
+    await user.click(await screen.findByRole('button', { name: /Location/ }));
+    await user.click(screen.getByRole('option', { name: 'Cabin' }));
+
+    save.mockRejectedValueOnce(new StorageFullError());
+    env.revokeCabinLocation();
+    interrupt = true;
+    act(() => env.emitAppState(true));
+    expect(await screen.findByText(/Offline\. Changes stay/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Garage/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Location/ })).not.toBeInTheDocument();
+    expect(await env.adapters.outbox.cached(connection)).toBeUndefined();
+
+    firstMount.unmount();
+    env.setOnline(false);
+    env.renderApp();
+    await screen.findByText(/Offline\. Changes stay/);
+    expect(screen.queryByText('Cabin')).not.toBeInTheDocument();
   });
 
   it('archives a box photo from its photo library and restores it', async () => {

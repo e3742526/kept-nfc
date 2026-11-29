@@ -800,9 +800,19 @@ test('recovers the drawer preview and returns to live contents after clearing a 
     await page.getByRole('button', { name: 'Label template' }).click();
     await page.getByRole('option', { name: 'Small-parts drawer' }).click();
     await page.getByRole('textbox', { name: 'Drawer contents' }).fill('Audit override');
-    await page.getByText('Save printer profile', { exact: true }).click();
-    const queue = page.getByLabel('System printer or queue name');
-    await queue.fill('Audit queue A');
+    const saveQueue = async (name: string) => {
+      await page.getByRole('button', { name: 'Printer settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Printer settings' });
+      await settings.getByText('Save printer profile', { exact: true }).click();
+      await settings.getByLabel('Printer name', { exact: true }).fill('Drawer test profile');
+      await settings.getByLabel('System printer or queue name').fill(name);
+      await settings.getByRole('button', { name: 'Save profile and stock calibration' }).click();
+      await expect(settings.getByRole('button', { name: 'Printer profile' })).toContainText(
+        'Drawer test profile',
+      );
+      await settings.getByRole('button', { name: 'Close' }).click();
+    };
+    await saveQueue('Audit queue A');
     const saved = page.waitForResponse(
       (response) => response.url().endsWith('/api/v1/labels/batches') && response.status() === 201,
     );
@@ -810,7 +820,7 @@ test('recovers the drawer preview and returns to live contents after clearing a 
     const { batch } = (await (await saved).json()) as { batch: { id: string } };
     const job = page.getByRole('region', { name: 'Prepared print job' });
     await expect(job).toContainText('Choose Audit queue A');
-    await queue.fill('Audit queue B');
+    await saveQueue('Audit queue B');
     await expect(job).toContainText('Choose Audit queue A');
 
     await page.goto(`/labels/${batch.id}`);

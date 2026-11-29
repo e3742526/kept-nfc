@@ -315,6 +315,7 @@ export async function loadInventory(
     await adapters.outbox.saveCache(connection, JSON.stringify(next));
     return next;
   },
+  onLocations?: (visible: ReadonlySet<string>) => Promise<void>,
 ): Promise<InventoryCache> {
   const old = await readInventoryRefresh(connection, adapters);
   const places = new Map<string, SnapPlace>();
@@ -347,6 +348,7 @@ export async function loadInventory(
       tagsHash = undefined;
     }
     const visible = new Set(page.locations.map((location) => location.id));
+    await onLocations?.(visible);
     for (const place of page.changes.places) {
       if (place.deleted) {
         places.delete(place.id);

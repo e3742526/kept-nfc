@@ -82,7 +82,6 @@ import {
   previewUrl,
   type RecordDetail,
   readInventory,
-  readInventoryRefresh,
   sameRecordDetail,
   shownInventory,
   survivingDetails,
@@ -850,6 +849,7 @@ export function Inventory({
   const backStack = useRef<Screen[]>([]);
   const [authoritativeCache, setCache] = useState<InventoryCache>();
   const cacheRef = useRef<InventoryCache | undefined>(undefined);
+  const cacheHydration = useRef<Promise<void>>(Promise.resolve());
   const cacheWrites = useRef(Promise.resolve());
   const cacheWriteRevision = useRef(0);
   const unsavedCache = useRef(false);
@@ -1055,6 +1055,34 @@ export function Inventory({
     [adapters, connection],
   );
 
+  const displayAndPersistLocationChange = useCallback(
+    async (current: InventoryCache, next: InventoryCache) => {
+      const visible = new Set(next.locations.map(({ id }) => id));
+      const removed = new Set(
+        current.locations.filter(({ id }) => !visible.has(id)).map(({ id }) => id),
+      );
+      if (removed.size) {
+        const isRevokedRecord = (entry: Screen) =>
+          (entry.kind === 'record' || entry.kind === 'photoLibrary') &&
+          removed.has(entry.target.locationId);
+        backStack.current = backStack.current.filter((entry) => !isRevokedRecord(entry));
+        setScreen((entry) => (isRevokedRecord(entry) ? { kind: 'home' } : entry));
+        setFound(undefined);
+        setQuery('');
+      }
+      display(next);
+      unsavedCache.current = true;
+      try {
+        await persistInventoryCache(next);
+      } catch (error) {
+        if (!removed.size) throw error;
+        // Evict an unsafe disk copy if there is no room to replace it. Pending originals are separate.
+        await adapters.outbox.clearCache(connection);
+      }
+    },
+    [adapters, connection, display, persistInventoryCache],
+  );
+
   const cacheDetail = useCallback(
     (locationId: string, detail: RecordDetail) => {
       void writeInventoryCache(async () => {
@@ -1077,25 +1105,51 @@ export function Inventory({
   );
 
   const refreshInventory = useCallback(
-    (personal?: InventoryCache['personal'] | null) => {
+    async (personal?: InventoryCache['personal'] | null) => {
+      await cacheHydration.current;
       const initialRevision = cacheWriteRevision.current;
-      return loadInventory(connection, adapters, personal, (snapshot) =>
-        writeInventoryCache(async () => {
-          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
-          const next = snapshot;
-          if (initialRevision !== cacheWriteRevision.current) {
-            const latest = await readInventoryRefresh(connection, adapters);
-            next.details = survivingDetails(latest?.details, next.things);
-          }
-          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
-          await persistInventoryCache(next);
-          if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
-          display(next);
-          return next;
-        }),
+      return loadInventory(
+        connection,
+        adapters,
+        personal,
+        (snapshot) =>
+          writeInventoryCache(async () => {
+            if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
+            const next = snapshot;
+            const current = cacheRef.current;
+            if (
+              current &&
+              (unsavedCache.current || initialRevision !== cacheWriteRevision.current)
+            ) {
+              // A detail can be newer than the disk copy even when its write failed.
+              next.details = survivingDetails(current.details, next.things);
+            }
+            await persistInventoryCache(next);
+            if (!mounted.current) throw new DOMException('Inventory session ended', 'AbortError');
+            display(next);
+            return next;
+          }),
+        async (visible) => {
+          if (!cacheRef.current?.locations.some(({ id }) => !visible.has(id))) return;
+          await writeInventoryCache(async () => {
+            const current = cacheRef.current;
+            if (!mounted.current || !current) return;
+            const revoked = current.locations.filter(({ id }) => !visible.has(id));
+            if (!revoked.length) return;
+            const next = revoked.reduce((scoped, { id }) => withoutLocation(scoped, id), current);
+            await displayAndPersistLocationChange(current, next);
+          });
+        },
       );
     },
-    [adapters, connection, display, persistInventoryCache, writeInventoryCache],
+    [
+      adapters,
+      connection,
+      display,
+      displayAndPersistLocationChange,
+      persistInventoryCache,
+      writeInventoryCache,
+    ],
   );
 
   const failureText = useCallback(
@@ -1224,12 +1278,9 @@ export function Inventory({
     await writeInventoryCache(async () => {
       const current = cacheRef.current;
       if (!mounted.current || !current) return;
-      const next = update(current);
-      display(next);
       // Best effort: the server already has the change, and the refresh below saves its snapshot.
       try {
-        unsavedCache.current = true;
-        await persistInventoryCache(next);
+        await displayAndPersistLocationChange(current, update(current));
       } catch {
         // Refresh retries the cache publication without reverting the confirmed server change.
       }
@@ -1239,7 +1290,7 @@ export function Inventory({
 
   useEffect(() => {
     mounted.current = true;
-    void readInventory(connection, adapters)
+    cacheHydration.current = readInventory(connection, adapters)
       .then((stored) => {
         if (stored && mounted.current && !cacheRef.current) display(stored);
       })
