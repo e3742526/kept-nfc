@@ -105,6 +105,7 @@ export type AppOptions = {
   /** A pino logger from createLogger() (http/logger.ts). Omit for a silent app (tests). */
   logger?: FastifyBaseLogger;
   build?: BuildInfo;
+  workerReady?: (() => boolean) | undefined;
   /** The third-party notices file (http/health.ts); defaults to the image's
    * /app/THIRD-PARTY-NOTICES.txt, found from this module (dist/http/ → /app). Null: none. */
   noticesPath?: string | null;
@@ -360,6 +361,7 @@ export async function buildApp(opts: AppOptions): Promise<KeptApp> {
 
   await app.register(healthRoutes, {
     pools: opts.pools,
+    workerReady: opts.workerReady,
     build,
     sourceUrl: opts.env.KEPT_SOURCE_URL ?? null,
     metricsToken: opts.env.KEPT_METRICS_TOKEN,

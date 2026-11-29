@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   BACKUP_KEEP_PRE_UPGRADE,
@@ -369,6 +369,15 @@ async function snapshotOnce(
   const tmpDir = path.join(deps.dataDir, 'tmp');
   await mkdir(dbDir, { recursive: true, mode: 0o700 });
   await mkdir(tmpDir, { recursive: true, mode: 0o700 });
+  // The caller holds the backup lock. Discard unfinished writes from interrupted runs.
+  for (const entry of await readdir(dbDir, { withFileTypes: true })) {
+    if (
+      entry.isFile() &&
+      /^(?:db\.dump|manifest\.json)\.[0-9a-f-]{36}\.partial$/i.test(entry.name)
+    ) {
+      await rm(path.join(dbDir, entry.name), { force: true });
+    }
+  }
   const manifestFile = path.join(dbDir, 'manifest.json');
   const dumpFile = path.join(dbDir, 'db.dump');
   const filesInSnapshot = deps.storage === 'local' && !opts.databaseOnly;
@@ -502,9 +511,12 @@ async function snapshotOnce(
     const paths = opts.databaseOnly
       ? [`${BACKUP_DIR_NAME}/db`]
       : [BACKUP_DIR_NAME, ...(filesInSnapshot ? ['blobs'] : [])];
-    const exclude = filesInSnapshot
-      ? TRANSIENT_BLOB_DIRS.map((d) => path.join(deps.dataDir, 'blobs', d))
-      : [];
+    const exclude = [
+      path.join(deps.dataDir, BACKUP_DIR_NAME, 'db', '*.partial'),
+      ...(filesInSnapshot
+        ? TRANSIENT_BLOB_DIRS.map((d) => path.join(deps.dataDir, 'blobs', d))
+        : []),
+    ];
     try {
       summary = await deps.restic.backup(repo, {
         paths,

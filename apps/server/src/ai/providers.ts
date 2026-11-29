@@ -170,8 +170,20 @@ export type CallSettings = {
   schemaInPrompt: boolean;
 };
 
+/** The Google models with no minimal thinking level still run with low thinking. */
+export function effectiveReasoning(
+  target: Pick<ModelTarget, 'kind' | 'model' | 'reasoning'>,
+): Reasoning {
+  if (target.kind !== 'google' || !['none', 'minimal'].includes(target.reasoning))
+    return target.reasoning;
+  const model = target.model.replace(/^models\//, '');
+  return /^gemini-(?:4(?:[.-]|$)|3(?:\.\d+)?-pro\b|3\.8-flash\b)/.test(model)
+    ? 'low'
+    : target.reasoning;
+}
+
 export function callSettingsFor(t: ModelTarget): CallSettings {
-  const reasoning = t.kind === 'openrouter' ? undefined : t.reasoning;
+  const reasoning = t.kind === 'openrouter' ? undefined : effectiveReasoning(t);
   switch (t.kind) {
     case 'openai':
       return {

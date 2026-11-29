@@ -573,6 +573,24 @@ describe('the move_box op (offline)', () => {
       location_id: house.id,
       place_id: kitchen,
     });
+    const [oldUnpack] = await sentOps(t, louis, [
+      op(
+        'move_box',
+        flat.id,
+        {
+          moveId: move.id,
+          containerId: box.containerId,
+          state: 'unpacked',
+          placeId: await place(db, house, 'Late room'),
+        },
+        { takenAt: new Date(now - 20).toISOString() },
+      ),
+    ]);
+    expect(oldUnpack).toMatchObject({ outcome: 'applied', reason: 'superseded' });
+    expect(await thingRow(box.containerId)).toMatchObject({
+      location_id: house.id,
+      place_id: kitchen,
+    });
     const events = await eventsOf(db, flat.id, box.containerId);
     expect(events.map((e) => e.action)).toContain('move_box.unpack');
   });

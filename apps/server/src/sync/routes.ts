@@ -93,6 +93,7 @@ const SnapshotResponse = z.object({
         locationId: Uuid,
         parentId: Uuid.nullable(),
         name: z.string(),
+        description: z.string().nullable().optional(),
         kindKey: z.string(),
         icon: z.string().nullable(),
         isUnplaced: z.boolean(),
@@ -119,6 +120,8 @@ const SnapshotResponse = z.object({
         lastSeenAt: Iso.nullable(),
         coverFileId: Uuid.nullable(),
         isContainer: z.boolean(),
+        barcode: z.string().optional(),
+        kitParts: z.array(Uuid).optional(),
         meters: z
           .array(
             z.object({
@@ -142,6 +145,8 @@ const SnapshotResponse = z.object({
             direction: z.enum(LOAN_DIRECTIONS),
             personName: z.string(),
             dueOn: z.string().nullable(),
+            since: Iso.optional(),
+            withName: z.string().nullable().optional(),
           })
           .optional(),
         deleted: z.boolean(),

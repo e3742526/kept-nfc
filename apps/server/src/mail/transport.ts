@@ -57,7 +57,15 @@ async function localeFor(mail: Mail, localeOf?: LocaleLookup) {
 }
 
 export function smtpMailer(opts: SmtpOptions): SmtpMailer {
-  const transport = createTransport(opts.url);
+  const url = new URL(opts.url);
+  for (const [key, timeout] of [
+    ['connectionTimeout', '10000'],
+    ['greetingTimeout', '10000'],
+    ['socketTimeout', '30000'],
+  ] as const) {
+    if (!url.searchParams.has(key)) url.searchParams.set(key, timeout);
+  }
+  const transport = createTransport(url.href);
   return {
     send: async (mail) => {
       const locale = await localeFor(mail, opts.localeOf);

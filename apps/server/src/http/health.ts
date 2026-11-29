@@ -17,6 +17,7 @@ export type HealthOptions = {
   pools: Pools;
   build: BuildInfo;
   sourceUrl: string | null;
+  workerReady?: (() => boolean) | undefined;
   /** When set, `/metrics` is served and requires `Authorization: Bearer <token>`. */
   metricsToken?: string | undefined;
   /** The image's third-party notices (D151; /app/THIRD-PARTY-NOTICES.txt, scripts/
@@ -42,6 +43,30 @@ function gauge(name: string, help: string, samples: [string, number][]): string 
   return lines.join('\n');
 }
 
+const READINESS_TIMEOUT_MS = 2_000;
+
+function readinessProbe(pool: Pools[keyof Pools]) {
+  let pending: Promise<boolean> | undefined;
+  return () => {
+    // Keep one query outstanding per pool, including after a timed-out response.
+    if (pending) return pending;
+    pending = new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(resolve, READINESS_TIMEOUT_MS, false);
+      void pool
+        .query('SELECT 1')
+        .then(
+          () => resolve(true),
+          () => resolve(false),
+        )
+        .finally(() => {
+          clearTimeout(timeout);
+          pending = undefined;
+        });
+    });
+    return pending;
+  };
+}
+
 const label = (value: string) => value.replace(/["\\\n]/g, '_');
 
 export async function healthRoutes(app: FastifyInstance, opts: HealthOptions): Promise<void> {
@@ -50,15 +75,19 @@ export async function healthRoutes(app: FastifyInstance, opts: HealthOptions): P
 
   app.get('/healthz', hide, async () => ({ ok: true }));
 
+  const probes = [opts.pools.app, opts.pools.system, opts.pools.auth].map(readinessProbe);
   app.get('/readyz', hide, async (req, reply) => {
-    const checks = await Promise.allSettled([
-      opts.pools.app.query('SELECT 1'),
-      opts.pools.system.query('SELECT 1'),
-    ]);
-    const [appOk, systemOk] = checks.map((c) => c.status === 'fulfilled');
-    if (appOk && systemOk) return { ok: true };
-    req.log.warn({ app: appOk, system: systemOk }, 'readiness check failed');
-    return reply.code(503).send({ ok: false, app: appOk, system: systemOk });
+    const [appOk, systemOk, authOk] = await Promise.all(probes.map((probe) => probe()));
+    const worker = opts.workerReady?.();
+    if (appOk && systemOk && authOk && worker !== false) return { ok: true };
+    const status = {
+      app: appOk,
+      system: systemOk,
+      auth: authOk,
+      ...(worker === undefined ? {} : { worker }),
+    };
+    req.log.warn(status, 'readiness check failed');
+    return reply.code(503).send({ ok: false, ...status });
   });
 
   const notices = opts.noticesPath && existsSync(opts.noticesPath) ? opts.noticesPath : null;

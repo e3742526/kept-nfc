@@ -127,9 +127,14 @@ export async function runVerify(deps: VerifyDeps): Promise<VerifyReport> {
             }
             if (deps.allFiles || i % VERIFY_HASH_EVERY === 0) {
               filesHashed += 1;
-              const got = await hashBlob(deps.blobs, blob.key).catch(() => null);
-              if (!got) missing.push(blob.key);
-              else if (got.sha256 !== blob.sha256) mismatched.push(blob.key);
+              try {
+                const got = await hashBlob(deps.blobs, blob.key);
+                if (got.sha256 !== blob.sha256) mismatched.push(blob.key);
+              } catch (err) {
+                // A delete can race the HEAD. Retain I/O failures as verification errors.
+                if ((await sizeOf(deps.blobs, blob.key)) !== 'missing') throw err;
+                missing.push(blob.key);
+              }
             }
           }
           print(

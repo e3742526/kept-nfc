@@ -23,6 +23,7 @@ import { deleteAttachment } from '../files/attachments.js';
 import { AppError, conflict, invalid, notFound } from '../http/errors.js';
 import { type Ctx, openItem, resolveItem } from '../inbox/service.js';
 import { createPlace } from '../places/service.js';
+import { gateFor } from '../serialize/gates.js';
 import { markSeen } from '../things/service.js';
 import type { RoomResult } from './finish.js';
 
@@ -120,7 +121,14 @@ async function deletePhotos(ctx: Ctx, room: Room): Promise<void> {
     [room.attachment_ids],
   );
   for (const r of rows) {
-    await deleteAttachment(ctx.tx, ctx.client, ctx.scope.userId, r.id, ctx.requestId);
+    await deleteAttachment(
+      ctx.tx,
+      ctx.client,
+      (locationId) => gateFor(ctx.tx, locationId, ctx.scope),
+      ctx.scope.userId,
+      r.id,
+      ctx.requestId,
+    );
   }
 }
 

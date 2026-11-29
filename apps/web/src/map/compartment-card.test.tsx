@@ -212,7 +212,7 @@ describe('furniture’s compartments on the map card (#238)', () => {
   it('reads right to left in Arabic, the grid as it stands', async () => {
     setLocale('ar');
     await card(props({ part: id(33) }), 'ar');
-    const list = await screen.findByRole('list', { name: 'الخانات' });
+    const list = await screen.findByRole('list', { name: 'Compartments' });
     expect(list).toHaveAttribute('dir', 'ltr');
     expect(
       within(list)

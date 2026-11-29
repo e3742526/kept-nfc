@@ -13,9 +13,12 @@ describe('TypeIcon', () => {
     expect(svg).toHaveAttribute('data-icon', 'lucide:cable');
   });
 
-  it('resolves a Tabler icon', () => {
+  it('renders the built-in hanger for the saved Tabler reference', () => {
     const { container } = render(<TypeIcon icon="tabler:hanger" />);
-    expect(svgOf(container)).toHaveClass('tabler-icon-hanger');
+    const svg = svgOf(container);
+    expect(svg).toHaveAttribute('data-icon', 'tabler:hanger');
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
+    expect(svg.querySelector('path')).not.toBeNull();
   });
 
   it("resolves SheepKeep's own safe", () => {

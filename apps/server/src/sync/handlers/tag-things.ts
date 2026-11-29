@@ -41,11 +41,13 @@ export const tagThingsOp: Handler<'tag_things'> = async (ctx, { locationId, payl
       const { rowCount } = await client.query('SELECT 1 FROM public.tags WHERE id = $1', [id]);
       if (rowCount) continue;
       try {
-        await createItem(write, 'tags', accountId, {
-          id,
-          name: c.name,
-          ...(c.colour ? { colour: c.colour } : {}),
-        });
+        await createItem(
+          write,
+          'tags',
+          accountId,
+          { id, name: c.name, ...(c.colour ? { colour: c.colour } : {}) },
+          { via: 'op' },
+        );
       } catch (err) {
         const existing = err instanceof AppError ? err.extra?.existingId : undefined;
         if (typeof existing !== 'string') throw err;

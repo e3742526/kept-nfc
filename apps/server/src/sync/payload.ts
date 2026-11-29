@@ -162,6 +162,8 @@ export function madeIds(op: OpKind, payload: unknown): string[] {
       return [p.id as string];
     case 'scan_session_lines':
       return [(p.session as { id: string }).id];
+    case 'tag_things':
+      return (payload as OpPayload<'tag_things'>).create.map(({ id }) => id);
     case 'claim_label': {
       const target = p.target as { newContainer?: { id: string } };
       return target.newContainer ? [target.newContainer.id] : [];

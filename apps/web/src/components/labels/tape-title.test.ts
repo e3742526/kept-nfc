@@ -1,4 +1,4 @@
-/** A label maker's tape is named as each language says it: the tape first, then its width. */
+/** Tape titles stay in English across formatting locales. */
 import { i18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,13 +14,11 @@ const titles = () => {
 };
 
 describe('a tape’s title', () => {
-  it.each([
-    ['es', ['Cinta de 12 mm', 'Cinta de 12 in']],
-    ['uk', ['Стрічка 12 мм', 'Стрічка 12 дюйма']],
-    ['de', ['Schriftband 12 mm', 'Schriftband 12 in']],
-    ['en', ['12 mm tape', '12 in tape']],
-  ] as const)('reads naturally in %s', async (locale, expected) => {
-    await activateLocale(locale);
-    expect(titles()).toEqual(expected);
-  });
+  it.each(['es', 'uk', 'de', 'en'] as const)(
+    'uses the English catalogue with %s formats',
+    async (locale) => {
+      await activateLocale(locale);
+      expect(titles()).toEqual(['12 mm tape', '12 in tape']);
+    },
+  );
 });

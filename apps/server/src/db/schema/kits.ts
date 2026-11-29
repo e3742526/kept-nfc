@@ -63,6 +63,11 @@ export const kitParts = pgTable(
     })
       .onUpdate('cascade')
       .onDelete('cascade'),
+    foreignKey({
+      name: 'kit_parts_thing_location_fk',
+      columns: [t.locationId, t.thingId],
+      foreignColumns: [things.locationId, things.id],
+    }),
     check('kit_parts_quantity_chk', sql`quantity > 0`),
     check('kit_parts_not_itself_chk', sql`thing_id <> kit_id`),
     index('kit_parts_location_idx').on(t.locationId),

@@ -48,8 +48,10 @@ import {
 import sharp from 'sharp';
 import {
   conversationText,
+  fromReasoning,
   fromToolCalls,
   type KeptMessage,
+  type StoredPart,
   type ToolCallOut,
   type ToolSpec,
   toModelMessages,
@@ -195,6 +197,7 @@ export type CallResult<T> =
       finishReason: string | null;
       /** The reasoning the provider returned, kept in the private thread only (S6.3 finding 4). */
       reasoning: string | null;
+      reasoningParts?: StoredPart[];
       sourceUrls?: string[];
     }
   | {
@@ -222,6 +225,7 @@ export type CallResult<T> =
        * the valid ones and tell the model about the rest. */
       toolCalls?: ToolCallOut[];
       reasoning?: string | null;
+      reasoningParts?: StoredPart[];
     };
 
 /** D202: only EXIF-free images reach a provider. Throws on a violation. */
@@ -500,11 +504,13 @@ export async function callModel<T>(rt: AiRuntime, req: CallRequest<T>): Promise<
     let value: T | null = null;
     let toolCalls: ToolCallOut[] = [];
     let reasoning: string | null = null;
+    let reasoningParts: StoredPart[] | undefined;
     let sourceUrls: string[] | undefined;
     const photoIndex = req.conversation?.photoMessageIndex;
     const messages: ModelMessage[] = toModelMessages(
       history,
       photoIndex === undefined ? undefined : { index: photoIndex, parts: imageParts },
+      resolved.provider,
     );
     if (req.text || (imageParts.length && photoIndex === undefined)) {
       messages.push({
@@ -567,7 +573,11 @@ export async function callModel<T>(rt: AiRuntime, req: CallRequest<T>): Promise<
           source.sourceType === 'url' ? [source.url] : [],
         );
       } else {
-        toolCalls = fromToolCalls(result);
+        toolCalls = fromToolCalls(result, resolved.provider);
+        reasoningParts = fromReasoning(
+          result.reasoning.filter((part) => 'text' in part),
+          resolved.provider,
+        );
       }
       reasoning = result.reasoningText ?? null;
       if (result.finishReason === 'length') {
@@ -688,6 +698,7 @@ export async function callModel<T>(rt: AiRuntime, req: CallRequest<T>): Promise<
         toolCalls,
         finishReason,
         reasoning,
+        ...(reasoningParts ? { reasoningParts } : {}),
         ...(sourceUrls !== undefined ? { sourceUrls } : {}),
       };
     }
@@ -706,7 +717,9 @@ export async function callModel<T>(rt: AiRuntime, req: CallRequest<T>): Promise<
       errorCode: errorCode ?? 'unknown',
       retryable,
       callId,
-      ...(errorCode === 'tool_input' ? { toolCalls, reasoning } : {}),
+      ...(errorCode === 'tool_input'
+        ? { toolCalls, reasoning, ...(reasoningParts ? { reasoningParts } : {}) }
+        : {}),
     };
   } finally {
     if (lease) await rt.pacer.release(lease);

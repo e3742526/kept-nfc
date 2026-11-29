@@ -89,7 +89,7 @@ export async function aiRuntime(opts: RuntimeOptions, scope: Scope | null): Prom
 function keyRejectedHook(pacer: Pacer, onKeyRejected: RuntimeOptions['onKeyRejected']): Pacer {
   if (!onKeyRejected) return pacer;
   return {
-    admit: (p, estimate, jobId, now) => pacer.admit(p, estimate, jobId, now),
+    admit: (...args) => pacer.admit(...args),
     release: (lease) => pacer.release(lease),
     clearAuth: (id) => pacer.clearAuth(id),
     ceiling: (p) => pacer.ceiling(p),

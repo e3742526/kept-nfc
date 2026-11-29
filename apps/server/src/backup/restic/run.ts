@@ -81,6 +81,7 @@ export type ResticCliOptions = {
 const QUICK_MS = 10 * 60_000;
 const LONG_MS = 4 * 60 * 60_000;
 const STDERR_MAX = 16 * 1024;
+const STDOUT_MAX = 64 * 1024 * 1024;
 /** The child's environment beyond the repository's own, picked from the process's. */
 const PASSED_ENV = [
   'PATH',
@@ -96,7 +97,13 @@ const PASSED_ENV = [
   'SSL_CERT_DIR',
 ] as const;
 
-type Outcome = { code: number | null; stdout: string; stderr: string; timedOut: boolean };
+type Outcome = {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  outputExceeded: boolean;
+};
 
 /** Under this much memory Kept caps restic's Go runtime; from it up, restic runs at Go's own
  * defaults (every core), as fast as before. */
@@ -391,6 +398,8 @@ export class ResticCli implements Restic {
       );
     }
     this.logText(repo, command, out.stderr);
+    if (out.outputExceeded)
+      throw new ResticError('failed', `restic ${command}: output exceeded 64 MiB`);
     if (out.timedOut) {
       throw new ResticError(
         'unreachable',
@@ -454,7 +463,18 @@ export class ResticCli implements Restic {
       const stdout: Buffer[] = [];
       let stderr = '';
       let timedOut = false;
-      child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk));
+      let stdoutBytes = 0;
+      let outputExceeded = false;
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (outputExceeded) return;
+        stdoutBytes += chunk.length;
+        if (stdoutBytes > STDOUT_MAX) {
+          outputExceeded = true;
+          child.kill('SIGKILL');
+          return;
+        }
+        stdout.push(chunk);
+      });
       child.stderr?.setEncoding('utf8');
       child.stderr?.on('data', (chunk: string) => {
         if (stderr.length < STDERR_MAX) stderr += chunk.slice(0, STDERR_MAX - stderr.length);
@@ -471,7 +491,13 @@ export class ResticCli implements Restic {
       });
       child.once('close', (code) => {
         clearTimeout(timer);
-        resolve({ code, stdout: Buffer.concat(stdout).toString('utf8'), stderr, timedOut });
+        resolve({
+          code,
+          stdout: Buffer.concat(stdout).toString('utf8'),
+          stderr,
+          timedOut,
+          outputExceeded,
+        });
       });
     });
   }

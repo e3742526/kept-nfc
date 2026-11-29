@@ -595,10 +595,21 @@ describe('an interrupted run', () => {
         [leftover],
       ),
     );
-    const run = await runSnapshot(depsFor(new FakeRestic(), path.join(scratch, 'interrupted')), {
-      kind: 'manual',
-    });
+    const deps = depsFor(new FakeRestic(), path.join(scratch, 'interrupted'));
+    const dbDir = path.join(deps.dataDir, 'backup', 'db');
+    await mkdir(dbDir, { recursive: true });
+    await writeFile(
+      path.join(dbDir, 'db.dump.00000000-0000-4000-8000-000000000001.partial'),
+      'torn',
+    );
+    await writeFile(
+      path.join(dbDir, 'manifest.json.00000000-0000-4000-8000-000000000002.partial'),
+      'torn',
+    );
+    await writeFile(path.join(dbDir, 'keep.txt'), 'other file');
+    const run = await runSnapshot(deps, { kind: 'manual' });
     expect(run.status).toBe('ok');
+    expect((await readdir(dbDir)).sort()).toEqual(['db.dump', 'keep.txt', 'manifest.json']);
     const [row] = await runsOf(`id = '${leftover}'`);
     expect(row).toMatchObject({ status: 'failed', error: 'backup_interrupted' });
     const finished = await asOwner(db, (c) =>

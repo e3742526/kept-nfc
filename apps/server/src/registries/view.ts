@@ -33,7 +33,11 @@ export const CreateBody = {
     name: name(120),
     website: optText(2000),
     supportPhone: optText(40),
-    claimUrl: optText(2000),
+    claimUrl: z
+      .url({ protocol: /^https?$/ })
+      .max(2000)
+      .nullable()
+      .optional(),
     defaultWarrantyMonths: months,
   }),
   vendors: z.strictObject({

@@ -15,6 +15,7 @@ import { hasFrame } from '@/camera/grab';
 import type { CameraEnv } from '@/camera/session';
 import { tourLedger } from '@/components/hints/tour-ledger';
 import { hintSlot } from '@/components/hints/use-hint';
+import { tagKeys } from '@/components/tags/api';
 import { toastQueue } from '@/components/ui/toast';
 import { MemoryStore } from '@/offline/store';
 import { renderApp } from '@/test/app';
@@ -350,9 +351,24 @@ describe('the capture screen', () => {
   });
 
   it('Done on the summary offers Undo for 10 s; captures still queued leave the phone', async () => {
-    const store = await world();
+    const accountId = CABIN;
+    const store = await world((page) => ({
+      ...page,
+      locations: page.locations.map((l) =>
+        l.id === HOME ? { ...l, ownerAccountId: accountId } : l,
+      ),
+    }));
     const serverUndo = vi.fn(async () => ({ trashed: [] }));
-    const { user, onExit } = await renderCapture({ store, serverUndo });
+    const { user, onExit } = await renderCapture({ store, serverUndo }, 'en', (qc) => {
+      qc.setQueryData(tagKeys.search(accountId, ''), {
+        items: [{ id: KITCHEN, name: 'Camping', colour: null }],
+      });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add tags' }));
+    const tags = await screen.findByRole('dialog', { name: 'Tags' });
+    await user.click(await within(tags).findByText('Camping'));
+    await user.click(within(tags).getByRole('button', { name: 'Done' }));
+    await screen.findByRole('button', { name: 'Tags: Camping' });
     await user.click(await shutter());
     await screen.findByText('1 captured');
     await user.click(screen.getByRole('button', { name: 'Done' }));
@@ -362,7 +378,9 @@ describe('the capture screen', () => {
     const region = () => screen.getByRole('region', { name: 'Notifications' });
     expect(within(region()).getByText('1 captured')).toBeInTheDocument();
     expect(toastQueue.visibleToasts[0]?.timeout).toBe(10_000);
-    expect((await store.pending()).length).toBe(1);
+    const queued = await store.pending();
+    expect(queued.map((entry) => entry.op)).toEqual(['create_thing', 'tag_things']);
+    expect(queued[1]?.dependsOn).toEqual([queued[0]?.idempotencyKey]);
     await user.click(within(region()).getByRole('button', { name: 'Undo' }));
     expect(await within(region()).findByText('Batch undone')).toBeInTheDocument();
     expect(await store.pending()).toEqual([]);

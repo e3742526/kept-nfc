@@ -164,6 +164,35 @@ describe('a viewer where viewers do not see money (#1, #10, #22)', () => {
 });
 
 describe('a member where the Money module is off (#10)', () => {
+  it('keeps existing receipts intact until the Money module is available to the owner', async () => {
+    const purchase = ok(
+      await call(t, '/api/v1/purchases', {
+        as: ann,
+        body: { locationId: shed.id, purchasedOn: '2026-09-02', lines: [] },
+      }),
+      201,
+    ).id;
+    const file = await uploaded(ann, shed);
+    const photo = await attach(ann, shed, file, { purchaseId: purchase }, 'photo');
+    // Simulate a receipt left in a location after its Money module was turned off.
+    await own(db, "UPDATE public.attachments SET role = 'receipt' WHERE id = $1", [photo.id]);
+
+    const attachment = await call(t, `/api/v1/attachments/${photo.id}`, {
+      as: ann,
+      method: 'DELETE',
+    });
+    expect(attachment.json()).toMatchObject({ code: 'module_off' });
+    const original = await call(t, `/api/v1/files/${file}`, {
+      as: ann,
+      method: 'DELETE',
+      body: { reason: 'Removing an attachment' },
+    });
+    expect(original.json()).toMatchObject({ code: 'module_off' });
+    expect(await own(db, 'SELECT role FROM public.attachments WHERE id = $1', [photo.id])).toEqual([
+      { role: 'receipt' },
+    ]);
+  });
+
   it('sees no receipts, and may not add one', async () => {
     const rake = await bought(ann, home, 'Rake');
     // Move it to the Shed (money off) the way the app does, within Ann's account.

@@ -342,6 +342,7 @@ function DocumentButton({ doc, n }: { doc: AttachmentRef; n: number }) {
       variant="secondary"
       size="small"
       isPending={file.pending}
+      isDisabled={file.unavailable}
       onPress={file.press}
     >
       {file.mode === 'share' ? (

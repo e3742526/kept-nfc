@@ -8,6 +8,7 @@
  * each worked, so T9 can set `capabilities` and mark the model's `vision` (`visionSource:
  * 'test'`) where the listing didn't say.
  */
+
 import { REASONING_ALLOWANCE } from '@kept/shared';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ import { type AiRuntime, type CallResult, callModel } from './call.js';
 import { fromMicro, toMicro } from './cost.js';
 import { allowanceLevel } from './extract.js';
 import type { Resolved } from './ports.js';
+import { effectiveReasoning } from './providers.js';
 
 export const TEST_PROMPT_VERSION = 'test-1';
 
@@ -57,7 +59,7 @@ export async function testConnection(
   req: { resolved: Resolved; userId: string | null; requestId: string; jobId: string },
 ): Promise<TestConnectionResult> {
   const { resolved } = req;
-  const allowance = REASONING_ALLOWANCE[allowanceLevel(resolved.provider.reasoning)];
+  const allowance = REASONING_ALLOWANCE[allowanceLevel(effectiveReasoning(resolved.provider))];
   const common = {
     resolved,
     task: 'connection_test' as const,
@@ -67,7 +69,7 @@ export async function testConnection(
     promptVersion: TEST_PROMPT_VERSION,
     requestId: req.requestId,
     jobId: req.jobId,
-    expectedOutputTokens: 16,
+    expectedOutputTokens: 16 + allowance,
   };
   const results: CallResult<unknown>[] = [];
 

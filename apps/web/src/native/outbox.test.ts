@@ -46,7 +46,8 @@ it('negotiates once per successful replay pass and checks each payload version',
   }));
   const request = vi.fn(async (_conn: Connection, path: string, options?: NativeRequestOptions) => {
     if (path !== capturePaths.syncOps) throw new Error(`Unexpected path ${path}`);
-    const { ops } = options?.body as {
+    if (!options?.body) throw new Error('Missing sync request body');
+    const { ops } = options.body as {
       ops: { clientId: string; idempotencyKey: string; payloadVersion: number }[];
     };
     return {

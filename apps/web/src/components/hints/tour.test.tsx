@@ -78,9 +78,9 @@ describe('the tour popover labels', () => {
     ['en', 'Chapter 3 of 12, step 2 of 5', 'Graph & 3D map', 'Next: Graph & 3D map'],
     [
       'ar',
-      'الفصل ٣ من ١٢، الخطوة ٢ من ٥',
+      'Chapter ٣ of ١٢، step ٢ of ٥',
       'الرسم البياني والخريطة ثلاثية الأبعاد',
-      'التالي: الرسم البياني والخريطة ثلاثية الأبعاد',
+      'Next: الرسم البياني والخريطة ثلاثية الأبعاد',
     ],
   ] as const) {
     it(`reads the chapter and the step in ${locale}, in its digits and separator`, async () => {

@@ -31,7 +31,7 @@ import { createLogger } from './http/logger.js';
 import { loadWebBundle } from './http/web.js';
 import { createBoss, registerJobs, sendInTx, sendTenantJob } from './jobs/boss.js';
 import { jobAdmin } from './jobs/failed.js';
-import { startWorkerHeartbeat } from './jobs/liveness.js';
+import { startWorkerHeartbeat, workerPolling } from './jobs/liveness.js';
 import { bossQueue, createRequestQueues } from './jobs/queue.js';
 import { nightlyBackupTime, systemJobs } from './jobs/system.js';
 import { authMail } from './mail/mailer.js';
@@ -357,6 +357,7 @@ export async function startKept(env: Env, opts: StartOptions = {}): Promise<Runn
       app = await buildApp({
         env,
         pools,
+        ...(works ? { workerReady: () => boss !== null && workerPolling(boss) } : {}),
         logger,
         tls,
         homeAssistantLinks: linkSecret ? new HomeAssistantLinks(linkSecret) : null,

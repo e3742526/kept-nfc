@@ -18,6 +18,7 @@ import { useRoleLabels } from '@/components/things/labels';
 import { useOriginalFile } from '@/components/things/original-file';
 import { Button } from '@/components/ui/button';
 import { sep, useFormat } from '@/lib/format';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import { cn } from '@/lib/utils';
 
 /**
@@ -57,8 +58,8 @@ export function FileOpenButton({
         }
       : null,
   );
-  const url = a.url;
-  if (!url && !a.file) return null;
+  const url = safeHttpUrl(a.url);
+  if (a.url ? !url : !a.file) return null;
   return (
     <Button
       ref={file.ref}

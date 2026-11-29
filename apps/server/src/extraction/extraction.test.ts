@@ -1906,3 +1906,23 @@ describe('vehicles', () => {
     expect((list.items as Json[])[0]).toMatchObject({ id: reading?.id, proof: { fileId } });
   });
 });
+
+it('bounds PDF receipt text across the batch and keeps each receipt’s totals', async () => {
+  const documents = Array.from({ length: 4 }, (_, i) => ({
+    attachmentId: `attachment-${i}`,
+    fileId: `receipt-${i}`,
+    locationId: 'test',
+    mime: 'application/pdf',
+    displayKey: null,
+  }));
+  const parts = await partsFor('receipt', documents, {
+    blobs: files.blobs,
+    textOf: async (id) => `Merchant ${id}\n${'line item\n'.repeat(20_000)}\nTotal for ${id}`,
+  });
+  expect(parts.documentText?.length).toBeLessThanOrEqual(24_000);
+  expect(parts.missing).toEqual([]);
+  for (const { fileId } of documents) {
+    expect(parts.documentText).toContain(`Merchant ${fileId}`);
+    expect(parts.documentText).toContain(`Total for ${fileId}`);
+  }
+});

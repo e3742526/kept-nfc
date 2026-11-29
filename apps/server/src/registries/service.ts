@@ -223,10 +223,17 @@ export async function createItem(
   kind: RegistryKind,
   accountId: string,
   body: Record<string, unknown>,
+  opts: { via?: 'op' } = {},
 ): Promise<{ item: Item; possibleDuplicates: { id: string; name: string; similarity: number }[] }> {
   const { client } = ctx;
   await requireAccount(client, accountId, CREATE[kind], CREATE_HINT[kind]);
-  const id = body.id ? assertClientId(body.id as string) : newId();
+  // The sync route validates every newly created ID against its offline window.
+  const clientId = body.id as string | undefined;
+  const id = clientId
+    ? opts.via === 'op'
+      ? clientId.toLowerCase()
+      : assertClientId(clientId)
+    : newId();
   const name = nameIn(kind, body) as string;
   await refuseDuplicateName(client, kind, accountId, name, null);
   if (kind === 'tags') body = await prepareTag(client, accountId, body);

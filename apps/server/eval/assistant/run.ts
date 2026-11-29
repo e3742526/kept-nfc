@@ -36,6 +36,7 @@ import { withScope } from '../../src/db/scope.js';
 import type { JobQueue } from '../../src/jobs/queue.js';
 import { packageRoot } from '../../src/package-root.js';
 import { semanticPrep } from '../../src/search/semantic.js';
+import { evalFailure } from '../failure.js';
 import { buildWorld, type EvalProvider, type Owner, scratchDb, type World } from '../world.js';
 import {
   ASSISTANT_CASES_PATH,
@@ -334,9 +335,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e: unknown) => {
-      const key = process.env.KEPT_EVAL_API_KEY;
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error(key ? msg.split(key).join('[KEY]') : msg);
+      console.error(evalFailure(e, process.env.KEPT_EVAL_API_KEY));
       process.exit(1);
     },
   );

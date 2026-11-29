@@ -192,7 +192,7 @@ describe('a thing on a wall’s card (#138)', () => {
     const { plan, tv } = garage();
     setLocale('ar');
     await card(props(plan, tv, true), 'ar');
-    const field = (await screen.findByRole('textbox', { name: 'الارتفاع' })) as HTMLInputElement;
+    const field = (await screen.findByRole('textbox', { name: 'Height' })) as HTMLInputElement;
     expect(field.value).toMatch(/١٫٢/);
     expect(document.documentElement.dir).toBe('rtl');
     expectLogicalOnly();

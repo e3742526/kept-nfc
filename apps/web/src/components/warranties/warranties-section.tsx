@@ -125,7 +125,13 @@ function WarrantyCard({
           </span>
         ) : null}
         {onEdit ? (
-          <Button size="small" variant="ghost" className="ms-auto" onPress={onEdit}>
+          <Button
+            size="small"
+            variant="ghost"
+            className="ms-auto"
+            onPress={onEdit}
+            aria-label={t`Edit warranty`}
+          >
             <Trans>Edit</Trans>
           </Button>
         ) : null}

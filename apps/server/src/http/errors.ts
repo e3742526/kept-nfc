@@ -187,6 +187,8 @@ const CONFLICT_HINTS: Record<string, string> = {
   things_merged_into: 'It can only be merged into a thing that is here and not in the trash.',
   things_merged_restore:
     'It was merged into another thing, so it can’t come back from the trash on its own. Undo the merge instead.',
+  kit_parts_thing_location_fk:
+    'Move the kit and all its parts together, or unlink its parts first.',
   things_move_open_loan: 'It is on loan; mark it returned before moving it to another location.',
   things_move_in_repair: 'It is in repair; close the claim before moving it to another location.',
   // The caps its triggers enforce. The plan names no constraint for them; these

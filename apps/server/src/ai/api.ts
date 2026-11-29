@@ -711,7 +711,7 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
       const row = pre.row;
       let cached = pre.fresh;
       if (!cached) {
-        if (refresh) await limit(deps, req, reply, 'models', TESTS_PER_MINUTE, 60);
+        await limit(deps, req, reply, 'models', TESTS_PER_MINUTE, 60);
         let list: StoredModel[];
         try {
           list = storedModels(

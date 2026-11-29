@@ -26,8 +26,45 @@ import type {
   ToolModelMessage,
 } from 'ai';
 
-/** A stored message as callModel takes it: the thread's own shape (`@kept/shared` Part). */
-export type KeptMessage = { role: MessageRole; parts: Part[] };
+type ReplayTarget = { kind: string; id: string; model: string };
+type ThoughtSignature = { providerId: string; model: string; value: string };
+
+/** Provider state is private to the server and scoped to its original model. */
+export type StoredPart = Part & { thoughtSignature?: ThoughtSignature };
+export type KeptMessage = { role: MessageRole; parts: StoredPart[] };
+
+function googleOptions(part: StoredPart, target: ReplayTarget | undefined) {
+  const signature = part.thoughtSignature;
+  if (
+    target?.kind === 'google' &&
+    signature?.providerId === target.id &&
+    signature.model === target.model
+  ) {
+    return { providerOptions: { google: { thoughtSignature: signature.value } } };
+  }
+  return {};
+}
+
+type SdkMetadata = { providerMetadata?: Record<string, Record<string, unknown> | undefined> };
+function signatureOf(part: SdkMetadata, target: ReplayTarget | undefined) {
+  const value = part.providerMetadata?.google?.thoughtSignature;
+  if (target?.kind === 'google' && typeof value === 'string' && value) {
+    return { thoughtSignature: { providerId: target.id, model: target.model, value } };
+  }
+  return {};
+}
+
+export function fromReasoning(
+  parts: readonly ({ text: string } & SdkMetadata)[],
+  target: ReplayTarget,
+): StoredPart[] | undefined {
+  if (target.kind !== 'google' || parts.length === 0) return undefined;
+  return parts.map((part) => ({
+    type: 'reasoning',
+    text: part.text,
+    ...signatureOf(part, target),
+  }));
+}
 
 /** One tool as the model sees it. `validate` checks a call's input (Kept's zod contract, read by
  * the caller); without it the SDK accepts any input. */
@@ -62,6 +99,7 @@ function asJson(value: unknown): JSONValue {
 export function toModelMessages(
   messages: readonly KeptMessage[],
   photos?: { index: number; parts: FilePart[] },
+  target?: ReplayTarget,
 ): ModelMessage[] {
   const results = new Map<string, ResultPart>();
   for (const m of messages) {
@@ -81,8 +119,13 @@ export function toModelMessages(
     const content: AssistantModelMessage['content'] = [];
     const calls: CallPart[] = [];
     for (const p of m.parts) {
-      if (p.type === 'reasoning' && p.text) content.push({ type: 'reasoning', text: p.text });
-      else if (p.type === 'text' && p.text) content.push({ type: 'text', text: p.text });
+      if (p.type === 'reasoning') {
+        const options = googleOptions(p, target);
+        if (p.thoughtSignature && !options.providerOptions) continue;
+        if (p.text || options.providerOptions) {
+          content.push({ type: 'reasoning', text: p.text, ...options });
+        }
+      } else if (p.type === 'text' && p.text) content.push({ type: 'text', text: p.text });
       else if (p.type === 'redacted') content.push({ type: 'text', text: REMOVED });
       else if (p.type === 'tool_call') {
         calls.push(p);
@@ -91,6 +134,7 @@ export function toModelMessages(
           toolCallId: p.callId,
           toolName: p.tool,
           input: p.input ?? {},
+          ...googleOptions(p, target),
         });
       }
     }
@@ -119,6 +163,7 @@ export type ToolCallOut = {
   tool: string;
   input: unknown;
   invalid?: { error: string };
+  thoughtSignature?: ThoughtSignature;
 };
 
 type SdkToolCall = {
@@ -127,12 +172,20 @@ type SdkToolCall = {
   input: unknown;
   invalid?: boolean;
   error?: unknown;
-};
+} & SdkMetadata;
 
 /** The calls of one `generateText` result, in the order the model made them. */
-export function fromToolCalls(result: { toolCalls: readonly SdkToolCall[] }): ToolCallOut[] {
+export function fromToolCalls(
+  result: { toolCalls: readonly SdkToolCall[] },
+  target?: ReplayTarget,
+): ToolCallOut[] {
   return result.toolCalls.map((c) => {
-    const base = { callId: c.toolCallId, tool: c.toolName, input: c.input ?? {} };
+    const base = {
+      callId: c.toolCallId,
+      tool: c.toolName,
+      input: c.input ?? {},
+      ...signatureOf(c, target),
+    };
     if (!c.invalid) return base;
     const name = (c.error as { name?: unknown } | undefined)?.name;
     return { ...base, invalid: { error: typeof name === 'string' ? name : 'invalid' } };

@@ -33,6 +33,8 @@ const JPEG_QUALITY = 85;
 export const MAX_RECEIPT_PAGES = 4;
 /** A PDF plan's own text sent with it (spec §10.1). */
 export const PLAN_TEXT_MAX = 4000;
+const RECEIPT_TEXT_MAX = 8_000;
+const RECEIPT_BATCH_TEXT_MAX = 24_000;
 
 export type SourceFile = {
   attachmentId: string;
@@ -133,6 +135,12 @@ export async function partsFor(
 ): Promise<BuiltParts> {
   const out: BuiltParts = { images: [], fromDisplay: [], missing: [] };
   const texts: string[] = [];
+  const receipts =
+    mode === 'receipt' ? files.filter((f) => f.mime === 'application/pdf').length : 0;
+  const receiptLimit = Math.min(
+    RECEIPT_TEXT_MAX,
+    Math.floor(RECEIPT_BATCH_TEXT_MAX / Math.max(1, receipts)) - 2,
+  );
   for (const f of files) {
     if (mode === 'plan') {
       const turn = deps.turn ?? 0;
@@ -156,8 +164,14 @@ export async function partsFor(
     }
     if (f.mime === 'application/pdf') {
       const text = mode === 'receipt' ? await deps.textOf(f.fileId) : null;
-      if (text?.trim()) texts.push(text.trim());
-      else out.missing.push(f.attachmentId);
+      const trimmed = text?.trim();
+      if (!trimmed) out.missing.push(f.attachmentId);
+      else if (trimmed.length <= receiptLimit) texts.push(trimmed);
+      else {
+        const half = Math.floor((receiptLimit - 3) / 2);
+        // Keep the merchant and line items at the start, and the amount due at the end.
+        texts.push(`${trimmed.slice(0, half)}\n…\n${trimmed.slice(-half)}`);
+      }
       continue;
     }
     if (!f.mime.startsWith('image/')) {

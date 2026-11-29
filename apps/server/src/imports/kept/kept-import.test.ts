@@ -24,6 +24,7 @@ import { ArchiveError } from '../../portability/zip/limits.js';
 import { resolveScan } from '../../scan/resolve.js';
 import { aadOf } from '../../secrets/service.js';
 import { importArchiveKey } from '../../storage/blob-store.js';
+import { APPLY_ORDER } from './apply.js';
 import { runKeptImport } from './job.js';
 import { keptDryRun } from './plan.js';
 import { openKeptArchive, readManifest } from './read.js';
@@ -444,6 +445,45 @@ describe('POST /api/v1/imports/:id/passphrase', () => {
 });
 
 describe('resuming and refusing', () => {
+  it('restores the source Unplaced alias after its progress was committed', async () => {
+    const forged = await forgeKeptExport(db, {
+      userId: ibrahim.userId,
+      locationId: home.id,
+      files,
+    });
+    try {
+      const target = await newTarget('Home, resumed after places');
+      const runId = await stageKeptRun(db, files, forged, {
+        userId: alfred.userId,
+        locationId: target.id,
+      });
+      // The progress and the Unplaced mapping had committed before the interruption.
+      const units = APPLY_ORDER.slice(0, APPLY_ORDER.indexOf('places') + 1).reduce(
+        (n, entity) => n + (forged.manifest.counts[entity] ?? 0),
+        0,
+      );
+      await own(
+        db,
+        `INSERT INTO public.import_source_ids
+        (location_id, source, source_id, entity_type, entity_id, run_id)
+        VALUES ($1, 'kept_zip', $2, 'place', $3, $4)`,
+        [target.id, home.unplacedId, target.unplacedId, runId],
+      );
+      await running(runId, units);
+
+      await runKeptImport(deps(), scopeOf(alfred), runId);
+      expect((await runOf(runId))?.status).toBe('done');
+      expect(
+        await own(db, 'SELECT place_id FROM public.things WHERE location_id = $1 AND name = $2', [
+          target.id,
+          'Drill',
+        ]),
+      ).toEqual([{ place_id: target.unplacedId }]);
+    } finally {
+      await forged.cleanup();
+    }
+  });
+
   it('a resumed run makes nothing twice', async () => {
     const forged = await forgeKeptExport(db, {
       userId: ibrahim.userId,

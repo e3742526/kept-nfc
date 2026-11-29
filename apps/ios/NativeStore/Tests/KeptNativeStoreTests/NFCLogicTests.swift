@@ -152,10 +152,13 @@ final class NFCLogicTests: XCTestCase {
             "3d225f870822c2a6bc2dc96ff8eeba6da239f5518744dfaa6faeca2a1186e08a"
         )
         let blank = NDEFRecordSnapshot.fingerprint([])
-        XCTAssertNotEqual(
-            NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: identifier),
-            NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: Data([1]))
-        )
+        let firstChip = NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: identifier)
+        let secondChip = NDEFRecordSnapshot.tagFingerprint(content: blank, technology: "mifare", identifier: Data([1]))
+        let now = Date()
+        var debouncer = NFCRepeatDebouncer(window: 2.5)
+        XCTAssertTrue(debouncer.shouldAccept(fingerprint: firstChip, at: now))
+        XCTAssertFalse(debouncer.shouldAccept(fingerprint: firstChip, at: now))
+        XCTAssertTrue(debouncer.shouldAccept(fingerprint: secondChip, at: now))
         XCTAssertEqual(
             NDEFRecordSnapshot.tagFingerprint(content: content, technology: "mifare", identifier: Data()),
             content

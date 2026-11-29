@@ -16,6 +16,7 @@ import { Section } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { useFormat } from '@/lib/format';
 import { useOnline } from '@/lib/online';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import { useThingCtx } from './context';
 import { type OriginalHandle, useOriginalFile } from './original-file';
 import { PurchaseSheet } from './purchase-sheet';
@@ -157,7 +158,7 @@ export function PurchaseSection() {
  * after a move uses ?thingId. On the installed iPhone app an original is shared instead
  * (original-file.ts).
  */
-export function useAttachmentFile(a: AttachmentView): OriginalHandle {
+export function useAttachmentFile(a: AttachmentView): OriginalHandle & { unavailable?: boolean } {
   const { thing, can } = useThingCtx();
   const variant = can('attachments.add') ? 'original' : a.file?.displayUrl ? 'display' : 'thumb';
   const handle = useOriginalFile(
@@ -166,7 +167,8 @@ export function useAttachmentFile(a: AttachmentView): OriginalHandle {
       : null,
   );
   if (a.url) {
-    const url = a.url;
+    const url = safeHttpUrl(a.url);
+    if (!url) return { ...handle, unavailable: true };
     return { mode: 'open', pending: false, press: () => window.open(url, '_blank', 'noopener') };
   }
   return handle;
@@ -200,6 +202,7 @@ function ReceiptButton({ receipt, n }: { receipt: AttachmentView; n: number | nu
       variant="secondary"
       size="small"
       isPending={file.pending}
+      isDisabled={file.unavailable}
       onPress={file.press}
     >
       {file.mode === 'share' ? (

@@ -11,12 +11,19 @@ check_text() {
     return 1
   fi
 }
-if [[ "${1:-}" == "--range" ]]; then
+if [[ $# -eq 2 && "$1" == "--range" ]]; then
+  commits=$(git rev-list --end-of-options "$2" --)
   status=0
   while read -r sha; do
+    [[ -n "$sha" ]] || continue
     body=$(git log -1 --format='%an <%ae>%n%cn <%ce>%n%B' "$sha")
     check_text "$body" "commit $sha" || status=1
-  done < <(git rev-list "$2")
-  exit $status
+  done <<<"$commits"
+  exit "$status"
 fi
-check_text "$(cat "$1")" "commit message"
+if [[ $# -ne 1 || "$1" == "--range" ]]; then
+  echo 'Usage: check-attribution.sh <message-file> | --range <rev-range>' >&2
+  exit 2
+fi
+body=$(cat -- "$1")
+check_text "$body" "commit message"

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { toToolSet } from './call.js';
 import {
   conversationText,
+  fromReasoning,
   fromToolCalls,
   type KeptMessage,
   REMOVED,
@@ -191,4 +192,57 @@ describe('toToolSet and fromToolCalls', () => {
       },
     ]);
   });
+});
+
+it('replays Gemini reasoning and the first parallel tool signature for the same model only', () => {
+  const target = { kind: 'google', id: 'provider-a', model: 'gemini-3.8-flash' };
+  const reasoning =
+    fromReasoning(
+      [{ text: '', providerMetadata: { google: { thoughtSignature: 'private-reasoning' } } }],
+      target,
+    ) ?? [];
+  const calls = fromToolCalls(
+    {
+      toolCalls: [
+        {
+          toolCallId: 'one',
+          toolName: 'search',
+          input: {},
+          providerMetadata: { google: { thoughtSignature: 'private-tool' } },
+        },
+        { toolCallId: 'two', toolName: 'search', input: {} },
+      ],
+    },
+    target,
+  );
+  const messages: KeptMessage[] = [
+    {
+      role: 'assistant',
+      parts: [...reasoning, ...calls.map((call) => ({ type: 'tool_call' as const, ...call }))],
+    },
+  ];
+
+  const replayed = toModelMessages(messages, undefined, target);
+  expect(replayed[0]).toMatchObject({
+    role: 'assistant',
+    content: [
+      {
+        type: 'reasoning',
+        text: '',
+        providerOptions: { google: { thoughtSignature: 'private-reasoning' } },
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'one',
+        providerOptions: { google: { thoughtSignature: 'private-tool' } },
+      },
+      { type: 'tool-call', toolCallId: 'two' },
+    ],
+  });
+  expect(
+    JSON.stringify(toModelMessages(messages, undefined, { ...target, id: 'other' })),
+  ).not.toContain('private-');
+  expect(
+    JSON.stringify(toModelMessages(messages, undefined, { ...target, model: 'other' })),
+  ).not.toContain('private-');
 });

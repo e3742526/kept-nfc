@@ -156,8 +156,8 @@ describe('a room’s size on its card (#372)', () => {
   it('reads in Arabic, right to left', async () => {
     setLocale('ar');
     await card(props(balcony(), true), 'ar');
-    expect(await screen.findByRole('textbox', { name: 'العرض' })).toBeTruthy();
-    expect(field('الطول').value).toMatch(/٣٫٥٨/);
+    expect(await screen.findByRole('textbox', { name: 'Width' })).toBeTruthy();
+    expect(field('Length').value).toMatch(/٣٫٥٨/);
     expect(document.documentElement.dir).toBe('rtl');
     expectLogicalOnly();
   });

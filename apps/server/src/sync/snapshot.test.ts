@@ -380,6 +380,54 @@ describe('the first sync', () => {
     expect(asViewer).not.toHaveProperty('longitude');
   });
 
+  it('serializes place descriptions, barcodes, kits and loan summaries through the API', async () => {
+    const kit = await thing(home, 'Field kit', { placeId: kitchen });
+    const part = await thing(home, 'Field camera', { placeId: kitchen });
+    const borrower = newId();
+    const handover = newId();
+    const started = '2026-09-21T10:00:00.000Z';
+    await own('UPDATE public.places SET description = $2 WHERE id = $1', [
+      kitchen,
+      'Shelves by the window',
+    ]);
+    await own('UPDATE public.things SET barcode = $2 WHERE id = $1', [part, '5901234123457']);
+    await own('INSERT INTO public.kits (thing_id, location_id, created_by) VALUES ($1, $2, $3)', [
+      kit,
+      home.id,
+      ibrahim.userId,
+    ]);
+    await own('INSERT INTO public.kit_parts (kit_id, location_id, thing_id) VALUES ($1, $2, $3)', [
+      kit,
+      home.id,
+      part,
+    ]);
+    await own(
+      'INSERT INTO public.people (id, owner_account_id, display_name) VALUES ($1, $2, $3)',
+      [borrower, await accountOf(ibrahim), 'Borrower'],
+    );
+    await own(
+      `INSERT INTO public.handovers
+         (id, location_id, direction, person_id, root_thing_id, started_at, created_by)
+       VALUES ($1, $2, 'out', $3, $4, $5, $6)`,
+      [handover, home.id, borrower, kit, started, ibrahim.userId],
+    );
+    await own(
+      `INSERT INTO public.loans
+         (location_id, thing_id, direction, person_id, started_at, handover_id, created_by)
+       VALUES ($1, $2, 'out', $3, $4, $5, $6)`,
+      [home.id, part, borrower, started, handover, ibrahim.userId],
+    );
+    const snapshot = await pull(louis);
+    expect(allOf(snapshot.pages, 'places').find((x) => x.id === kitchen)?.description).toBe(
+      'Shelves by the window',
+    );
+    expect(snapshot.things.get(kit)?.kitParts).toEqual([part]);
+    expect(snapshot.things.get(part)).toMatchObject({
+      barcode: '5901234123457',
+      loan: { since: started, withName: 'Field kit', personName: 'Borrower' },
+    });
+  });
+
   it('never gives another household’s rows', async () => {
     const { pages } = await pull(ibrahim);
     const json = JSON.stringify(pages);

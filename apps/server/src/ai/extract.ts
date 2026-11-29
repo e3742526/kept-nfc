@@ -5,12 +5,12 @@
  * and a `length` finish as a failure (in callModel). The prompts are T10's
  * (`extraction/prompts/*.ts`); this takes them as input, with their version for the ledger.
  */
+
 import {
   type AiTask,
   EXTRACTION_SCHEMAS,
   type ExtractionMode,
   type LedgerTask,
-  MAX_OUTPUT_TOKENS,
   outputTokenCap,
   parseLenient,
   type ReasoningLevel,
@@ -22,6 +22,7 @@ import type { z } from 'zod';
 import { type AiRuntime, type CallResult, callModel, type ImageInput } from './call.js';
 import type { Resolved } from './ports.js';
 import type { Reasoning } from './providers.js';
+import { effectiveReasoning } from './providers.js';
 import {
   ledgerPromptVersion,
   serviceInvoiceWire,
@@ -92,6 +93,10 @@ export async function extract<M extends ExtractionMode>(
       : details
         ? ThingDetailsExtraction
         : EXTRACTION_SCHEMAS[req.mode];
+  const maxOutputTokens = outputTokenCap(
+    req.mode,
+    allowanceLevel(effectiveReasoning(resolved.provider)),
+  );
   return callModel<Extracted<M>>(rt, {
     resolved,
     task: `extract_${req.mode}` as LedgerTask,
@@ -112,8 +117,8 @@ export async function extract<M extends ExtractionMode>(
             : wireSchema(req.mode, req.wire ?? WIRE_IN_USE),
       parse: (raw) => parseLenient(schema, raw) as Extracted<M> | null,
     },
-    maxOutputTokens: outputTokenCap(req.mode, allowanceLevel(resolved.provider.reasoning)),
-    expectedOutputTokens: MAX_OUTPUT_TOKENS[req.mode],
+    maxOutputTokens,
+    expectedOutputTokens: maxOutputTokens,
     promptVersion: ledgerPromptVersion(req.prompt.version, req.mode, req.wire ?? WIRE_IN_USE),
     requestId: req.requestId,
     attempt: req.attempt,

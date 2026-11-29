@@ -243,8 +243,8 @@ final class KeptNFC: NSObject, @preconcurrency NFCNDEFReaderSessionDelegate {
     ) {
         let records = message?.records ?? []
         let contentFingerprint = NDEFRecordSnapshot.fingerprint(records.map(Self.snapshot))
-        let fingerprint = writeFingerprint(tag, content: contentFingerprint)
-        if case .find = mode, !debouncer.shouldAccept(fingerprint: contentFingerprint) {
+        let fingerprint = tagFingerprint(tag, content: contentFingerprint)
+        if case .find = mode, !debouncer.shouldAccept(fingerprint: fingerprint) {
             scheduleRestart(in: session)
             event(["status": "repeated", "fingerprint": fingerprint])
             return
@@ -325,7 +325,7 @@ final class KeptNFC: NSObject, @preconcurrency NFCNDEFReaderSessionDelegate {
         )
     }
 
-    private func writeFingerprint(_ tag: NFCNDEFTag, content: String) -> String {
+    private func tagFingerprint(_ tag: NFCNDEFTag, content: String) -> String {
         let chip: (String, Data)
         switch tag {
         case let value as NFCMiFareTag: chip = ("mifare", value.identifier)

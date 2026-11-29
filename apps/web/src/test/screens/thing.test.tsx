@@ -458,8 +458,10 @@ describe('a viewer’s thing detail', () => {
     await renderApp(`/t/${T.tv}`, { state: viewer() });
     await findHeading('Samsung TV, 55″');
     expect(screen.queryByText('EGP 28,999.00')).toBeNull();
-    expect(screen.getByText('Not shown to viewers here')).toBeInTheDocument();
-    expect(screen.getByText('B.TECH')).toBeInTheDocument();
+    const purchase = screen.getByRole('heading', { name: 'Purchase' }).closest('section');
+    if (!purchase) throw new Error('Missing purchase section');
+    expect(within(purchase).getByText('Not shown to viewers here')).toBeInTheDocument();
+    expect(within(purchase).getByText('B.TECH')).toBeInTheDocument();
   });
 
   it('sees a set secret without Reveal', async () => {

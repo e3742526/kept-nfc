@@ -27,6 +27,8 @@ export class PrivateAddressError extends AppError {
   }
 }
 
+export class PublicHttpAddressError extends Error {}
+
 export const PRIVATE_RANGES = (() => {
   const b = new BlockList();
   for (const [net, prefix] of [
@@ -101,12 +103,23 @@ const systemResolve: Resolve = (host, cb) =>
  * says. Node skips `lookup` for an IP literal: check those first.
  */
 export function guardedLookup(resolve: Resolve = systemResolve): LookupFunction {
+  return checkedLookup(resolve, (address) =>
+    isPrivateAddress(address) ? new PrivateAddressError(address) : null,
+  );
+}
+
+function checkedLookup(
+  resolve: Resolve,
+  rejectAddress: (address: string) => Error | null,
+): LookupFunction {
   return ((hostname: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
     resolve(hostname, (err, addresses) => {
       if (err) return cb(err);
-      const bad = addresses.find((a) => isPrivateAddress(a.address));
-      if (bad || addresses.length === 0)
-        return cb(new PrivateAddressError(bad?.address ?? hostname));
+      if (addresses.length === 0) return cb(new PrivateAddressError(hostname));
+      for (const { address } of addresses) {
+        const refused = rejectAddress(address);
+        if (refused) return cb(refused);
+      }
       if (options?.all) return cb(null, addresses);
       const first = addresses[0] as LookupAddress;
       return cb(null, first.address, first.family);
@@ -115,9 +128,9 @@ export function guardedLookup(resolve: Resolve = systemResolve): LookupFunction 
 }
 
 /** The PrivateAddressError somewhere in a fetch failure's cause chain. */
-function privateCause(e: unknown): PrivateAddressError | null {
+function addressCause(e: unknown): PrivateAddressError | PublicHttpAddressError | null {
   for (let c: unknown = e, i = 0; c && i < 6; c = (c as { cause?: unknown }).cause, i++) {
-    if (c instanceof PrivateAddressError) return c;
+    if (c instanceof PrivateAddressError || c instanceof PublicHttpAddressError) return c;
   }
   return null;
 }
@@ -126,23 +139,44 @@ function privateCause(e: unknown): PrivateAddressError | null {
  * A `fetch` that refuses private addresses (unless `allowPrivate`) and every redirect.
  * `resolve` is for tests (a stubbed DNS answer).
  */
-export function guardedFetch(opts: { allowPrivate: boolean; resolve?: Resolve }): typeof fetch {
+export function guardedFetch(opts: {
+  allowPrivate: boolean;
+  httpPrivateOnly?: boolean;
+  resolve?: Resolve;
+}): typeof fetch {
   const dispatcher = opts.allowPrivate
     ? new Agent()
     : new Agent({ connect: { lookup: guardedLookup(opts.resolve ?? systemResolve) } });
+  const checkHttpAddress = (address: string) => {
+    if (!isPrivateAddress(address)) return new PublicHttpAddressError();
+    if (!opts.allowPrivate) return new PrivateAddressError(address);
+    return null;
+  };
+  const localHttp = opts.httpPrivateOnly
+    ? new Agent({
+        connect: { lookup: checkedLookup(opts.resolve ?? systemResolve, checkHttpAddress) },
+      })
+    : null;
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    if (!opts.allowPrivate && isIP(host) !== 0 && isPrivateAddress(host))
-      throw new PrivateAddressError(host);
+    const local = url.protocol === 'http:' ? localHttp : null;
+    if (isIP(host) !== 0) {
+      const refused = local
+        ? checkHttpAddress(host)
+        : !opts.allowPrivate && isPrivateAddress(host)
+          ? new PrivateAddressError(host)
+          : null;
+      if (refused) throw refused;
+    }
     try {
       return (await undiciFetch(url, {
         ...(init as object),
         redirect: 'error',
-        dispatcher,
+        dispatcher: local ?? dispatcher,
       } as Parameters<typeof undiciFetch>[1])) as unknown as Response;
     } catch (e) {
-      throw privateCause(e) ?? e;
+      throw addressCause(e) ?? e;
     }
   }) as typeof fetch;
 }

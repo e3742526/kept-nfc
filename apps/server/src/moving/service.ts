@@ -805,7 +805,7 @@ export async function unpackBox(
   opts: BoxWriteOptions = {},
 ): Promise<BoxWrite> {
   const { move, box } = await writableBox(ctx, moveId, containerId);
-  if (box.state !== 'unpacked' && superseded(box, opts.at)) {
+  if (superseded(box, opts.at)) {
     return { box: boxView(box), changed: false };
   }
   const room = body.placeId

@@ -19,10 +19,12 @@
  *   UUID-like id, or only digits is dropped; an answer for an index outside the batch, or a
  *   second one for an index, is dropped.
  */
+
 import { normalize, REASONING_ALLOWANCE } from '@kept/shared';
 import type { JSONSchema7 } from 'ai';
 import { allowanceLevel } from '../ai/extract.js';
 import type { Resolved } from '../ai/ports.js';
+import { effectiveReasoning } from '../ai/providers.js';
 import { latinLanguage } from '../extraction/checks.js';
 
 export const ENRICH_PROMPT_VERSION = 'enrich-1';
@@ -61,7 +63,9 @@ export function enrichResolved(resolved: Resolved): Resolved {
 /** `maxOutputTokens` for this provider: 900, plus the reasoning allowance off Groq. */
 export function maxOutputFor(resolved: Resolved): number {
   if (resolved.provider.kind === 'groq') return ENRICH_MAX_OUTPUT;
-  return ENRICH_MAX_OUTPUT + REASONING_ALLOWANCE[allowanceLevel(resolved.provider.reasoning)];
+  return (
+    ENRICH_MAX_OUTPUT + REASONING_ALLOWANCE[allowanceLevel(effectiveReasoning(resolved.provider))]
+  );
 }
 
 export type EnrichPrompt = { system: string; text: string };

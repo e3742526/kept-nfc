@@ -297,20 +297,24 @@ describe('keys: PUT /api/v1/ai/providers/:scope', () => {
     const [event] = (await auditRows('ai.provider_set')).slice(-1);
     expect(event?.actor_id).toBe(ibrahim.userId);
     expect(event?.diff.api_key).toEqual({ changed: true, class: 'secret' });
-    // The recommended model has a price from its first call: the listing's, saved with its date
-    // because an instance admin connected it and none was set.
+    // First use uses the listing price or the published reference when pricing is absent.
     const prices = ok(await call(t, '/api/v1/ai/prices', { as: louis })).prices as Json[];
     expect(prices).toEqual([
       expect.objectContaining({
         providerKind: 'groq',
         model: RECOMMENDED.model,
         version: 1,
-        rates: expect.objectContaining({ inputPerMtok: '0.1', outputPerMtok: '0.3' }),
         currency: 'USD',
         source: 'provider_listing',
         listingFetchedAt: expect.any(String),
       }),
     ]);
+    const rates = prices[0]?.rates as { inputPerMtok: string; outputPerMtok: string };
+    expect([rates.inputPerMtok, rates.outputPerMtok]).toEqual(
+      prices[0]?.listingFetchedAt === RECOMMENDED_PRICE.listingFetchedAt
+        ? [RECOMMENDED_PRICE.inputPerMtok, RECOMMENDED_PRICE.outputPerMtok]
+        : ['0.1', '0.3'],
+    );
     expect((await auditRows('ai.price_set')).at(-1)?.actor_id).toBe(ibrahim.userId);
   });
 

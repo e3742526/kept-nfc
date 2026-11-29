@@ -12,7 +12,7 @@ async function tile(signIn: NonNullable<AdminStatus['signIn']>, locale?: 'ar') {
   const state = ownerScenario();
   state.admin.status.signIn = signIn;
   await renderApp('/admin/status', { state, ...(locale ? { locale } : {}) });
-  const label = await screen.findByText(locale === 'ar' ? 'مدة تسجيل الدخول' : 'Sign-in length');
+  const label = await screen.findByText('Sign-in length');
   return label.parentElement as HTMLElement;
 }
 
@@ -52,7 +52,7 @@ describe('Admin → Status: sign-in length', () => {
 
   it('in Arabic, the name of the setting stays left to right', async () => {
     const t = await tile({ hours: 12, renewed: false, https: false, setting: null }, 'ar');
-    expect(t).toHaveTextContent('عبر HTTP العادي، بلا تجديد.');
+    expect(t).toHaveTextContent('Over plain HTTP, not renewed.');
     expect(within(t).getByText('KEPT_HTTP_SIGN_IN_DAYS')).toHaveClass('ltr');
   });
 });

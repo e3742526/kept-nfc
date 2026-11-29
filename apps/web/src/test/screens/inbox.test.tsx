@@ -5,7 +5,8 @@
  * into the survivor chosen, the AI states, the offline read-only state with drafts still on the
  * phone, the viewer variant, and RTL.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CAPTURE_IDS } from '@/api/capture/mock/state';
 import { capturePaths } from '@/api/capture/paths';
@@ -13,21 +14,26 @@ import { INBOX_NAMING_POLL_MS } from '@/api/capture/queries';
 import { INV_IDS } from '@/api/inventory/mock/fixtures';
 import { ownerScenario } from '@/api/mock/fixtures';
 import { resetKeyboardSeen } from '@/lib/key-hints';
-import { MemoryStore } from '@/offline/store';
+import 'fake-indexeddb/auto';
+import { DexieStore } from '@/offline/dexie-store';
 import { findHeading, renderApp } from '@/test/app';
 import { expectLogicalOnly } from '@/test/render';
 
-// The route reads the phone's store from the offline provider; jsdom has no IndexedDB, so the
-// offline test hands it a MemoryStore here.
-const offline = vi.hoisted(() => ({ store: null as unknown }));
+// The route reads the phone's IndexedDB queue from the offline provider.
+const offline = vi.hoisted(() => ({ store: null as DexieStore | null }));
 vi.mock('@/offline/provider', async (original) => ({
   ...(await original<typeof import('@/offline/provider')>()),
   useOffline: () => (offline.store ? { store: offline.store } : null),
 }));
 
-afterEach(() => {
-  offline.store = null;
+afterEach(async () => {
+  cleanup();
   vi.restoreAllMocks();
+  if (offline.store) {
+    onlineManager.setOnline(true);
+    await offline.store.db.delete();
+    offline.store = null;
+  }
 });
 
 const I = CAPTURE_IDS.inbox;
@@ -458,7 +464,7 @@ describe('the inbox', () => {
   });
 
   it('offline: read-only with the reason, and drafts on this phone waiting to sync', async () => {
-    const store = new MemoryStore();
+    const store = new DexieStore('inbox-test');
     await store.enqueue(
       {
         clientId: '01926f00-0000-7000-8000-0000009e0001',
@@ -471,15 +477,17 @@ describe('the inbox', () => {
       [],
     );
     offline.store = store;
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     await renderApp('/inbox?f.kind=draft');
     const cord = await card('Extension cord, 5 m');
-    expect(screen.getByText(/Reviewing needs a connection/)).toBeInTheDocument();
-    expect(within(cord).getByRole('button', { name: 'Accept' })).toBeDisabled();
-    expect(within(cord).getByRole('button', { name: 'Edit' })).toBeDisabled();
+    const tape = await screen.findByText('Tape measure');
+    expect(tape.closest('section')).toHaveAttribute('aria-label', 'On this phone, waiting to sync');
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event('offline')));
+    expect(await screen.findByText(/Reviewing needs a connection/)).toBeInTheDocument();
+    expect(within(cord).getByText('Accept', { selector: 'button' })).toBeDisabled();
+    expect(within(cord).getByText('Edit', { selector: 'button' })).toBeDisabled();
     expect(cord.textContent).toMatch(/Needs a connection/);
-    const local = await screen.findByRole('region', { name: 'On this phone, waiting to sync' });
-    expect(local.textContent).toMatch(/Tape measure/);
   });
 
   it('a viewer everywhere has no inbox entry, and the page says why', async () => {

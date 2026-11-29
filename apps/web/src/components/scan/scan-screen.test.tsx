@@ -833,7 +833,7 @@ describe('in Arabic', () => {
   it('keeps the code left to right, and uses logical sides only', async () => {
     const store = await phone();
     const { user } = await renderScan({ store, online: false }, 'ar');
-    await user.click(await screen.findByRole('button', { name: 'اكتب الرمز' }));
+    await user.click(await screen.findByRole('button', { name: 'Type the code' }));
     const field = await screen.findByRole('textbox');
     expect(field).toHaveAttribute('dir', 'ltr');
     await user.keyboard('7KQ4MZ');

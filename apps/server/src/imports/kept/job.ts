@@ -35,7 +35,7 @@ import {
 import { ensurePrimaryCodes } from './codes.js';
 import { type ExportedFile, importFile, type Originals, originalsOf } from './files.js';
 import { type DoorEvent, doorEventOf, HISTORY_BATCH, writeHistory } from './history.js';
-import { IdMap } from './ids.js';
+import { IdMap, isUuid } from './ids.js';
 import { rowsOf, type Scan, scanArchive, totalOf } from './plan.js';
 import { openKeptArchive, readManifest } from './read.js';
 import { clearRunKey, readSecrets, sealedKeyOf, writeSecrets } from './secrets.js';
@@ -220,6 +220,44 @@ function applyCtxOf(s: Session, client: pg.ClientBase): ApplyCtx {
   };
 }
 
+/** Save references that deterministic IDs cannot reconstruct, in the progress transaction. */
+async function saveCheckpoint(s: Session, client: pg.ClientBase, skipped: readonly Skipped[]) {
+  const ids = skipped.map(({ id }) => id).filter(isUuid);
+  await client.query(
+    `UPDATE public.import_runs
+        SET choices = jsonb_set(choices, '{keptCheckpoint}', jsonb_build_object(
+          'skippedIds', coalesce(choices #> '{keptCheckpoint,skippedIds}', '[]'::jsonb) || $2::jsonb,
+          'totals', $3::jsonb
+        ))
+      WHERE id = $1`,
+    [s.runId, JSON.stringify(ids), JSON.stringify(s.totals)],
+  );
+}
+
+async function restoreCheckpoint(s: Session) {
+  await withScope(s.deps.pools.app, s.scope, async (_tx, client) => {
+    // This also restores the successful aliases from runs started before checkpoints.
+    const { rows: aliases } = await client.query<{ source_id: string; entity_id: string }>(
+      `SELECT source_id, entity_id FROM public.import_source_ids
+        WHERE run_id = $1 AND source = 'kept_zip' AND entity_type IN ('place', 'file')`,
+      [s.runId],
+    );
+    for (const { source_id, entity_id } of aliases) {
+      if (s.ids.of(source_id) !== entity_id) s.ids.match(source_id, entity_id);
+    }
+    const { rows } = await client.query<{
+      checkpoint: { skippedIds: string[]; totals: Totals } | null;
+    }>("SELECT choices -> 'keptCheckpoint' AS checkpoint FROM public.import_runs WHERE id = $1", [
+      s.runId,
+    ]);
+    const checkpoint = rows[0]?.checkpoint;
+    if (checkpoint) {
+      for (const id of checkpoint.skippedIds) s.known.drop(id);
+      Object.assign(s.totals, checkpoint.totals);
+    }
+  });
+}
+
 /** Applies one chunk of an entity's rows, each in its savepoint. */
 async function applyChunk(
   s: Session,
@@ -265,6 +303,7 @@ async function applyChunk(
       s.totals.things += entity === 'things' ? things.length : 0;
       s.totals.skipped += skipped.length;
       await chunkAudit(tx, s, entity, units, made, things, skipped);
+      await saveCheckpoint(s, client, skipped);
     }
   });
 }
@@ -336,6 +375,7 @@ async function applyFiles(s: Session, count: number, originals: Originals): Prom
       s.totals.skipped += skipped.length;
       s.totals.rows += done.length;
       await chunkAudit(tx, s, 'files', units, done.length - skipped.length, [], skipped);
+      await saveCheckpoint(s, client, skipped);
     });
   };
   for await (const row of rowsOf(s.archive, 'files')) {
@@ -494,7 +534,7 @@ async function finish(s: Session): Promise<void> {
     await client.query(
       `UPDATE public.import_runs
           SET status = 'done', progress = coalesce(total, progress), finished_at = now(),
-              error = NULL
+              error = NULL, choices = choices - 'keptCheckpoint'
         WHERE id = $1`,
       [s.runId],
     );
@@ -561,6 +601,7 @@ export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: stri
       columns: new Map(),
       totals: { ...NO_TOTALS },
     };
+    if (s.done > 0) await restoreCheckpoint(s);
     const originals = originalsOf(manifest.files);
     for (const entity of APPLY_ORDER) {
       if (NOT_APPLIED.has(entity)) continue;

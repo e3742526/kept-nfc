@@ -1429,6 +1429,13 @@
       "when": 1795881219882,
       "tag": "0203_item_lookup_ledger_task",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1795930201624,
+      "tag": "0204_kit_part_location",
+      "breakpoints": true
     }
   ]
 }

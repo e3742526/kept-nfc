@@ -176,11 +176,11 @@ describe('a location’s position', () => {
       'ar',
     );
     expect(document.documentElement.dir).toBe('rtl');
-    const lat = screen.getByLabelText('خط العرض');
+    const lat = screen.getByLabelText('Latitude');
     expect(lat).toHaveValue('٣٠٫٠٤٤٤');
     await user.clear(lat);
     await user.type(lat, '٢٩٫٩');
-    await user.click(screen.getByRole('button', { name: 'حفظ' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(patches()[0]?.[1]).toEqual({ position: { latitude: 29.9, longitude: 31.2357 } }),
     );
@@ -190,9 +190,9 @@ describe('a location’s position', () => {
   it('reads a decimal comma in German, however many decimals follow (#481)', async () => {
     setLocale('de');
     const { user } = await renderForm({}, 'de');
-    await user.type(screen.getByLabelText('Breitengrad'), '52,520008');
-    await user.type(screen.getByLabelText('Längengrad'), '13,404954');
-    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await user.type(screen.getByLabelText('Latitude'), '52,520008');
+    await user.type(screen.getByLabelText('Longitude'), '13,404954');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(patches()[0]?.[1]).toEqual({
         position: { latitude: 52.520008, longitude: 13.404954 },

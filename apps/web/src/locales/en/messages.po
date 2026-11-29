@@ -35198,3 +35198,6 @@ msgstr "Zoom in"
 #: src/map/map-view.tsx
 msgid "Zoom out"
 msgstr "Zoom out"
+
+msgid "Edit warranty"
+msgstr "Edit warranty"

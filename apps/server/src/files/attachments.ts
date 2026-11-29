@@ -43,13 +43,15 @@ export type GateOf = (locationId: string) => Promise<Gate>;
 
 async function refuseHiddenMoneyRole(gateOf: GateOf, locationId: string, role: string) {
   if (!isMoneyRole(role)) return;
-  if (!(await gateOf(locationId)).showMoney) {
-    throw new AppError(
-      'module_off',
-      409,
-      'Receipts and invoices show money, which is hidden for you in this location.',
-    );
-  }
+  if (!(await gateOf(locationId)).showMoney) throw hiddenMoneyError();
+}
+
+function hiddenMoneyError() {
+  return new AppError(
+    'module_off',
+    409,
+    'Receipts and invoices show money, which is hidden for you in this location.',
+  );
 }
 
 export type CreateAttachment = {
@@ -293,7 +295,7 @@ export async function replacePlacePhoto(
     requestId,
     previous.thumbnail_selected_at,
   );
-  await deleteAttachment(tx, client, userId, previousId, requestId);
+  await deleteAttachment(tx, client, gateOf, userId, previousId, requestId);
   return replacement;
 }
 
@@ -424,13 +426,20 @@ export async function updateAttachment(
 export async function deleteAttachment(
   tx: Tx,
   client: pg.ClientBase,
+  gateOf: GateOf,
   userId: string,
   id: string,
   requestId: string,
 ): Promise<void> {
-  const row = await readAttachment(client, id);
-  const me = await requireMembership(client, row.location_id);
-  requireOwnOrAny(me.role, row, userId);
+  const seen = await readAttachment(client, id);
+  const me = await requireMembership(client, seen.location_id);
+  requireOwnOrAny(me.role, seen, userId);
+  const row = await readAttachment(client, id, true);
+  if (row.location_id !== seen.location_id) {
+    const there = await requireMembership(client, row.location_id);
+    requireOwnOrAny(there.role, row, userId);
+  }
+  await refuseHiddenMoneyRole(gateOf, row.location_id, row.role);
   if (row.condition_room_id) await checkRoomOpen(client, row.condition_room_id);
   const { rowCount } = await client.query('DELETE FROM public.attachments WHERE id = $1', [id]);
   if (!rowCount) throw notFound();
@@ -554,6 +563,7 @@ export async function listAttachments(
 export async function deleteOriginal(
   tx: Tx,
   client: pg.ClientBase,
+  gateOf: GateOf,
   userId: string,
   fileId: string,
   reason: string,
@@ -570,6 +580,14 @@ export async function deleteOriginal(
   const me = await requireMembership(client, file.location_id);
   if (me.role !== 'owner' && me.role !== 'admin') {
     throw forbidden('Only owners and admins can delete an original.');
+  }
+  // A shared original can have both visible and hidden uses. Deleting it removes them all.
+  if (!(await gateOf(file.location_id)).showMoney) {
+    const { rowCount } = await client.query(
+      'SELECT 1 FROM public.attachments WHERE file_id = $1 AND role = ANY ($2::text[]) LIMIT 1',
+      [fileId, MONEY_ROLES],
+    );
+    if (rowCount) throw hiddenMoneyError();
   }
   const { rows: on } = await client.query<{ thing_id: string }>(
     'SELECT DISTINCT thing_id FROM public.attachments WHERE file_id = $1 AND thing_id IS NOT NULL',

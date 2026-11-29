@@ -25,11 +25,10 @@
  * would otherwise cross the internet in the clear. Nothing here logs; an error names what went
  * wrong (`paperlessError`), never the token.
  */
-import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { AppError } from '../http/errors.js';
-import { guardedFetch, isPrivateAddress, PrivateAddressError } from '../net/ssrf.js';
+import { guardedFetch, PrivateAddressError, PublicHttpAddressError } from '../net/ssrf.js';
 import type { PaperlessConfig } from './config.js';
 
 export const PAPERLESS_API_VERSION = 9;
@@ -95,30 +94,9 @@ export class PaperlessError extends AppError {
 
 export type ClientOptions = {
   allowPrivate: boolean;
-  /** Tests: a stubbed DNS answer for both the http rule and the guard. */
+  /** Tests: a stubbed DNS answer for the connect-time guard. */
   resolve?: (host: string) => Promise<string[]>;
 };
-
-const systemResolve = async (host: string) =>
-  (await dnsLookup(host, { all: true })).map((a) => a.address);
-
-/** Plain http only to an address on the local network (every address the name resolves to). */
-async function requireSecureOrLocal(url: URL, resolve: ClientOptions['resolve']): Promise<void> {
-  if (url.protocol === 'https:') return;
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  let addresses: string[];
-  if (isIP(host) !== 0) addresses = [host];
-  else {
-    try {
-      addresses = await (resolve ?? systemResolve)(host);
-    } catch {
-      throw new PaperlessError('unreachable');
-    }
-  }
-  if (addresses.length === 0 || !addresses.every(isPrivateAddress)) {
-    throw new PaperlessError('http_public');
-  }
-}
 
 /** Whether `e` (or its cause) is a refused redirect (undici: "unexpected redirect"). */
 function isRedirect(e: unknown): boolean {
@@ -210,16 +188,15 @@ export type FileAnswer = {
 export class PaperlessClient {
   readonly #root: URL;
   readonly #token: string;
-  readonly #opts: ClientOptions;
   readonly #fetch: typeof fetch;
 
   constructor(config: PaperlessConfig, opts: ClientOptions) {
     this.#root = new URL(config.baseUrl);
     this.#token = config.token;
-    this.#opts = opts;
     const resolve = opts.resolve;
     this.#fetch = guardedFetch({
       allowPrivate: opts.allowPrivate,
+      httpPrivateOnly: true,
       ...(resolve
         ? {
             resolve: (host, cb) =>
@@ -246,7 +223,6 @@ export class PaperlessClient {
 
   /** One GET; the answer is checked for its status, not yet read. `signal` ends it early. */
   async #get(url: URL, accept: string, signal?: AbortSignal): Promise<Response> {
-    await requireSecureOrLocal(url, this.#opts.resolve);
     const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let res: Response;
@@ -257,6 +233,7 @@ export class PaperlessClient {
         signal: both,
       });
     } catch (e) {
+      if (e instanceof PublicHttpAddressError) throw new PaperlessError('http_public');
       if (e instanceof PrivateAddressError) throw new PaperlessError('private_address');
       if (timeout.aborted) throw new PaperlessError('timeout');
       if (isRedirect(e)) throw new PaperlessError('redirect');

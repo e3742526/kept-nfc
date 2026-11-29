@@ -284,6 +284,7 @@ export async function fileRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
         const { storageKeys } = await deleteOriginal(
           tx,
           client,
+          (locationId) => gateFor(tx, locationId, scope),
           scope.userId,
           req.params.id.toLowerCase(),
           req.body.reason,
@@ -393,7 +394,14 @@ export async function fileRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
 
   app.delete('/api/v1/attachments/:id', { schema: { params: Params } }, (req, reply) =>
     scopedWrite(pools, req, reply, async (tx, client, scope) => {
-      await deleteAttachment(tx, client, scope.userId, req.params.id.toLowerCase(), req.id);
+      await deleteAttachment(
+        tx,
+        client,
+        (locationId) => gateFor(tx, locationId, scope),
+        scope.userId,
+        req.params.id.toLowerCase(),
+        req.id,
+      );
       return { status: 204, body: undefined };
     }),
   );

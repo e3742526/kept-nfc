@@ -26,6 +26,7 @@ import { SearchQuery } from '../../src/search/query.js';
 import { prepareSemantic } from '../../src/search/semantic.js';
 import { search } from '../../src/search/service.js';
 import { evalAi, MOCK_PROVIDER } from '../assistant/run.js';
+import { evalFailure } from '../failure.js';
 import { buildWorld, type EvalProvider, type Owner, scratchDb } from '../world.js';
 import {
   loadSearchCases,
@@ -235,9 +236,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e: unknown) => {
-      const key = process.env.KEPT_EVAL_API_KEY;
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error(key ? msg.split(key).join('[KEY]') : msg);
+      console.error(evalFailure(e, process.env.KEPT_EVAL_API_KEY));
       process.exit(1);
     },
   );

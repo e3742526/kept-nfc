@@ -1,7 +1,6 @@
 import type {
   AssistantContext,
   ContextKind,
-  Part,
   Proposal,
   ProposalRef,
   ProposalStatus,
@@ -10,6 +9,7 @@ import type {
 } from '@kept/shared';
 import { CONTEXT_KINDS } from '@kept/shared';
 import type pg from 'pg';
+import type { StoredPart } from '../ai/convert.js';
 import { notFound } from '../http/errors.js';
 import { findRef } from '../tools/resolve.js';
 
@@ -186,7 +186,7 @@ export async function deleteThread(client: pg.ClientBase, id: string): Promise<v
 type MessageRow = {
   id: string;
   role: ThreadMessage['role'];
-  parts: Part[];
+  parts: StoredPart[];
   created_at: Date;
   turn_id: string | null;
   step: number;
@@ -196,7 +196,9 @@ type MessageRow = {
 export const messageOf = (r: MessageRow): ThreadMessage => ({
   id: r.id,
   role: r.role,
-  parts: r.parts.map((part) => (part.type === 'photo' ? { type: 'photo' } : part)),
+  parts: r.parts.map(({ thoughtSignature: _, ...part }) =>
+    part.type === 'photo' ? { type: 'photo' } : part,
+  ),
   createdAt: r.created_at.toISOString(),
   turnId: r.turn_id,
   step: r.step,

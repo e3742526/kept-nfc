@@ -176,6 +176,7 @@ function CurrentValueCard({ current, count }: { current: Valuation | null; count
 function ValuationRow({ valuation: v, onEdit }: { valuation: Valuation; onEdit?: () => void }) {
   const fmt = useFormat();
   const sources = useValuationSourceLabels();
+  const { t } = useLingui();
   return (
     <Row
       title={<GatedAmount value={v.value} />}
@@ -196,7 +197,12 @@ function ValuationRow({ valuation: v, onEdit }: { valuation: Valuation; onEdit?:
       }
       trailing={
         onEdit ? (
-          <Button size="small" variant="secondary" onPress={onEdit}>
+          <Button
+            size="small"
+            variant="secondary"
+            onPress={onEdit}
+            aria-label={t`Edit the valuation`}
+          >
             <Trans>Edit</Trans>
           </Button>
         ) : null

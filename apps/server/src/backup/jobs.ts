@@ -76,6 +76,7 @@ export function backupOpsJobs(deps: SystemJobDeps): JobDefinition[] {
           { status: report.run.status, error: report.run.error, missing: report.missing.length },
           'backup verify done',
         );
+        if (report.run.error === 'verify_failed') throw new Error('Backup verification failed.');
       },
     }),
   ];

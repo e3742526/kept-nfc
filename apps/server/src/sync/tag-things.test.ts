@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
 import { join, type Person, peopleApp, person } from '../../test/people.js';
-import { op, sent } from '../../test/sync-ops.js';
+import { idDaysAgo, op, sent } from '../../test/sync-ops.js';
 import { createLocation, createThing, type Loc, own } from '../../test/things.js';
 
 // `tag_things` through POST /api/v1/sync/ops: tags added or taken off on the phone, new tags made
@@ -92,6 +92,21 @@ describe('tag_things', () => {
       [home.accountId],
     );
     expect(made).toEqual([{ id: fresh, colour: TAG_COLOURS.blue }]);
+  });
+
+  it('uses the offline window for new tag IDs', async () => {
+    const gear = await createThing(t, ibrahim, home, { name: 'Gear' });
+    const submitted = [idDaysAgo(10), idDaysAgo(91)].map((id, index) =>
+      op('tag_things', home.id, {
+        thingIds: [gear.id],
+        add: [id],
+        create: [{ id, name: `Offline tag ${index}` }],
+      }),
+    );
+    const [accepted, tooOld] = await sent(t, louis, submitted);
+    expect(accepted?.outcome).toBe('applied');
+    expect(tooOld).toMatchObject({ outcome: 'dropped', reason: 'invalid' });
+    expect(await tagsOf(gear.id)).toEqual(['Offline tag 0']);
   });
 
   it('leaves a thing trashed meanwhile, and drops the op when none is left', async () => {

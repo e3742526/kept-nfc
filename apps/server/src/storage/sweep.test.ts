@@ -59,6 +59,19 @@ describe('sweepStaleTemps', () => {
     expect(await readdir(path.dirname(oldBlob))).toEqual(['thumb.jpg']);
   });
 
+  it('cleans up old job directories and keeps fresh jobs and unrelated directories', async () => {
+    const tmp = path.join(dir, 'jobs');
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    for (const name of ['export-a1b2c3', 'readable-pdf-d4e5f6', 'my-notes']) {
+      await touch(path.join(tmp, name, 'body'), 0);
+    }
+    await utimes(path.join(tmp, 'export-a1b2c3'), old, old);
+    await utimes(path.join(tmp, 'my-notes'), old, old);
+
+    expect(await sweepStaleTemps({ tmpDir: tmp, blobsRoot: null })).toBe(1);
+    expect((await readdir(tmp)).sort()).toEqual(['my-notes', 'readable-pdf-d4e5f6']);
+  });
+
   it('is quiet about directories that are not there yet (a first boot)', async () => {
     const none = path.join(dir, 'nothing-here');
     expect(await sweepStaleTemps({ tmpDir: path.join(none, 'tmp'), blobsRoot: null })).toBe(0);

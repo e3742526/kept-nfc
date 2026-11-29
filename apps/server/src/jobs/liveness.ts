@@ -29,14 +29,19 @@ export function lastPoll(boss: WipSource): number | null {
   return last;
 }
 
+/** Whether a worker in this process has successfully polled recently. */
+export function workerPolling(boss: WipSource, now = Date.now()): boolean {
+  const last = lastPoll(boss);
+  return last !== null && now - last <= FRESH_MS;
+}
+
 /** Touches the file when the last poll is fresh; returns whether it did. */
 export async function beat(
   boss: WipSource,
   file: string = WORKER_ALIVE_FILE,
   now: number = Date.now(),
 ): Promise<boolean> {
-  const last = lastPoll(boss);
-  if (last === null || now - last > FRESH_MS) return false;
+  if (!workerPolling(boss, now)) return false;
   const at = new Date(now);
   try {
     await utimes(file, at, at);

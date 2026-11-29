@@ -40,6 +40,7 @@ import { toast } from '@/components/ui/toast';
 import { useWarrantyKindLabels } from '@/components/warranties/labels';
 import { amountText } from '@/lib/amount';
 import { sep } from '@/lib/format';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import { useClaimStatusLabels } from './labels';
 
 export function ClaimSheet({
@@ -127,6 +128,7 @@ function NewClaim({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const claimUrl = safeHttpUrl(p?.claimUrl);
   return (
     <form
       noValidate
@@ -136,12 +138,12 @@ function NewClaim({ onClose }: { onClose: () => void }) {
         void save();
       }}
     >
-      {p && (p.claimUrl || p.supportPhone || p.claimContact) ? (
+      {p && (claimUrl || p.supportPhone || p.claimContact) ? (
         <Notice title={<Trans>Where to claim</Trans>}>
           <span className="flex flex-wrap gap-x-3 gap-y-1">
-            {p.claimUrl ? (
+            {claimUrl ? (
               <a
-                href={p.claimUrl}
+                href={claimUrl}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="inline-flex items-center gap-1 text-info underline"

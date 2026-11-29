@@ -11,6 +11,7 @@ import path from 'node:path';
 
 export const STALE_AFTER_MS = 60 * 60 * 1000;
 
+const JOB_TEMP = /^(?:export|report|pdf|readable-pdf)-[a-z0-9]{6}$/i;
 /** A local store's in-flight write: `<key's last segment>.<uuid>.tmp`. */
 const BLOB_TEMP = /\.[0-9a-f-]{8,}\.tmp$/i;
 
@@ -59,6 +60,17 @@ export async function sweepStaleTemps(
   let removed = 0;
   for (const e of await entries(dirs.tmpDir)) {
     if (e.isFile()) removed += await removeIfStale(path.join(dirs.tmpDir, e.name), before);
+    // Jobs use these private mkdtemp directories. Allow a full day for another process's jobs.
+    if (!e.isDirectory() || !JOB_TEMP.test(e.name)) continue;
+    const dir = path.join(dirs.tmpDir, e.name);
+    const info = await stat(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (info && info.mtimeMs < Math.min(before, now - 24 * STALE_AFTER_MS)) {
+      await rm(dir, { recursive: true, force: true });
+      removed += 1;
+    }
   }
   if (dirs.blobsRoot) removed += await sweepBlobTemps(dirs.blobsRoot, before);
   return removed;

@@ -200,6 +200,7 @@ export class S3Target implements BackupTarget {
         ...(opts.endpoint ? { endpoint: opts.endpoint } : {}),
         forcePathStyle: opts.forcePathStyle,
         credentials: opts.credentials,
+        requestHandler: { connectionTimeout: 5_000, socketTimeout: 60_000 },
         // As storage/s3.ts: several S3-compatible stores reject the SDK's default checksums.
         requestChecksumCalculation: 'WHEN_REQUIRED',
         responseChecksumValidation: 'WHEN_REQUIRED',

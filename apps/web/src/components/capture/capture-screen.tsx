@@ -146,6 +146,7 @@ type Shot = Queued & {
   /** Added to another capture by "+ photo": not a draft of its own. */
   added: boolean;
   pageOf?: string;
+  tagOpKey?: string;
   target: ChipTarget;
 };
 
@@ -598,14 +599,15 @@ export function CaptureScreen({
       ...(parent ? { dependsOn: [parent.idempotencyKey] } : {}),
     });
     // A new thing gets the run's tags, queued behind it (#209).
-    if (captureTags.length && !add && !onThing && (m === 'thing' || m === 'label')) {
-      await queueTagThings(
-        store,
-        target.locationId,
-        { thingIds: [q.id], add: captureTags.map((g) => g.id) },
-        { dependsOn: [q.idempotencyKey] },
-      );
-    }
+    const tagOpKey =
+      captureTags.length && !add && !onThing && (m === 'thing' || m === 'label')
+        ? await queueTagThings(
+            store,
+            target.locationId,
+            { thingIds: [q.id], add: captureTags.map((g) => g.id) },
+            { dependsOn: [q.idempotencyKey] },
+          )
+        : undefined;
     const thumb = imageThumb(q, image);
     if (thumb) thumbs.current.push(thumb);
     setShots((s) => [
@@ -615,6 +617,7 @@ export function CaptureScreen({
         thumb,
         name: text === 'name' && typed ? typed : null,
         added: add !== null || onThing !== null,
+        ...(tagOpKey ? { tagOpKey } : {}),
         ...(add?.receipt ? { pageOf: add.id } : {}),
         target,
       },
@@ -885,10 +888,15 @@ export function CaptureScreen({
    * summary's "Undo this batch": captures still queued leave the phone, synced drafts go to the
    * trash (`undoBatch`). Offline, the synced part says it needs a connection.
    */
+  const batchKeys = () =>
+    shots.flatMap(({ idempotencyKey, tagOpKey }) =>
+      tagOpKey ? [idempotencyKey, tagOpKey] : [idempotencyKey],
+    );
+
   const finish = () => {
-    const keys = shots.map((s) => s.idempotencyKey);
+    const keys = batchKeys();
     const id = batchId;
-    const n = keys.length;
+    const n = shots.length;
     if (n > 0)
       toast(
         {
@@ -950,12 +958,7 @@ export function CaptureScreen({
           });
           if (!ok) return;
           try {
-            await undoBatch(
-              store,
-              batchId,
-              shots.map((s) => s.idempotencyKey),
-              serverUndo,
-            );
+            await undoBatch(store, batchId, batchKeys(), serverUndo);
             toast({ title: t`Batch undone`, tone: 'ok' });
             setShots([]);
             setBatchId(newId());

@@ -38,6 +38,7 @@ import { toast } from '@/components/ui/toast';
 import { withBase } from '@/lib/base-path';
 import { sep, useFormat } from '@/lib/format';
 import { useOnline } from '@/lib/online';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import { PaperlessPicker } from './picker';
 import { usePaperlessErrorWords } from './words';
 
@@ -162,6 +163,7 @@ export function PaperlessLinkRow({
       ? can(role, 'attachments.delete-own')
       : can(role, 'attachments.delete-any');
   const title = l.title;
+  const openUrl = safeHttpUrl(l.openUrl);
   const refresh = () => qc.invalidateQueries({ queryKey: paperlessKeys.links(subject) });
   const failure = (e: unknown) => {
     const code = isApiError(e) ? (e.details.paperlessError as string | undefined) : undefined;
@@ -256,14 +258,16 @@ export function PaperlessLinkRow({
             )}
           </Select>
         ) : null}
-        <a
-          href={l.openUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonClass('secondary', 'small')}
-        >
-          <Trans>Open in Paperless</Trans>
-        </a>
+        {openUrl ? (
+          <a
+            href={openUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass('secondary', 'small')}
+          >
+            <Trans>Open in Paperless</Trans>
+          </a>
+        ) : null}
         {writer ? (
           <a
             href={withBase(paperlessPaths.linkPreview(l.id))}

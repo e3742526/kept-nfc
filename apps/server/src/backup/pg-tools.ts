@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 
 // pg_dump and pg_restore (T31c). They must be the database server's major version: an older
 // pg_dump refuses a newer server, and a dump from a newer one may not restore. The image installs
@@ -66,28 +67,40 @@ export function pgTools(opts: PgToolsOptions = {}): PgTools {
     child.stderr?.on('data', (chunk: string) => {
       if (stderr.length < 8192) stderr += chunk;
     });
-    const piping: Promise<unknown>[] = [];
+    const exited = once(child, 'close').catch((err: Error) => {
+      throw new PgToolError(`${tool} could not start: ${err.message}`);
+    });
+    const piping: Promise<string | null>[] = [];
     if (r.stdin && child.stdin) {
-      const input = createReadStream(r.stdin);
-      input.pipe(child.stdin);
-      piping.push(once(input, 'end').catch(() => {}));
-      child.stdin.on('error', () => {});
+      piping.push(
+        pipeline(createReadStream(r.stdin), child.stdin).then(
+          () => null,
+          () => 'read the dump',
+        ),
+      );
     }
     if (r.stdout && child.stdout) {
       const output = createWriteStream(r.stdout, { mode: 0o600 });
-      child.stdout.pipe(output);
-      piping.push(once(output, 'close'));
+      piping.push(
+        pipeline(child.stdout, output).then(
+          () => null,
+          () => {
+            child.kill();
+            return 'write the dump';
+          },
+        ),
+      );
     }
-    const failed = once(child, 'error').then(([err]) => {
-      throw new PgToolError(`${tool} could not start: ${(err as Error).message}`);
-    });
-    const [code] = (await Promise.race([once(child, 'close'), failed])) as [number | null];
-    await Promise.all(piping);
+    // A child can close stdin without consuming the dump. Pipeline tears down that
+    // stream instead of waiting for an 'end' event that can never arrive.
+    const [[code], ...transfers] = await Promise.all([exited, ...piping] as const);
     if (code !== 0) {
       throw new PgToolError(
         `${tool} failed (exit ${code}): ${redact(stderr.trim()).slice(0, 600)}`,
       );
     }
+    const failed = transfers.find((transfer) => transfer !== null);
+    if (failed) throw new PgToolError(`${tool} could not ${failed}.`);
     return stderr;
   }
 

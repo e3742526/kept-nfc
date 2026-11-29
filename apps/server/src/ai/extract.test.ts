@@ -4,6 +4,7 @@ import { jpeg, kit } from '../../test/ai-kit.js';
 import { PROMPT_VERSIONS } from '../extraction/prompts/index.js';
 import { extract } from './extract.js';
 import { mockKey } from './mock.js';
+import { effectiveReasoning } from './providers.js';
 import type { ProviderRow } from './resolve.js';
 import { ledgerPromptVersion, WIRE_VARIANTS } from './wire.js';
 
@@ -110,4 +111,19 @@ describe('extract (mock provider)', () => {
     ).toEqual({ status: 'no_provider' });
     expect(ledger.rows).toHaveLength(0);
   });
+});
+
+it('only raises unsupported Gemini reasoning levels to low', () => {
+  expect(
+    effectiveReasoning({ kind: 'google', model: 'models/gemini-3.8-flash', reasoning: 'minimal' }),
+  ).toBe('low');
+  expect(effectiveReasoning({ kind: 'google', model: 'gemini-4-carbon', reasoning: 'none' })).toBe(
+    'low',
+  );
+  expect(
+    effectiveReasoning({ kind: 'google', model: 'gemini-3.6-flash', reasoning: 'minimal' }),
+  ).toBe('minimal');
+  expect(effectiveReasoning({ kind: 'google', model: 'gemini-3.8-flash', reasoning: 'high' })).toBe(
+    'high',
+  );
 });

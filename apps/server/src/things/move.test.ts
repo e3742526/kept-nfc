@@ -330,6 +330,33 @@ describe('POST /api/v1/things/move within a location', () => {
 });
 
 describe('POST /api/v1/things/move across locations', () => {
+  it('moves a kit and its parts together, while refusing a partial cross-location move', async () => {
+    const kit = await createThing(t, ann, home, { name: 'Painting kit' });
+    const brush = await createThing(t, ann, home, { name: 'Brush' });
+    await own(
+      db,
+      'INSERT INTO public.kits (thing_id, location_id, created_by) VALUES ($1, $2, $3)',
+      [kit.id, home.id, ann.userId],
+    );
+    await own(
+      db,
+      'INSERT INTO public.kit_parts (kit_id, location_id, thing_id) VALUES ($1, $2, $3)',
+      [kit.id, home.id, brush.id],
+    );
+    const to = { placeId: garage.unplacedId };
+    for (const id of [kit.id, brush.id]) {
+      const split = await move(ann, { thingIds: [id], to });
+      expect(split.statusCode, split.body).toBe(409);
+      expect(await row(id)).toMatchObject({ location_id: home.id });
+    }
+    expect(ok(await move(ann, { thingIds: [kit.id, brush.id], to })).moved).toEqual(
+      expect.arrayContaining([kit.id, brush.id]),
+    );
+    expect(
+      await own(db, 'SELECT location_id FROM public.kit_parts WHERE thing_id = $1', [brush.id]),
+    ).toEqual([{ location_id: garage.id }]);
+  });
+
   // catalogue: POST /api/v1/things/move
   it('moves a box with its contents to another location: audit rows in both, tombstones, dropped links audited', async () => {
     const bench = await place(db, garage, 'Bench');

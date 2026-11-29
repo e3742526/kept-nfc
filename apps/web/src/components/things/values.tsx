@@ -8,6 +8,7 @@ import { type ReactNode, useCallback } from 'react';
 import type { ResolvedField } from '@/api/inventory/types';
 import { useFormat } from '@/lib/format';
 import { usePrefs } from '@/lib/prefs';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 
 export function useMoney() {
   const { locale, digits } = usePrefs();
@@ -79,10 +80,12 @@ export function useFieldValue() {
           return raw === true ? t`Yes` : t`No`;
         case 'date':
           return fmt.day(String(raw));
-        case 'url':
+        case 'url': {
+          const href = safeHttpUrl(String(raw));
+          if (!href) return <bdi dir="ltr">{String(raw)}</bdi>;
           return (
             <a
-              href={String(raw)}
+              href={href}
               target="_blank"
               rel="noreferrer noopener"
               className="text-info underline [overflow-wrap:anywhere]"
@@ -90,6 +93,7 @@ export function useFieldValue() {
               <bdi dir="ltr">{String(raw)}</bdi>
             </a>
           );
+        }
         case 'money': {
           const m = raw as { amount?: string; currency?: string };
           return m.amount && m.currency ? money(m.amount, m.currency) : null;

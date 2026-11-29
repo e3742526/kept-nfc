@@ -107,6 +107,7 @@ export class S3BlobStore implements BlobStore {
         ...(endpoint ? { endpoint } : {}),
         forcePathStyle: opts.forcePathStyle,
         credentials: opts.credentials,
+        requestHandler: { connectionTimeout: 5_000, socketTimeout: 60_000 },
         requestChecksumCalculation: 'WHEN_REQUIRED',
         responseChecksumValidation: 'WHEN_REQUIRED',
       });

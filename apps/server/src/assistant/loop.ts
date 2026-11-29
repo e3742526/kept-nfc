@@ -18,8 +18,9 @@ import {
 import type pg from 'pg';
 import { FOREVER } from '../ai/breaker.js';
 import { type CallResult, callModel, requestTokens } from '../ai/call.js';
-import type { KeptMessage, ToolCallOut } from '../ai/convert.js';
+import type { KeptMessage, StoredPart, ToolCallOut } from '../ai/convert.js';
 import { allowanceLevel } from '../ai/extract.js';
+import { effectiveReasoning } from '../ai/providers.js';
 import type { AiDeps } from '../ai/routes.js';
 import type { Pools } from '../db/pools.js';
 import { type Scope, withScope } from '../db/scope.js';
@@ -168,7 +169,7 @@ type StoredMessage = KeptMessage & { turnId: string | null; cited: string[] };
 async function history(client: pg.ClientBase, threadId: string): Promise<StoredMessage[]> {
   const { rows } = await client.query<{
     role: KeptMessage['role'];
-    parts: Part[];
+    parts: StoredPart[];
     turn_id: string | null;
     cited_location_ids: string[] | null;
     redacted: boolean;
@@ -205,7 +206,7 @@ async function insertMessage(
     userId: string;
     role: 'assistant' | 'tool';
     step: number;
-    parts: Part[];
+    parts: StoredPart[];
     cited: string[];
   },
 ): Promise<string> {
@@ -390,7 +391,7 @@ async function steps(
 
     const last = step + 1 >= TURN_LIMITS.maxSteps;
     const names = [...new Set(candidates.flatMap((c) => c.tools))];
-    const allowance = REASONING_ALLOWANCE[allowanceLevel(resolved.provider.reasoning)];
+    const allowance = REASONING_ALLOWANCE[allowanceLevel(effectiveReasoning(resolved.provider))];
     // Under the provider's per-minute token limit, when its headers have named one (fit.ts).
     const ceiling = await rt.pacer.ceiling({
       id: resolved.provider.id,
@@ -450,9 +451,8 @@ async function steps(
       },
       tools: { defs, choice: last ? 'none' : 'auto' },
       maxOutputTokens,
-      expectedOutputTokens: last
-        ? ASSISTANT_OUTPUT.expectedAnswer
-        : ASSISTANT_OUTPUT.expectedToolStep,
+      expectedOutputTokens:
+        (last ? ASSISTANT_OUTPUT.expectedAnswer : ASSISTANT_OUTPUT.expectedToolStep) + allowance,
       promptVersion: PROMPT_VERSION,
       requestId,
       attempt,
@@ -462,7 +462,6 @@ async function steps(
 
     // The model's outcome.
     let calls: ToolCallOut[] | null = null;
-    let reasoning: string | null = null;
     if (result.status === 'paused') {
       if (result.kind === 'cap') {
         return finish(deps, scope, turn.id, 'paused_budget', {
@@ -487,7 +486,6 @@ async function steps(
       if (result.errorCode === 'tool_input' && result.toolCalls && !invalidOnce) {
         invalidOnce = true;
         calls = result.toolCalls;
-        reasoning = result.reasoning ?? null;
       } else if (result.retryable && job && job.retryCount < job.retryLimit) {
         await finish(deps, scope, turn.id, 'queued', { reason: result.errorCode });
         throw new RetryTurn(result.errorCode);
@@ -498,7 +496,6 @@ async function steps(
       }
     } else if (result.toolCalls.length > 0) {
       calls = result.toolCalls;
-      reasoning = result.reasoning;
     } else {
       // An answer: links checked against what this turn's tools showed (D179).
       const outputs = prepared.messages
@@ -514,7 +511,7 @@ async function steps(
         union(touched, reached, checked.cited),
         'done',
         null,
-        result.reasoning,
+        reasoningFor(result),
       );
     }
 
@@ -542,7 +539,7 @@ async function steps(
       turn,
       step,
       calls,
-      reasoning,
+      reasoning: reasoningFor(result),
       candidates,
       known,
       touched,
@@ -571,6 +568,14 @@ async function steps(
   return answerWith(deps, scope, turn, step, noAnswer(locale), touched, 'failed', 'max_steps');
 }
 
+/** Older results provide one plain reasoning string; Google can also send signed parts. */
+function reasoningFor(result: { reasoning?: string | null; reasoningParts?: StoredPart[] }) {
+  return (
+    result.reasoningParts ??
+    (result.reasoning ? [{ type: 'reasoning' as const, text: result.reasoning }] : [])
+  );
+}
+
 /** Stores an answer and ends the turn. */
 async function answerWith(
   deps: LoopDeps,
@@ -581,13 +586,10 @@ async function answerWith(
   cited: string[],
   status: TurnStatus,
   reason: string | null = null,
-  reasoning: string | null = null,
+  reasoning: StoredPart[] = [],
 ): Promise<TurnOutcome> {
   return finish(deps, scope, turn.id, status, { reason }, async (client) => {
-    const parts: Part[] = [
-      ...(reasoning ? [{ type: 'reasoning' as const, text: reasoning }] : []),
-      { type: 'text', text },
-    ];
+    const parts: StoredPart[] = [...reasoning, { type: 'text', text }];
     await insertMessage(client, {
       threadId: turn.thread_id,
       turnId: turn.id,
@@ -608,7 +610,7 @@ type RunCalls = {
   turn: TurnRow;
   step: number;
   calls: ToolCallOut[];
-  reasoning: string | null;
+  reasoning: StoredPart[];
   candidates: Candidate[];
   known: ReadonlySet<string>;
   touched: string[];
@@ -632,13 +634,14 @@ async function runCalls(
   };
   // 1. The model's message: what it called, citing what the turn has touched.
   await withScope(deps.pools.app, scope, async (_tx, client) => {
-    const parts: Part[] = [
-      ...(r.reasoning ? [{ type: 'reasoning' as const, text: r.reasoning }] : []),
+    const parts: StoredPart[] = [
+      ...r.reasoning,
       ...r.calls.map((c) => ({
         type: 'tool_call' as const,
         callId: c.callId,
         tool: c.tool,
         input: c.input,
+        ...(c.thoughtSignature ? { thoughtSignature: c.thoughtSignature } : {}),
       })),
     ];
     const cited = union(
