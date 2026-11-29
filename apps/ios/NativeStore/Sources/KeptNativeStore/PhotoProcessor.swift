@@ -78,8 +78,30 @@ public enum PhotoProcessor {
     }
 
     public static func inferenceJPEG(_ url: URL, maxBytes: Int, profile: Profile = .inference) throws -> Data {
-        try inferenceJPEG(image(url, profile: profile), maxBytes: maxBytes,
-                          qualities: [profile.quality, 0.70, 0.55])
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+            throw OutboxError.invalid
+        }
+        if profile == .assistant,
+           let (index, info) = properties(source), info.mime == "image/jpeg",
+           max(info.width, info.height) <= profile.edge,
+           let fields = CGImageSourceCopyPropertiesAtIndex(source, index, sourceOptions) as? [CFString: Any],
+           fields[kCGImagePropertyGPSDictionary] == nil,
+           fields[kCGImagePropertyExifDictionary] == nil,
+           fields[kCGImagePropertyIPTCDictionary] == nil,
+           (fields[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
+           let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           (1...maxBytes).contains(size) {
+            // The assistant server already normalizes every photo. Reuse small JPEGs without
+            // image metadata. Photos with tags, orientation instructions, or GPS are rendered.
+            let tags = CGImageSourceCopyMetadataAtIndex(source, index, nil)
+                .flatMap { CGImageMetadataCopyTags($0) }
+            if (tags.map(CFArrayGetCount) ?? 0) == 0 {
+                let original = try Data(contentsOf: url, options: .mappedIfSafe)
+                if (1...maxBytes).contains(original.count) { return original }
+            }
+        }
+        let image = try downsample(source, profile: profile).image
+        return try inferenceJPEG(image, maxBytes: maxBytes, qualities: [profile.quality, 0.70, 0.55])
     }
 
     private static func inferenceJPEG(_ image: CGImage, maxBytes: Int, qualities: [Double]) throws -> Data {

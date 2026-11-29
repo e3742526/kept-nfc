@@ -77,6 +77,35 @@ final class PhotoTests: XCTestCase {
         XCTAssertThrowsError(try PhotoProcessor.inferenceJPEG(source, maxBytes: 20, profile: .assistant))
     }
 
+    func testAssistantReusesAlreadySizedJPEGWithoutImageMetadata() throws {
+        let small = root.appendingPathComponent("plain.jpg")
+        // One neutral pixel in a bare JFIF JPEG with no EXIF, XMP, orientation or GPS tags.
+        let plain = try XCTUnwrap(Data(base64Encoded:
+            "/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJwAH//Z"
+        ))
+        try plain.write(to: small)
+        let info = try XCTUnwrap(PhotoProcessor.info(small))
+        XCTAssertEqual(info.mime, "image/jpeg")
+        XCTAssertEqual(info.width, 1)
+        XCTAssertEqual(try PhotoProcessor.inferenceJPEG(small, maxBytes: 1_572_864, profile: .assistant), plain)
+    }
+
+    func testAssistantRendersSmallJPEGWithGPSAndOrientation() throws {
+        let source = root.appendingPathComponent("gps.jpg")
+        try photo(at: source, width: 80, height: 40, properties: [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 12, kCGImagePropertyGPSLatitudeRef: "N"]
+        ])
+        let rendered = try PhotoProcessor.inferenceJPEG(source, maxBytes: 1_572_864, profile: .assistant)
+        XCTAssertNotEqual(rendered, try Data(contentsOf: source))
+        let reader = try XCTUnwrap(CGImageSourceCreateWithData(rendered as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(reader, 0, nil))
+        XCTAssertEqual(image.width, 40)
+        XCTAssertEqual(image.height, 80)
+        let metadata = CGImageSourceCopyPropertiesAtIndex(reader, 0, nil) as? [String: Any]
+        XCTAssertNil(metadata?[kCGImagePropertyGPSDictionary as String])
+    }
+
     func testHEICPreviewKeepsOriginalFormatAndPixels() throws {
         guard (CGImageDestinationCopyTypeIdentifiers() as? [String])?.contains(UTType.heic.identifier) == true else {
             throw XCTSkip("HEIC encoding is unavailable on this host")
