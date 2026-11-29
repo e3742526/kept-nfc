@@ -552,12 +552,12 @@ export function ThermalStudio({
   async function mark(state: PrintState) {
     const key = selected && receiptKey(selected);
     if (bluetoothId && key) await printStore.receipts.put({ owner, key, state });
-    setAttempt(state);
     if (selected?.kind === 'local') {
       await recordPrint(printStore, selected.job.id, state);
       const row = await printStore.jobs.get(selected.job.id);
       if (row) setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
     }
+    setAttempt(state);
   }
 
   async function outputAllowed() {
