@@ -21,8 +21,8 @@ export function isIconChunk(pathname: string): boolean {
 }
 
 /**
- * The Lingui catalogues (assets/locales/, one per language). A person uses one, so it is kept
- * when first loaded rather than precaching all five.
+ * The Lingui catalogues (assets/locales/; the interface ships English only). Kept when first
+ * loaded rather than precached.
  */
 export function isLocaleChunk(pathname: string): boolean {
   return pathname.startsWith('/assets/locales/');

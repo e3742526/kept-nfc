@@ -153,10 +153,10 @@ export function PurchaseSection() {
 }
 
 /**
- * Pressing an attachment (D157): a link opens; a file opens through a short-lived signed URL,
- * its original for someone who may add attachments, else its inline display or thumb; a receipt
- * after a move uses ?thingId. On the installed iPhone app an original is shared instead
- * (original-file.ts).
+ * Pressing an attachment (D157): a link opens when it is http or https (else `unavailable`,
+ * lib/safe-http-url.ts); a file opens through a short-lived signed URL, its original for someone
+ * who may add attachments, else its inline display or thumb; a receipt after a move uses
+ * ?thingId. On the installed iPhone app an original is shared instead (original-file.ts).
  */
 export function useAttachmentFile(a: AttachmentView): OriginalHandle & { unavailable?: boolean } {
   const { thing, can } = useThingCtx();

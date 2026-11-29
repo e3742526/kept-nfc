@@ -147,7 +147,7 @@ const serwist = new Serwist({
       }),
     },
     {
-      // The catalogue in use (and one or two after a language switch or an update).
+      // The catalogue in use (and, for a while, an older build's after an update).
       matcher: ({ url, sameOrigin }) => sameOrigin && isLocaleChunk(url.pathname),
       handler: new CacheFirst({
         cacheName: 'kept-locales',

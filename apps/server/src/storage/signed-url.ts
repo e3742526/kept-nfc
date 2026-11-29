@@ -34,7 +34,9 @@ export type VerifiedFile = SignedFile & {
 };
 
 export type UrlSigner = {
-  /** A token for `file`, valid for `expiresIn` seconds (default 300). */
+  /** A token for `file`, valid for `expiresIn` seconds (default 300). With `reuseExpiry`, an
+   * inline derivative's expiry is rounded down to INLINE_EXPIRY_BUCKET_SECONDS (when `expiresIn`
+   * is at least twice that), so it may live that much less. */
   sign(file: SignedFile, expiresIn?: number, reuseExpiry?: boolean): string;
   /** The file a token names, or null when it is malformed, forged, expired, or (with
    * `expect.key`) made for another key. Never throws on bad input. */

@@ -1,9 +1,9 @@
 /**
- * Labels (D43, D44, D137, D175). Without a source it is the labels screen: "Print
- * pending labels (N)" for this phone's offline captures, per location "Label everything
- * unprinted" and "Blank sheet", recent batches to reprint (a reprint uses the same codes, D45)
- * or to confirm or set aside,
- * and the locations where Labels is off. With a source in the URL it is the batch builder:
+ * Labels (D43, D44, D137, D175). Without a source it is the labels screen: the print
+ * queue (online only), "Print pending labels (N)" for this phone's offline captures, per location
+ * "Label everything unprinted" and "Blank sheet", recent batches to reprint (a reprint uses the
+ * same codes, D45) or to confirm or set aside, and the locations where Labels is off. With a
+ * source in the URL it is the batch builder:
  *
  *   ?loc=<id>&things=<id>,<id>   a selection, or a thing's own label
  *   ?loc=<id>&places=<id>        a place's label

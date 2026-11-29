@@ -36,7 +36,8 @@ import {
 // - a replay of the same id with the same bytes answers the file again (200); the same id with
 //   other bytes is 409 `idempotency_mismatch`; the same bytes already in the location answer the
 //   existing file with `deduplicatedFrom` (200, D177: per location, never across);
-// - derivatives, bounded by KEPT_IMAGE_CONCURRENCY; a full queue is 503 with Retry-After;
+// - derivatives, bounded by KEPT_IMAGE_CONCURRENCY; a full queue is 503 with Retry-After, unless
+//   the caller sets `waitForImage` (a background job), which waits for a slot instead;
 // - the blobs first, with no transaction open (security review #16), under the keys the database
 //   will stamp;
 // - one short transaction under the keys' advisory locks: the file row, each derivative row, the

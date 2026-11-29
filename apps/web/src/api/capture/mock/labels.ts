@@ -15,8 +15,9 @@ import {
  * with no code is given one, as by the server), and names
  * the newest unconfirmed batch holding exactly the same codes. "Not printed" (`dismiss`) sets an
  * unconfirmed batch aside; "Printed OK?" clears that. The print queue is the signed-in user's own:
- * "Prepare labels" makes the batch for a location's queued things or places as POST /labels/batches
- * does, and "Printed OK?" takes what that batch printed off the queue.
+ * "Prepare labels" makes the batch for a location's queued things or places (or one of them,
+ * with `recordId`) as POST /labels/batches does, and "Printed OK?" takes what that batch printed
+ * off the queue.
  */
 
 import {

@@ -2,8 +2,8 @@
  * A place's page (D160): the breadcrumb, its label ID, "Add here", its fields,
  * then what's in it (places first, then things) under the list standard, its attachments, and
  * every place operation: rename, move (re-parent within the location), merge, turn into a box,
- * label, share as a read-only link (owners and admins, never in Personal; 1.5, D233), and trash
- * with a choice for what's inside (D45).
+ * label (or queue its label to print), share as a read-only link (owners and admins, never in
+ * Personal; 1.5, D233), and trash with a choice for what's inside (D45).
  *
  * Controls follow the role rules: hidden for a role that can't use them; the label action shows
  * "Off in this location" when the Labels module is off. The Unplaced area (D118) is a place too,

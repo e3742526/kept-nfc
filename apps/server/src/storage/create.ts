@@ -24,8 +24,8 @@ const MIB = 1024 * 1024;
  * MiB), the image concurrency (KEPT_IMAGE_CONCURRENCY, Q17) and the upload temp directory
  * (KEPT_DATA_DIR/tmp). With KEPT_STORAGE=s3 the bucket is created when it is missing, at boot,
  * so a misconfigured store fails the start and not the first upload (T18). What a crash left in
- * the temp directory, and a local store's half-written `.tmp` blobs, older than an hour, are
- * swept (storage/sweep.ts; security review #16); a sweep that fails doesn't stop the start.
+ * the temp directory, and a local store's half-written `.tmp` blobs, is swept once old enough
+ * (storage/sweep.ts says how old; security review #16); a sweep that fails doesn't stop the start.
  */
 export async function createFileStorage(env: Env): Promise<FileStorage> {
   const signer = createUrlSigner(env.authSecret);

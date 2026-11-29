@@ -180,7 +180,9 @@ export async function locationModuleSet(
   });
 }
 
-/** Resolve the record and its module gate under the same scoped transaction. */
+/** Resolve the record and its module gate under the same scoped transaction. Provider cascades
+ * are asked only for the gated module and its dependencies, so the set it returns answers for
+ * that module, not for other provider-backed ones. */
 export function dbModuleLoader(
   pools: Pick<Pools, 'app'>,
   providerResolved: ProviderResolver = dbProviderResolved,

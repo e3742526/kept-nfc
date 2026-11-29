@@ -10,6 +10,8 @@
  *   a private one.
  * - `allowPrivate` comes from `instance_settings.ssrf_allow_private` (default false), the
  *   switch self-hosters flip for Ollama on the LAN.
+ * - With `httpPrivateOnly` (the Paperless client), plain http may reach private addresses only,
+ *   and only when `allowPrivate`; https follows the rules above.
  * A refusal is 400 `private_address`, with a hint that names the admin setting.
  */
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
@@ -27,6 +29,7 @@ export class PrivateAddressError extends AppError {
   }
 }
 
+/** Plain http to a public address, refused under `httpPrivateOnly`. */
 export class PublicHttpAddressError extends Error {}
 
 export const PRIVATE_RANGES = (() => {
@@ -127,7 +130,7 @@ function checkedLookup(
   }) as unknown as LookupFunction;
 }
 
-/** The PrivateAddressError somewhere in a fetch failure's cause chain. */
+/** The guard's own refusal (either address error) somewhere in a fetch failure's cause chain. */
 function addressCause(e: unknown): PrivateAddressError | PublicHttpAddressError | null {
   for (let c: unknown = e, i = 0; c && i < 6; c = (c as { cause?: unknown }).cause, i++) {
     if (c instanceof PrivateAddressError || c instanceof PublicHttpAddressError) return c;

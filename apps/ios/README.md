@@ -1,7 +1,6 @@
 # SheepKeep for iPhone
 
-Bundled Capacitor iOS client with native Swift storage, Keychain credentials, Core NFC tag reading/writing/Find mode, camera and document capture, Quick Look media viewing, and durable offline synchronization against an existing Kept backend.
-
+Bundled Capacitor iOS client with native Swift storage, Keychain credentials, Core NFC tag reading/writing/Find mode, camera and document capture, Quick Look media viewing, thermal label printing, and durable offline synchronization against an existing Kept backend. It requires iOS 18 or later.
 
 See the [NFC runbook](../../docs/runbooks/nfc-mvp.md) for the integrated setup and the [gate record](../../docs/mvp1/status.md) for device results.
 
@@ -10,10 +9,12 @@ See the [NFC runbook](../../docs/runbooks/nfc-mvp.md) for the integrated setup a
 - The bottom tab bar contains **Home**, **Browse**, **Scan**, **History** and **More**. Scan sits in the center above the bar. Home shows inventory counts, shortcuts, recently used boxes and sync status. **History** shows recent activity. **Assistant** is in the header. Open **Settings** from the Home gear or **More**. Home offers **Continue finding** when there is a saved Find target.
 - Choose **Add to bin** on Home, then tap the plus on a box card to add an item directly to it. You can choose a 27-gallon tote, shoe box bin or cardboard box when creating a box, or change an existing box's type under **Edit**. The server must be updated and migrated to provide these types.
 - Choose **Missing items** on Home to see records marked missing, including their last recorded locations. On an item, choose **Mark missing**; when you find it at its recorded location, choose **Mark found here**. To record a different location, use **Move**. The list shows cached inventory when offline, while changing the status requires a connection.
-- Tap **Browse** to open the filterable inventory view. Tap **Home** again to focus **Search inventory**. Type to search boxes, rooms, items and documents. Use **Open in Browse** to take that search into the filterable inventory view, or **Add “your text”** to start an entry with that description.
+- Tap **Browse** to open the filterable inventory view. When Browse uses cached inventory, it shows 40 matches per page with **Previous** and **Next**; filtering, sorting and the match count still cover the whole cache. Filtering by brand needs a connection. **Find in photos** and **Search with a photo** need a connection and the server’s visual index. Tap **Home** again to focus **Search inventory**. Type to search boxes, rooms, items and documents. Use **Open in Browse** to take that search into the filterable inventory view, or **Add “your text”** to start an entry with that description.
 - Open **More → Settings → Locations** to hide Personal or delete another location you own. Personal shows again if it becomes your only location. Deleting another location removes it for everyone who uses it. Its owner can restore it for 30 days from **Settings → Locations** in the web app.
 - Open **Home → Places → Create place** to add a room, spot, closet or floor. **Add sub-location** adds a place inside the current one. With a connection, open a place and tap **Edit** beside its name to rename it or change its description or kind. **Move** changes where it sits in the location.
 - In **Add**, choose **Add item** or **Add container**. At the top of the item form, scan with **Start with NFC** or **Scan UPC**, add photos with **Camera** or **Photos**, then use **AI assist** to suggest an item and its details. Tick the fields to use or choose **Accept all**. **Add Picture** and **Save** stay at the bottom while you scroll. You can also type a description and attach images or PDFs with **Files**, or paste images with **Clipboard**. **Details** holds the action, categories, type, quantity, notes and label. **Review item** or **Review multiple items** opens the same suggestions in photo review when available.
+- After you scan a UPC for an unlabeled item, the app can ask **Assign an NFC tag?** It asks when you are online over HTTPS, can edit the destination, and Labels is on there.
+- Open **Home → Lost and Found → Add found item** to record something unidentified. Take or choose at least two photos from different angles. A description, where it was found and where it is kept are optional. The entry saves on the iPhone first and then syncs. The server must be updated to provide the Lost and Found type.
 - To add public product specifications, turn on **Search online for details** before tapping **AI assist**. Enter an item title, scan its UPC, or attach a photo with the product or UPC visible. A scanned UPC takes priority over a code read from a photo. Select a **Type** under **Details** to fill its compatible fields. Review the source link beside each online suggestion. Facts without a matching field can go into **Notes**. This needs an updated SheepKeep server with AI capture enabled and an OpenAI or OpenRouter model that supports web search. Lookup sends the title, UPC and eligible field definitions to the server provider, and the provider can charge for search.
 - Adding an item starts at your last destination or at Unplaced. A default location in Settings keeps it in that location. Tap **Change** to choose a destination, pick a **Recent** destination, or create a new container. **Container type** offers **Box / bin** and **Cabinet** when the connected server provides the Cabinet type. Use **Contents** to add items one per line when creating a container, or choose **Create container and add items** to open the scan and photo workflow. After saving an item, the form keeps the action and categories for the next item. Item capture works offline with a cached destination. Creating a container requires a connection.
 - Open a bin or item and choose **Add photos** to record its appearance without changing the inventory. The **Photos** section shows thumbnails. Tap a photo to open its display preview when available. If you have access to the full-size file, choose **Open original photo**. **Edit** changes the record, **Move** changes its location, and **More actions** includes **Seen here** and **Not here**. Choose **Move to Trash** directly on the record and confirm. Restore the record from **Trash** under **More**.
@@ -21,6 +22,16 @@ See the [NFC runbook](../../docs/runbooks/nfc-mvp.md) for the integrated setup a
 - An item saved without a label gets a QR code when it syncs. To print it later, open the item's **QR and NFC label** screen. To use a physical tag while adding, open **Details**, then **QR or NFC label**. Scan a preprinted QR label or an NFC tag with an unassigned SheepKeep code, even offline when the code is cached. For a writable blank NFC tag, scan it and choose **Write and verify** while online. You can also reserve and share a QR label before saving.
 - Use the **Scan** tab to open an existing label. To print a bin label, open **QR and NFC label**, choose a **Label size**, then tap **Share QR label PDF**. The PDF uses the bin’s existing HTTPS label and opens in the iOS share sheet. The default is 3 × 2 inches. Use **Print label sheets** for writable 8-, 12- or 24-label US Letter sheets. Scan a blank label to assign it to a new or existing box.
 - **History** shows who performed a recorded action and when the server logged it. Capture records existing contents by default. Change **Action** to **Add contents** when you put something in. **Add photos** logs an observation. Use **Contents checked, unchanged** after checking every direct entry. **More actions** includes recording a location correction or removing an item to **Unplaced**. Bin history includes direct contents changes with recorded bin IDs. A record marked **Not here** keeps its last known location visible.
+
+---
+
+## Print queue
+
+With a connection, tap **Queue label** on an item or place, or after a newly
+added item syncs. The queue is on **Print label sheets**. There, **Scan NFC
+tag** adds the tagged record to it. When a queued record has a confirmed print,
+**Use last print settings** prepares that record with the same stock, template,
+label type and layout.
 
 ---
 
@@ -66,6 +77,8 @@ and [NiimBlueLib at `7738f0a`](https://github.com/MultiMote/niimbluelib/tree/773
 The references are MIT licensed, copyright iscarelli (2026) and MultiMote
 (2024). No upstream driver is bundled.
 
+The current native renderer and connection reuse have not yet been checked on a
+physical printer. See the [hardware acceptance list](../../docs/mvp1/native-printing-plan.md#hardware-acceptance-for-this-branch).
 For hardware qualification, identify the printer, print the calibration label,
 scan its QR, then print distinct labels and copies. Repeat offline and confirm
 paper-out, an open lid, and printer power loss give actionable results before
@@ -75,17 +88,22 @@ reprinting. Check edge clearance and alignment when trying another stock size.
 
 - **`apps/ios/NativeStore` (`KeptNativeStore` Swift Package):**
   - `KeptPrintKit` (re-exported by `KeptNativeStore`): the thermal document model, one Core Graphics page drawer for the 1-bit printer raster and the exact-size AirPrint/share PDF, the NIIMBOT V4 protocol, and the event-driven CoreBluetooth link with short connection reuse (`PrinterLinks`). Its tests decode the QR and Code 128 with Vision from fixtures that `apps/web/src/components/labels/thermal/native.test.ts` keeps equal to the layout's bridge payloads. See the [native printing plan](../../docs/mvp1/native-printing-plan.md).
-  - `Outbox.swift`: Actor-backed SQLite (`PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`) queue and protected pending-original storage (`excludedFromBackup`), staged file commits + startup manifest repair, `OutboxError.storageFull` mapping (`CocoaError.fileWriteOutOfSpace`, `ENOSPC`, `SQLITE_FULL`), scoped inventory cache, scoped `kv` storage (e.g. Find target state), atomic `retarget`, `clearFailure`, and `StorageStats`.
-  - `SyncQueue.swift`: The durable `/sync/ops` queue (`sync_ops` table): ops stored once per idempotency key, answers kept, only unsent ops taken back, and a capture's ops released for a retarget only while none is `sent` or `applied`. `apps/web/src/native/sync-queue.ts` sends it by the web app's rules (`apps/web/src/offline/send-queue.ts`).
+  - `PhotoFiles.swift`, `PhotoProcessor.swift`, `PhotoWork.swift`: temporary native photo selections and regenerable images (including offline place covers), ImageIO resizing and JPEG preparation, and a shared limit of two concurrent decoders. See the [image pipeline record](../../docs/mvp1/ios-image-pipeline.md).
+  - `SessionTransfers.swift`: foreground transfers that are cancelled when the signed-in session ends.
+  - `Outbox.swift`: Actor-backed SQLite (`PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`) queue and protected pending-original storage (`excludedFromBackup`), staged file commits + startup manifest repair, `OutboxError.storageFull` mapping (`CocoaError.fileWriteOutOfSpace`, `ENOSPC`, `SQLITE_FULL`), scoped inventory cache, scoped `kv` storage (e.g. Find target state), atomic `retarget`, `clearFailure`, `StorageStats`, and a combined queue status read.
+  - `SyncQueue.swift`: The durable `/sync/ops` queue (`sync_ops` table): ops stored once per idempotency key, answers kept, only unsent ops taken back, and a capture's ops released for a retarget only while none is `sent` or `applied`. Marking a batch `sent` and storing its answers each happen in one transaction. `apps/web/src/native/sync-queue.ts` sends it by the web app's rules (`apps/web/src/offline/send-queue.ts`).
   - `NFCLogic.swift`: Strict NDEF label URL validator (`NFCLabelValidation`: HTTPS scheme + the server's origin or its label address + `/l/<code>` with Crockford folding, or `/l/<numbered alias>`), `NFCRepeatDebouncer` (2.5 s cooldown), and the `NDEFRecordSnapshot` SHA-256 fingerprint.
 - **`apps/ios/ios/App/App` (Capacitor iOS Host & Swift Bridge):**
-  - `KeptBridge.swift`: Privileged native Capacitor plugin registered only when the WKWebView loads the bundled `capacitor://localhost` / `app://` assets. Handles PKCE browser auth (`ASWebAuthenticationSession`), Keychain credentials (`KeptKeychain`), scoped native HTTP requests (`X-Kept-Native-Account`, `X-Kept-Native-Epoch`), raw file uploads (`X-Kept-Sha256`), `Outbox` actions, Quick Look preview (`QLPreviewController`), and `UIApplication` active/resign lifecycle observers.
+  - `KeptBridge.swift`: Privileged native Capacitor plugin registered only when the WKWebView loads the bundled `capacitor://localhost` / `app://` assets. Handles PKCE browser auth (`ASWebAuthenticationSession`), Keychain credentials (`KeptKeychain`), scoped native HTTP requests (`X-Kept-Native-Account`, `X-Kept-Native-Epoch`), raw file uploads (`X-Kept-Sha256`), `Outbox` actions, label PDF rendering off the main actor, Quick Look preview (`QLPreviewController`), and `UIApplication` background/active lifecycle observers.
+  - `KeptPhotos.swift`: the Photos, Files and camera pickers, and the `kept-image:` URL scheme that serves previews to the WebView only for the signed-in scope.
+  - `KeptCaptureAI.swift`: photo AI through Apple Intelligence, the ChatGPT plan or the server. Natively held photos are prepared in Swift, so only their asset IDs cross the WebView bridge, and abandoned requests can be cancelled.
   - `KeptNFC.swift`: Foreground `NFCNDEFReaderSession` coordinator for `.read`, `.inspect`, `.write(url, expected:)`, and continuous `.find` mode with repeat debounce, multi-tag polling restart (`restartPolling`), background interruption cleanup, and `KeptMatchFeedback` (prepared `UINotificationFeedbackGenerator` / `UIImpactFeedbackGenerator`, a chime built once and played with `AVAudioPlayer` under `AVAudioSession` `.ambient`, and `UIAccessibility` VoiceOver announcements).
 - **`apps/web/src/native/` (Bundled Web UI & Platform Adapters):**
   - `vite.ios.ts`: Dedicated production bundle config building `apps/web/dist-ios` (synced into `apps/ios/ios/App/App/public`).
   - `adapters.ts`: `PlatformAdapters` + `NativePlatformProvider` + `capacitorAdapters` isolating native bridge calls from shared/mobile UI modules.
   - `outbox.ts`, `inventory.ts`, `labels.ts`: Replay engine (`deduplicatedFrom` canonical ID handling, post-upload attachment verification, `reviewSuggestions: true`), offline cache + filename-tokenized local search, strict label URL checking, and unresolved-when-offline Find semantics.
-  - `main.tsx`, `home.tsx`, `record.tsx`, `capture-form.tsx`, `label-panel.tsx`, `native.css`: Home dashboard and phone navigation, **Add to this box** destination-locked capture, multi-photo and PDF attachment pickers, non-blocking AI review, Find target persistence, failure retargeting, and RTL-ready logical CSS across all 8 locales.
+  - `photo-input.tsx`, `scan-decoder.ts`: native photo selection with a file-input fallback, and live code decoding in a worker with a main-thread fallback.
+  - `main.tsx`, `home.tsx`, `record.tsx`, `capture-form.tsx`, `label-panel.tsx`, `native.css`: Home dashboard and phone navigation, **Add to this box** destination-locked capture, multi-photo and PDF attachment pickers, non-blocking AI review, Find target persistence, failure retargeting, and RTL-ready logical CSS. The interface currently ships in English.
 
 ---
 
@@ -96,8 +114,9 @@ Run commands from the repository root with Node 24 and the pnpm version pinned i
 ### 1. Fast Automated Checks & Tests
 
 ```sh
-# Swift Package unit tests (Outbox durability, storage exhaustion, NFC validation & debounce,
-# thermal rendering, NIIMBOT protocol and link reuse)
+# Swift Package unit tests (Outbox durability, storage exhaustion, sync queue, NFC validation &
+# debounce, browser sign-in, photo processing, session transfer cancellation, thermal rendering,
+# NIIMBOT protocol and link reuse)
 swift test --package-path apps/ios/NativeStore
 
 # Native adapter, outbox, inventory, label, UI workflow, and Arabic RTL Vitest suite

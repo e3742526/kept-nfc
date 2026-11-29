@@ -161,7 +161,9 @@ export function queryIncludesLocation(
 /**
  * Everything a thing write can change: the thing, the lists, search and history. `gone` is a
  * thing the write ended (trashed, turned into a place): its own queries go stale without a refetch
- * (`ownQueries`), so the page can move on at once.
+ * (`ownQueries`), so the page can move on at once. With `saved`, the write's answer, queries
+ * narrowed to other locations are left alone, its detail isn't refetched, and only `id`'s history
+ * and attachments are.
  */
 function invalidateThing(
   qc: QueryClient,
@@ -197,7 +199,8 @@ function invalidateThing(
   ]);
 }
 
-/** Invalidate everything a thing write can change: the thing, the lists, search and history. */
+/** Invalidate everything a thing write can change: the thing, the lists, search and history.
+ * Given the saved thing, it goes into the detail cache first, unless a newer version is there. */
 export function useInvalidateThing() {
   const qc = useQueryClient();
   return useCallback(

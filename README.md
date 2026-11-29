@@ -5,15 +5,21 @@
   <img src="docs/assets/sheepkeep-lockup-light.svg" alt="SheepKeep" width="300">
 </picture>
 
-SheepKeep is a self-hosted home inventory. Use the web app or the iPhone companion to record what
-you own, where you keep it, and when it moved.
+SheepKeep is a self-hosted home inventory. Use the web app or the iPhone companion (iOS 18 or
+later) to record what you own, where you keep it, and when it moved.
 
 ## Features
 
 - Organize items in places and boxes. Check an item's history or last location photo when you
   need to find it.
 - Print QR labels or use NFC tags to open the linked record on iPhone.
+- Queue labels from item and place pages, or by scanning NFC tags on iPhone. Prepare a queued
+  item with its last confirmed print settings.
+- Print thermal labels from iPhone to a NIIMBOT B1 Pro over Bluetooth, or use AirPrint or PDF
+  export. The current native print engine still needs checks on a physical printer.
+  [iPhone printing](apps/ios/README.md#niimbot-b1-pro-printing)
 - Capture inventory, photos, and documents offline on iPhone and sync when you reconnect.
+- Record an unidentified item in **Lost and Found** on iPhone with at least two photos.
 - Search photos by text or by example image with the opt-in visual index.
 - Map rooms in 3D with shapes such as adjustable shelving and water purifiers.
   [Map shapes](apps/docs/src/content/docs/users/map-shapes.mdx)

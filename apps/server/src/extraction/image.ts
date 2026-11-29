@@ -9,7 +9,9 @@
  *   on its longest side, JPEG quality 85, metadata dropped (sharp writes none unless asked). It is
  *   never stored. An original the server can't decode (HEIC, D36/D99) uses the phone-made
  *   `display` instead.
- * - A PDF receipt sends its extracted text (`file_text`) and no image.
+ * - A PDF receipt sends its extracted text (`file_text`) and no image. Long text keeps its start
+ *   and end and loses the middle: at most RECEIPT_TEXT_MAX characters a receipt, and each one's
+ *   share of RECEIPT_BATCH_TEXT_MAX when the call carries several. One with no text is `missing`.
  * - PLAN (D266): the evidence re-encode of the plan, turned by the plan's quarter turn. A PDF plan's
  *   first page is rendered in the sandboxed PDF worker (files/pdf-text.ts `renderPdfPage`), never
  *   stored, and re-encoded the same way; its page text (at most PLAN_TEXT_MAX characters) goes

@@ -28,7 +28,9 @@ export type BlobRange = {
 export type SignedUrlOptions = {
   /** Seconds the URL stays valid; 300 (SIGNED_URL_TTL_SECONDS) is the default everywhere. */
   expiresIn: number;
-  /** Allow local, inline derivative URLs to share an expiry for cache reuse. */
+  /** Let inline URLs signed close together come out identical, so the browser's cache is reused,
+   * at the cost of up to INLINE_EXPIRY_BUCKET_SECONDS of life. Local storage does this for
+   * derivative keys only (signed-url.ts); S3 rounds the signing date down (s3.ts). */
   reuseExpiry?: boolean;
   /** `attachment` for originals, `inline` for derivatives shown on a page. */
   disposition: 'inline' | 'attachment';

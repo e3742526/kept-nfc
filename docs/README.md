@@ -7,6 +7,7 @@
 - [Upgrade an installation](runbooks/upgrade.md)
 - [Configure permanent QR and NFC labels](runbooks/device-labels.md)
 - [Thermal printer profiles, stock and calibration](runbooks/thermal-printing.md)
+- [Raspberry Pi print bridge for a USB thermal printer](runbooks/raspberry-pi-print-bridge.md) (not yet run on hardware)
 - [Back up and restore an installation](runbooks/backup-restore.md)
 - [Run a restore drill](runbooks/restore-drill.md)
 - [Prepare a release](runbooks/release.md) and [configure GitHub repository settings](runbooks/repo-settings.md)
@@ -25,6 +26,8 @@
 - [NFC MVP1 integration contract](mvp1/integration-contract.md) and [qualification status](mvp1/status.md)
 - [Native inventory workflows](mvp1/native-inventory-workflows.md), [iOS handoff](mvp1/ios-handoff.md), and [backend handoff](mvp1/backend-handoff.md)
 - [Visual retrieval plan and measurements](mvp1/visual-retrieval-plan.md)
+- iPhone performance records. [Image pipeline](mvp1/ios-image-pipeline.md), [camera and scanning](mvp1/ios-camera-phase2.md), [native AI photo preparation](mvp1/ios-phase3-native-ai.md), [sync and transfers](mvp1/ios-phase5-sync.md), and [startup and Browse](mvp1/ios-phase7a-ui-startup.md)
+- [Native printing engine plan and results](mvp1/native-printing-plan.md)
 - [NFC software design and iPhone mockups](mvp1/design/README.md)
 - Optimization reviews from November 24, 2026. [Detailed report](optimization/2026-11-24-muse-gem-neon.md) · [Shorter review](optimization/2026-11-24-muse-spark.md)
 

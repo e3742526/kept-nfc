@@ -5,9 +5,11 @@ import path from 'node:path';
 // - KEPT_DATA_DIR/tmp: an upload's spooled body and its derivative temp files (files/upload.ts)
 //   are removed when the request ends, but not when the process dies mid-upload;
 // - KEPT_DATA_DIR/blobs/**/<name>.<uuid>.tmp: the local store writes a blob under a temp name and
-//   renames it into place (storage/local.ts), so a crash mid-put leaves the temp file.
+//   renames it into place (storage/local.ts), so a crash mid-put leaves the temp file;
+// - KEPT_DATA_DIR/tmp/{export,report,pdf,readable-pdf}-*: those jobs' mkdtemp directories.
 // Only files older than an hour go: nothing still being written is that old (an upload is at
-// most KEPT_MAX_FILE_MB, and the request would have timed out long before).
+// most KEPT_MAX_FILE_MB, and the request would have timed out long before). The job
+// directories must be a day old, since another process's job may still be using one.
 
 export const STALE_AFTER_MS = 60 * 60 * 1000;
 
@@ -47,9 +49,9 @@ async function sweepBlobTemps(dir: string, before: number): Promise<number> {
 }
 
 /**
- * Removes stale files from the upload temp directory (every file there is a temp file) and stale
- * `.tmp` files under the local blob root (`null` on S3, where a failed put leaves nothing).
- * Returns how many files went.
+ * Removes stale files from the upload temp directory (every file there is a temp file), the
+ * JOB_TEMP directories in it that are a day old, and stale `.tmp` files under the local blob root
+ * (`null` on S3, where a failed put leaves nothing). Returns how many files and directories went.
  */
 export async function sweepStaleTemps(
   dirs: { tmpDir: string; blobsRoot: string | null },

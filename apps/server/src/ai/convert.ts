@@ -13,8 +13,10 @@
  *     result or, when there is none, `[removed]`; a result whose call is gone is left out.
  *   - a result stored later for the same call (a confirmed proposal's outcome) replaces the
  *     earlier one: the last result per call id wins.
- * - Reasoning parts go back as the provider returned them (S6.3 finding 4); proposal parts are the
- *   web's, never the model's.
+ * - Reasoning parts go back as the provider returned them (S6.3 finding 4). A Google thought
+ *   signature goes back only to the provider and model that made it: for any other, a signed
+ *   reasoning part is left out and a signed tool call is sent without its signature.
+ * - Proposal parts are the web's, never the model's.
  */
 import type { JSONValue } from '@ai-sdk/provider';
 import type { MessageRole, Part } from '@kept/shared';

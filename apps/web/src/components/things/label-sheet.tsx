@@ -2,7 +2,8 @@
  * Label (D120, D134, D137). The thing's short ID is permanent: its label reprints with the same
  * code (D45). The label shows as it prints (#366: QR, code and name, label-preview.tsx), with
  * Print, which opens the batch builder for this one thing, and Download, a PNG; the code can be
- * copied too. With the Labels module off it says so.
+ * copied too, and Queue label adds the thing to the print queue. With the Labels module off it
+ * says so.
  *
  * From md it is a card in the Details tab's side column (`LabelCard`); on a phone, Details has a
  * Label row that opens the same preview in a sheet (`LabelSheet`), as the action menu's Label

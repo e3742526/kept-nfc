@@ -168,7 +168,8 @@ extension KeptBridge {
 
     /// What a thing's photos say about it, read by the ChatGPT plan (the edit form's "Fill in from
     /// photos"). `urls` are signed links to the thing's own photos on this server, fetched here so
-    /// the large images never cross the bridge; `jpegs` are photos just taken. At most four in all.
+    /// the large images never cross the bridge. New photos arrive as base64 `jpegs` or as one
+    /// `assetId` for a photo held natively (KeptPhotos): at most two new, and four in all.
     @objc func readItemDetails(_ call: CAPPluginCall) {
         captureAI(call) { connection in
             guard let model = call.getString("model"), !model.isEmpty, model.utf8.count <= 120 else {
@@ -329,7 +330,7 @@ extension KeptBridge {
         }
     }
 
-    /// A JPEG of at most 4096 px a side.
+    /// Whether `data` is a JPEG of at most `maxSide` px a side.
     private static func isPhotoJPEG(_ data: Data, maxSide: Int = 4096) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetType(source) as String? == "public.jpeg",

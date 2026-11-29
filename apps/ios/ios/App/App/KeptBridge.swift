@@ -12,7 +12,8 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
-// Only the PDF bytes and protected temporary file are produced here. Presentation stays on the main actor.
+// Only the label PDF bytes and their protected temporary file are produced here. Presentation stays on
+// the main actor.
 private enum KeptLabelPDF {
     struct Label: Sendable {
         let code: String

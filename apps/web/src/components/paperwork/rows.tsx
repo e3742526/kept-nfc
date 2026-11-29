@@ -22,7 +22,8 @@ import { safeHttpUrl } from '@/lib/safe-http-url';
 import { cn } from '@/lib/utils';
 
 /**
- * Open an attachment: a URL attachment as it is; a file through a signed URL, its original for
+ * Open an attachment: an http or https URL attachment as it is (no button for any other, nor
+ * without a file or URL); a file through a signed URL, its original for
  * members and above and the display copy for a viewer (D117). On the installed iPhone app an
  * original is shared instead, fetched ahead so the press opens the share sheet in its own turn
  * (things/original-file.ts).

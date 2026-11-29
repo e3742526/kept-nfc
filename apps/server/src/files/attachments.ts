@@ -34,9 +34,10 @@ import {
 // A URL attachment is stored as given and never fetched by the server (D128).
 //
 // Receipts and invoices are money (files/views.ts MONEY_ROLES; security review #10): where the
-// caller's gate hides money they are left out of every list, and adding one, or making one by a
-// PATCH of the role, is 409 `module_off`, as any money write there is. The caller passes its
-// gates as `gateOf` (serialize/gates.ts gateFor, bound to the request).
+// caller's gate hides money they are left out of every list, and adding one, making one by a
+// PATCH of the role, deleting one, or deleting an original that one uses is 409 `module_off`, as
+// any money write there is. The caller passes its gates as `gateOf` (serialize/gates.ts gateFor,
+// bound to the request).
 
 /** The caller's gate in a location (gateFor bound to the request's transaction and scope). */
 export type GateOf = (locationId: string) => Promise<Gate>;
