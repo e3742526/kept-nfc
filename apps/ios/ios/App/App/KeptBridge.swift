@@ -1020,7 +1020,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                     let stats = try store.stats(context: context)
                     return ["data": String(decoding: try JSONEncoder().encode(stats), as: UTF8.self)]
                 case "cached":
-                    if let contents = try store.cache(context: context) { return ["data": contents] }
+                    let contents = try call.getString("projection") == "inventoryRefresh"
+                        ? store.inventoryRefreshCache(context: context)
+                        : store.cache(context: context)
+                    if let contents { return ["data": contents] }
                 case "saveCache":
                     guard let contents = call.getString("data") else { throw KeptNativeError.invalidRequest }
                     try store.saveCache(context: context, contents: contents)

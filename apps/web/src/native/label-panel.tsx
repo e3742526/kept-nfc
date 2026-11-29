@@ -47,6 +47,7 @@ import {
 } from './labels';
 import { useNfcStatusText } from './nfc-status';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import { appFrameDecoder } from './scan-decoder';
 import { NativeThermalPrint } from './thermal-print';
 
 export type LabelBox = {
@@ -1100,7 +1101,12 @@ export function LabelPanel({
           )}
           {scanMode === 'qr' && (
             <div className="relative min-h-52 overflow-hidden rounded-xl bg-charcoal">
-              <ScannerView detect={appDetect()} paused={busy} onRead={readCamera} />
+              <ScannerView
+                detect={appDetect()}
+                decoder={appFrameDecoder()}
+                paused={busy}
+                onRead={readCamera}
+              />
               {action === 'find' && (
                 <div className="relative z-10 p-2">
                   <Button variant="secondary" onPress={() => setScanMode('nfc')}>

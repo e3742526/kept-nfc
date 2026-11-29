@@ -477,6 +477,25 @@ public final class Outbox {
         }.first
     }
 
+    /// A full snapshot refresh only carries these fields forward. Project them before
+    /// crossing the bridge, using the same context row and persisted format as a full read.
+    public func inventoryRefreshCache(context: String) throws -> String? {
+        do {
+            return try query("""
+                SELECT json_object(
+                    'personal', json_extract(contents, '$.personal'),
+                    'types', json_extract(contents, '$.types'),
+                    'tags', json_extract(contents, '$.tags'),
+                    'details', json_extract(contents, '$.details')
+                )
+                FROM cache WHERE context = ?
+                """, [context]) { row in try string(row, 0) }.first
+        } catch {
+            // Keep the full-read path for unreadable JSON or SQLite builds without JSON functions.
+            return try cache(context: context)
+        }
+    }
+
     public func saveCache(context: String, contents: String) throws {
         guard !context.isEmpty, context.utf8.count <= 1024 else { throw OutboxError.invalid }
         guard contents.utf8.count <= cacheQuotaBytes else { throw OutboxError.storage }

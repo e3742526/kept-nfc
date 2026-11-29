@@ -216,6 +216,34 @@ final class OutboxTests: XCTestCase {
         XCTAssertNil(try reopened.readValue(context: context, key: "findTarget"))
     }
 
+    func testInventoryRefreshReadsOnlyCarryForwardFieldsFromExistingCache() throws {
+        let root = try scratch()
+        let old = try Outbox(root: root)
+        let original = """
+            {"asOf":"old","personal":{"id":"home","hide":true},"types":[{"id":"type"}],
+             "places":[{"id":"room"}],"things":[{"id":"item"}],"codes":[],"legacyCodes":[],
+             "details":{"item":{"id":"item","notes":null,"attachments":[{"name":"Résumé.pdf"}]}}}
+            """
+        try old.saveCache(context: context, contents: original)
+        try old.saveCache(context: "other", contents: #"{"tags":[{"id":"private"}]}"#)
+
+        let reopened = try Outbox(root: root)
+        let raw = try XCTUnwrap(reopened.inventoryRefreshCache(context: context))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? NSDictionary)
+        let expected = """
+            {"personal":{"id":"home","hide":true},"types":[{"id":"type"}],"tags":null,
+             "details":{"item":{"id":"item","notes":null,"attachments":[{"name":"Résumé.pdf"}]}}}
+            """
+        XCTAssertEqual(fields, try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary)
+        XCTAssertEqual(try reopened.cache(context: context), original)
+        XCTAssertNil(try reopened.inventoryRefreshCache(context: "different|account|epoch"))
+        try reopened.saveCache(context: context, contents: "{malformed")
+        XCTAssertEqual(try reopened.inventoryRefreshCache(context: context), "{malformed")
+        try reopened.clearCache(context: context)
+        XCTAssertNil(try reopened.inventoryRefreshCache(context: context))
+        XCTAssertNotNil(try reopened.inventoryRefreshCache(context: "other"))
+    }
+
     func testCompletionsDistinguishSyncedFromDiscardedAcrossReopen() throws {
         let root = try scratch()
         let synced = try preparedCapture(in: root)

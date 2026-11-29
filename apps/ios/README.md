@@ -153,7 +153,7 @@ xcrun simctl launch <SIMULATOR_UDID> info.keptinventory.nfc
 
 ### Xcode Signing & Bundle Identifier
 
-1. Open `apps/ios/ios/App/App.xcodeproj` in Xcode (Xcode 26+ recommended, deployment target iOS 15.0+).
+1. Open `apps/ios/ios/App/App.xcodeproj` in Xcode. Use Xcode 26 or later and a device or simulator running iOS 18 or later.
 2. Select target **App** → **Signing & Capabilities**:
    - Choose your Apple Developer Team (`<TEAM_ID>`).
    - Use bundle identifier `info.keptinventory.nfc`. The server verifies this exact Apple token audience.
@@ -204,7 +204,7 @@ The app accepts a link, an NFC tag or a QR code under the server's own origin an
 
 ## Physical-Device Acceptance Checklist
 
-Execute against disposable boxes/tags on a physical iPhone (Core NFC requires iPhone 7+ / iOS 15+). Record **Device Model**, **iOS Version**, **Tag Type**, and **Observed Outcome** for each check.
+Execute against disposable boxes and tags on a Core NFC-capable iPhone running iOS 18 or later. Record **Device Model**, **iOS Version**, **Tag Type**, and **Observed Outcome** for each check.
 
 ### A. Authentication & Account Isolation
 - [ ] **Standard PKCE login:** Enter `https://<configured-host>`, tap **Sign in**, approve consent in `ASWebAuthenticationSession`, verify box list loads and `/api/v1/me/sessions` shows a `Kept for iPhone` session.

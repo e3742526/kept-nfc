@@ -31,6 +31,7 @@ import {
   useLabelBase,
 } from './labels';
 import { useNfcStatusText } from './nfc-status';
+import { appFrameDecoder } from './scan-decoder';
 
 // A label for an item while it is being added (a valuable item worth scanning straight to):
 // - a blank label already printed or written for this location, scanned by QR or NFC: its code;
@@ -686,7 +687,12 @@ export function ItemLabelPicker({
             )}
             {camera && (
               <div className="relative min-h-52 overflow-hidden rounded-xl bg-charcoal">
-                <ScannerView detect={appDetect()} paused={busy} onRead={readCamera} />
+                <ScannerView
+                  detect={appDetect()}
+                  decoder={appFrameDecoder()}
+                  paused={busy}
+                  onRead={readCamera}
+                />
               </div>
             )}
             {inspectionActions}

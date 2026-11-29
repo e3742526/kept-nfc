@@ -75,7 +75,7 @@ export type PlatformOutbox = {
   listHeld(connection: Connection): Promise<PendingCapture[]>;
   discardHeld(connection: Connection, heldContext: string, id: string): Promise<void>;
   stats(connection: Connection): Promise<StorageStats>;
-  cached(connection: Connection): Promise<string | undefined>;
+  cached(connection: Connection, projection?: 'inventoryRefresh'): Promise<string | undefined>;
   saveCache(connection: Connection, data: string): Promise<void>;
   getValue(connection: Connection, key: string): Promise<string | undefined>;
   setValue(connection: Connection, key: string, data: string): Promise<void>;
@@ -501,8 +501,8 @@ export const capacitorAdapters: PlatformAdapters = {
         ? (JSON.parse(data) as StorageStats)
         : { pendingCount: 0, pendingBytes: 0, cacheBytes: 0 };
     },
-    async cached(connection) {
-      const { data } = await callOutbox(connection, 'cached');
+    async cached(connection, projection) {
+      const { data } = await callOutbox(connection, 'cached', projection ? { projection } : {});
       return data;
     },
     async saveCache(connection, data) {

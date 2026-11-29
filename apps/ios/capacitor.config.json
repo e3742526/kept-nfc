@@ -4,5 +4,12 @@
   "webDir": "../web/dist-ios",
   "ios": {
     "preferredContentMode": "mobile"
+  },
+  "experimental": {
+    "ios": {
+      "spm": {
+        "swiftToolsVersion": "6.0"
+      }
+    }
   }
 }

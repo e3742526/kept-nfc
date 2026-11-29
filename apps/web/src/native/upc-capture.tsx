@@ -13,6 +13,7 @@ import { usePlatform } from './adapters';
 import type { Connection } from './bridge';
 import type { InventoryCache } from './inventory';
 import type { Target } from './labels';
+import { appFrameDecoder } from './scan-decoder';
 
 type Candidate = { id: string; locationId: string; name: string | null };
 
@@ -127,7 +128,12 @@ export function UpcCapture({
     <div className="grid gap-3">
       {camera && (
         <div className="relative min-h-52 overflow-hidden rounded-xl bg-charcoal">
-          <ScannerView detect={appDetect()} paused={busy} onRead={read} />
+          <ScannerView
+            detect={appDetect()}
+            decoder={appFrameDecoder()}
+            paused={busy}
+            onRead={read}
+          />
         </div>
       )}
       {matches.length > 0 && (
