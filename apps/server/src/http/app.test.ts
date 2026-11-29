@@ -411,8 +411,10 @@ describe('health', () => {
     }
   });
 
-  it('/readyz is 200 when both pools answer, 503 when one does not', async () => {
-    expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
+  it('/readyz is 200 when all pools answer, 503 when one does not', async () => {
+    const ready = await app.inject({ method: 'GET', url: '/readyz' });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toEqual({ ok: true });
     const dead = new pg.Pool({ connectionString: 'postgres://nobody:x@127.0.0.1:1/none' });
     dead.on('error', () => {});
     const broken = await buildApp({
@@ -422,7 +424,7 @@ describe('health', () => {
     try {
       const res = await broken.inject({ method: 'GET', url: '/readyz' });
       expect(res.statusCode).toBe(503);
-      expect(res.json()).toEqual({ ok: false, app: true, system: false });
+      expect(res.json()).toEqual({ ok: false, app: true, system: false, auth: true });
     } finally {
       await broken.close();
       await dead.end();
