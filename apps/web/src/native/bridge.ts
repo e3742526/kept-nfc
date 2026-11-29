@@ -8,6 +8,17 @@ import type {
 } from '@/components/labels/thermal/niimbot';
 
 export type Connection = { id: string; origin: string; account: string; epoch: string };
+export type NativePhoto = {
+  assetId: string;
+  name: string;
+  size: number;
+  type: string;
+  width?: number;
+  height?: number;
+};
+export type PhotoInput = File | NativePhoto;
+export type ImageCapabilities = { library: boolean; camera: boolean };
+
 export type CaptureAIStatus = {
   apple: 'available' | 'disabled' | 'notReady' | 'unsupported';
   chatGPT?: string;
@@ -95,6 +106,41 @@ export type LabelSheet = {
 export type LabelPdf = { url: string; name: string; widthMm: number; heightMm: number };
 
 type NativeKept = {
+  imageCapabilities(input: { context: string }): Promise<ImageCapabilities>;
+  pickImages(input: {
+    context: string;
+    camera: boolean;
+    limit: number;
+  }): Promise<{ assets: NativePhoto[] }>;
+  imageFile(input: {
+    context: string;
+    assetId: string;
+    action: 'stage' | 'preview' | 'hash' | 'release' | 'productCodes';
+    id?: string;
+    file?: string;
+    pixels?: number;
+    cover?: boolean;
+  }): Promise<{
+    mime?: string;
+    hash?: string;
+    url?: string;
+    codes?: { text: string; format: string }[];
+  }>;
+  photoCover(input: {
+    context: string;
+    place: string;
+    file?: string;
+    version?: string;
+    fetch?: boolean;
+    forget?: boolean;
+  }): Promise<{ url?: string }>;
+  photoServerAI(input: {
+    context: string;
+    assetId: string;
+    locationId?: string;
+    thingId?: string;
+    attachmentIds?: string[];
+  }): Promise<NativeResponse>;
   readThumbnail(input: { context: string; url: string }): Promise<{ data: string }>;
   connection(): Promise<Connection | Record<string, never>>;
   connect(input: { address: string }): Promise<Connection>;
@@ -107,7 +153,8 @@ type NativeKept = {
     context: string;
     provider: Exclude<CaptureAIProvider, 'server'>;
     model?: string;
-    jpeg: string;
+    jpeg?: string;
+    assetId?: string;
     multiple?: boolean;
   }): Promise<{ name: string }>;
   /** A thing's details read by the ChatGPT plan: JSON text (photo-details.tsx parses it). */
@@ -116,6 +163,7 @@ type NativeKept = {
     model: string;
     /** Photos just taken. */
     jpegs: string[];
+    assetId?: string;
     /** Signed links to the thing's own photos on this server. */
     urls: string[];
   }): Promise<{ text: string }>;
@@ -129,9 +177,12 @@ type NativeKept = {
   }): Promise<NativeResponse>;
   uploadVisualQuery(input: {
     context: string;
-    image: string;
+    image?: string;
+    assetId?: string;
+    requestId?: string;
     locationIds?: string;
   }): Promise<NativeResponse>;
+  cancelVisualUpload(input: { context: string; requestId: string }): Promise<void>;
   outbox(
     input: { context: string; action: string } & Record<string, string | number | object[]>,
   ): Promise<{

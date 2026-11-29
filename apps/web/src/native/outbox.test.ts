@@ -91,6 +91,33 @@ it('preserves an offline replacement and its original when the cached version co
   expect(await adapters.outbox.completions(connection)).toEqual({});
 });
 
+it('stages a native photo by handle and keeps its original metadata in the durable capture', async () => {
+  const { adapters } = makeInMemoryAdapters();
+  const nativeStage = vi.fn().mockResolvedValue('image/heic');
+  const stage = vi.spyOn(adapters.outbox, 'stage');
+  adapters.images = {
+    capabilities: vi.fn(),
+    pick: vi.fn(),
+    stage: nativeStage,
+    preview: vi.fn(),
+    hash: vi.fn(),
+    productCodes: vi.fn(),
+    release: vi.fn(),
+  };
+  const photo = { assetId: newId(), name: 'drill.heic', type: 'image/heic', size: 2_459_284 };
+  const id = await saveOnPhone(
+    connection,
+    { locationId: newId(), name: 'Drill' },
+    [{ file: photo, role: 'photo' }],
+    adapters,
+  );
+  const pending = await adapters.outbox.list(connection);
+  const metadata = pending[0]?.capture.files[0]?.file;
+  expect(metadata).toMatchObject({ name: photo.name, mime: photo.type, bytes: photo.size });
+  expect(nativeStage).toHaveBeenCalledWith(connection, photo, id, metadata?.id, undefined);
+  expect(stage).not.toHaveBeenCalled();
+});
+
 function makeInMemoryAdapters(
   overrides: {
     request?: PlatformAdapters['transport']['request'];
@@ -195,7 +222,7 @@ function makeInMemoryAdapters(
 describe('native outbox staging and replay', () => {
   it('chunks files durably, aborts cleanly on error, and surfaces StorageFullError', async () => {
     const { adapters, staged, captures } = makeInMemoryAdapters();
-    const bigBytes = new Uint8Array(300_000);
+    const bigBytes = new Uint8Array(600_000);
     bigBytes.fill(65);
     const bigFile = new File([bigBytes], 'manual.pdf', { type: 'application/pdf' });
 

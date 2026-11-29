@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { DeviceItemLookup, type DeviceItemLookupRequest, PhotoDetails } from '@kept/shared';
 import { createContext, createElement, type ReactNode, useContext } from 'react';
 import { capturePaths } from '@/api/capture/paths';
@@ -13,13 +14,16 @@ import {
   type CompletionState,
   type Connection,
   type FindTagEvent,
+  type ImageCapabilities,
   type LabelPdf,
   type LabelSheet,
+  type NativePhoto,
   type NativeRequestOptions,
   native,
   nativeRequest,
   networkError,
   type PendingCapture,
+  type PhotoInput,
   type StorageStats,
   type SyncOpRow,
   type TagReading,
@@ -125,6 +129,16 @@ export type PlatformFeedback = {
 };
 
 export type PlatformMedia = {
+  cover?(
+    connection: Connection,
+    input: {
+      place: string;
+      file?: string;
+      version?: string;
+      fetch?: boolean;
+      forget?: boolean;
+    },
+  ): Promise<string | undefined>;
   readThumbnail?(connection: Connection, url: string): Promise<string>;
   openRemote(
     connection: Connection,
@@ -157,7 +171,27 @@ export type PlatformLifecycle = {
   ): Promise<() => Promise<void> | void>;
 };
 
+export type PlatformImages = {
+  capabilities(connection: Connection): Promise<ImageCapabilities>;
+  pick(connection: Connection, camera: boolean, limit: number): Promise<NativePhoto[]>;
+  stage(
+    connection: Connection,
+    photo: NativePhoto,
+    id: string,
+    file: string,
+    cover?: boolean,
+  ): Promise<string>;
+  preview(connection: Connection, photo: NativePhoto, pixels: number): Promise<string | undefined>;
+  hash(connection: Connection, photo: NativePhoto): Promise<string>;
+  productCodes(
+    connection: Connection,
+    photo: NativePhoto,
+  ): Promise<{ text: string; format: string }[]>;
+  release(connection: Connection, photo: NativePhoto): Promise<void>;
+};
+
 export type PlatformAdapters = {
+  images?: PlatformImages;
   credentials: PlatformCredentials;
   transport: PlatformTransport;
   outbox: PlatformOutbox;
@@ -168,7 +202,11 @@ export type PlatformAdapters = {
   niimbot?: (connection: Connection) => NiimbotOutput;
   visualSearch?: VisualSearchAdapter;
   captureAI?: {
-    serverProposals?: (connection: Connection, locationId: string, file: File) => Promise<unknown>;
+    serverProposals?: (
+      connection: Connection,
+      locationId: string,
+      file: PhotoInput,
+    ) => Promise<unknown>;
     lookupItem?: (
       connection: Connection,
       input: DeviceItemLookupRequest,
@@ -177,13 +215,13 @@ export type PlatformAdapters = {
     chatGPTDetails?: (
       connection: Connection,
       model: string,
-      input: { urls: string[]; photo?: File },
+      input: { urls: string[]; photo?: PhotoInput },
     ) => Promise<string>;
     /** What a thing's photos (and one just taken) say about it, for its edit form. */
     photoDetails?: (
       connection: Connection,
       thingId: string,
-      input: { attachmentIds: string[]; photo?: File },
+      input: { attachmentIds: string[]; photo?: PhotoInput },
     ) => Promise<PhotoDetails>;
     status(connection: Connection): Promise<CaptureAIStatus>;
     connect(connection: Connection): Promise<{ account: string }>;
@@ -192,7 +230,7 @@ export type PlatformAdapters = {
     suggest(
       connection: Connection,
       provider: Exclude<CaptureAIProvider, 'server'>,
-      file: File,
+      file: PhotoInput,
       model?: string,
       multiple?: boolean,
     ): Promise<{ name: string }>;
@@ -224,7 +262,39 @@ async function photoJpeg(file: File): Promise<string> {
   });
 }
 
+const iosImages = Capacitor.getPlatform() === 'ios' && Capacitor.isPluginAvailable('KeptNative');
+const imageFile = (
+  connection: Connection,
+  photo: NativePhoto,
+  input: Omit<Parameters<typeof native.imageFile>[0], 'context' | 'assetId'>,
+) =>
+  native
+    .imageFile({ context: connection.id, assetId: photo.assetId, ...input })
+    .catch(networkError);
+
+const images: PlatformImages = {
+  capabilities: ({ id: context }) => native.imageCapabilities({ context }),
+  pick: async ({ id: context }, camera, limit) =>
+    (await native.pickImages({ context, camera, limit }).catch(networkError)).assets,
+  stage: async (connection, photo, id, file, cover) =>
+    (await imageFile(connection, photo, { action: 'stage', id, file, ...(cover ? { cover } : {}) }))
+      .mime ?? photo.type,
+  preview: async (connection, photo, pixels) =>
+    (await imageFile(connection, photo, { action: 'preview', pixels })).url,
+  hash: async (connection, photo) => {
+    const { hash } = await imageFile(connection, photo, { action: 'hash' });
+    if (!hash) throw new Error('Photo could not be read');
+    return hash;
+  },
+  productCodes: async (connection, photo) =>
+    (await imageFile(connection, photo, { action: 'productCodes' })).codes ?? [],
+  release: async (connection, photo) => {
+    await imageFile(connection, photo, { action: 'release' });
+  },
+};
+
 export const capacitorAdapters: PlatformAdapters = {
+  ...(iosImages ? { images } : {}),
   niimbot: ({ id: context }) => ({
     discover: async (showOtherDevices) =>
       (await native.discoverNiimbot({ context, showOtherDevices })).devices,
@@ -234,6 +304,12 @@ export const capacitorAdapters: PlatformAdapters = {
   }),
   captureAI: {
     async serverProposals(connection, locationId, file) {
+      if ('assetId' in file)
+        return unwrap(
+          await native
+            .photoServerAI({ context: connection.id, assetId: file.assetId, locationId })
+            .catch(networkError),
+        );
       return nativeRequest(connection, capturePaths.nativePhotoProposals, {
         method: 'POST',
         body: { locationId, jpeg: await photoJpeg(file) },
@@ -248,6 +324,19 @@ export const capacitorAdapters: PlatformAdapters = {
       );
     },
     async photoDetails(connection, thingId, { attachmentIds, photo }) {
+      if (photo && 'assetId' in photo)
+        return PhotoDetails.parse(
+          unwrap(
+            await native
+              .photoServerAI({
+                context: connection.id,
+                assetId: photo.assetId,
+                thingId,
+                attachmentIds,
+              })
+              .catch(networkError),
+          ),
+        );
       return PhotoDetails.parse(
         await nativeRequest(connection, inventoryPaths.thingPhotoDetails(thingId), {
           method: 'POST',
@@ -256,8 +345,17 @@ export const capacitorAdapters: PlatformAdapters = {
       );
     },
     async chatGPTDetails({ id }, model, { urls, photo }) {
-      const jpegs = photo ? [await photoJpeg(photo)] : [];
-      return (await native.readItemDetails({ context: id, model, jpegs, urls })).text;
+      const asset = photo && 'assetId' in photo ? photo : undefined;
+      const jpegs = photo && !('assetId' in photo) ? [await photoJpeg(photo)] : [];
+      return (
+        await native.readItemDetails({
+          context: id,
+          model,
+          jpegs,
+          urls,
+          ...(asset ? { assetId: asset.assetId } : {}),
+        })
+      ).text;
     },
     status: ({ id }) => native.captureAIStatus({ context: id }),
     connect: ({ id }) => native.connectCaptureChatGPT({ context: id }),
@@ -266,8 +364,8 @@ export const capacitorAdapters: PlatformAdapters = {
       return (await native.captureChatGPTModels({ context: id })).models;
     },
     async suggest({ id }, provider, file, model, multiple) {
-      const jpeg = await photoJpeg(file);
-      return native.suggestCaptureName({ context: id, provider, model, jpeg, multiple });
+      const image = 'assetId' in file ? { assetId: file.assetId } : { jpeg: await photoJpeg(file) };
+      return native.suggestCaptureName({ context: id, provider, model, ...image, multiple });
     },
   },
   credentials: {
@@ -455,6 +553,14 @@ export const capacitorAdapters: PlatformAdapters = {
     },
   },
   media: {
+    ...(iosImages
+      ? {
+          cover: async (
+            { id: context }: Connection,
+            input: Parameters<NonNullable<PlatformMedia['cover']>>[1],
+          ) => (await native.photoCover({ context, ...input }).catch(networkError)).url,
+        }
+      : {}),
     async readThumbnail(connection, url) {
       return (await native.readThumbnail({ context: connection.id, url })).data;
     },

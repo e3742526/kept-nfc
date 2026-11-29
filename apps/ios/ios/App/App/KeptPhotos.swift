@@ -1,0 +1,353 @@
+import Capacitor
+import Foundation
+import KeptNativeStore
+import OSLog
+import PhotosUI
+import UniformTypeIdentifiers
+import Vision
+import WebKit
+
+enum KeptPhotos {
+    static let scheme = "kept-image"
+    static let files = PhotoFiles(root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("KeptImages", isDirectory: true))
+    static let profile = OSLog(subsystem: "info.keptinventory.nfc", category: "Images")
+
+    static func src(_ token: UUID) -> String { "\(scheme)://preview/\(token.uuidString.lowercased())" }
+
+    static func id(_ value: String?) throws -> UUID {
+        guard let value, let id = UUID(uuidString: value) else { throw OutboxError.invalid }
+        return id
+    }
+
+    static func jpeg<T: Sendable>(
+        _ source: URL, interactive: Bool = true, _ use: (URL, Int) async throws -> T
+    ) async throws -> T {
+        let path = try await files.importTarget()
+        defer { try? FileManager.default.removeItem(at: path) }
+        let size = try await PhotoWork.shared.run(interactive: interactive) {
+            let state = OSSignpostID(log: profile)
+            os_signpost(.begin, log: profile, name: "Prepare JPEG", signpostID: state)
+            defer { os_signpost(.end, log: profile, name: "Prepare JPEG", signpostID: state) }
+            _ = try PhotoProcessor.render(source, to: path, profile: .inference)
+            guard let size = try path.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  (1...PhotoProcessor.maxJPEGBytes).contains(size) else { throw OutboxError.invalid }
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path.path)
+            return size
+        }
+        try Task.checkCancellation()
+        return try await use(path, size)
+    }
+}
+
+/// The scheme serves only registered renditions, after checking the live Keychain scope.
+final class KeptPhotoScheme: NSObject, WKURLSchemeHandler {
+    private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        let request = urlSchemeTask.request
+        guard let url = request.url, url.scheme == KeptPhotos.scheme, url.host == "preview",
+              tasks.count < 64, request.httpMethod == "GET", url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil,
+              url.pathComponents.count == 2, let token = UUID(uuidString: url.lastPathComponent),
+              let connection = try? KeptKeychain.read()
+        else {
+            urlSchemeTask.didFailWithError(URLError(.resourceUnavailable))
+            return
+        }
+        let id = ObjectIdentifier(urlSchemeTask)
+        tasks[id] = Task { @MainActor [weak self] in
+            do {
+                let (data, mime) = try await KeptPhotos.files.read(token, scope: connection.id)
+                guard self?.tasks.removeValue(forKey: id) != nil else { return }
+                guard (try? KeptKeychain.read()) == connection else {
+                    urlSchemeTask.didFailWithError(URLError(.resourceUnavailable))
+                    return
+                }
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+                    "Content-Type": mime, "Content-Length": String(data.count), "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"
+                ])!
+                urlSchemeTask.didReceive(response)
+                urlSchemeTask.didReceive(data)
+                urlSchemeTask.didFinish()
+            } catch {
+                guard self?.tasks.removeValue(forKey: id) != nil else { return }
+                urlSchemeTask.didFailWithError(URLError(.resourceUnavailable))
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))?.cancel()
+    }
+}
+
+@MainActor
+final class KeptPhotoPicker: NSObject, PHPickerViewControllerDelegate,
+    UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    private var completion: CheckedContinuation<[Selection], Never>?
+    private var controller: UIViewController?
+
+    enum Selection {
+        case library(NSItemProvider)
+        case camera(UIImage, URL?)
+    }
+
+    func pick(from presenter: UIViewController, limit: Int, camera: Bool) async throws -> [Selection] {
+        guard completion == nil, presenter.presentedViewController == nil else { throw KeptNativeError.busy }
+        if camera {
+            guard UIImagePickerController.isSourceTypeAvailable(.camera) else { throw KeptNativeError.invalidRequest }
+            let picker = UIImagePickerController()
+            picker.sourceType = .camera
+            picker.cameraDevice = .rear
+            picker.mediaTypes = [UTType.image.identifier]
+            picker.allowsEditing = false
+            picker.delegate = self
+            controller = picker
+        } else {
+            var config = PHPickerConfiguration()
+            config.filter = .images
+            config.preferredAssetRepresentationMode = .current
+            config.selection = .ordered
+            config.selectionLimit = limit
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = self
+            controller = picker
+        }
+        guard let controller else { throw KeptNativeError.invalidRequest }
+        controller.modalPresentationStyle = .fullScreen
+        return await withCheckedContinuation {
+            completion = $0
+            presenter.present(controller, animated: true)
+        }
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        finish(results.map { .library($0.itemProvider) })
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish([]) }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        guard let image = info[.originalImage] as? UIImage else { finish([]); return }
+        finish([.camera(image, info[.imageURL] as? URL)])
+    }
+
+    private func finish(_ result: [Selection]) {
+        guard let completion else { return }
+        self.completion = nil
+        let presenter = controller
+        controller = nil
+        presenter?.dismiss(animated: true) { completion.resume(returning: result) }
+        if presenter == nil { completion.resume(returning: result) }
+    }
+
+    static func copy(_ selection: Selection, to target: URL) async throws -> (String, String) {
+        switch selection {
+        case .library(let provider):
+            let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+            let concrete = Set(["image/jpeg", "image/png", "image/heic", "image/heif", "image/webp", "image/avif", "image/gif"])
+            guard let type = types.first(where: { concrete.contains($0.preferredMIMEType ?? "") })
+                    ?? types.first(where: { $0.conforms(to: .image) }),
+                  let mime = type.preferredMIMEType ?? (type == .image ? "image/unknown" : nil)
+            else { throw OutboxError.invalid }
+            let name = provider.suggestedName ?? "Photo"
+            let filename = (name as NSString).pathExtension.isEmpty && type.preferredFilenameExtension != nil
+                ? name + "." + (type.preferredFilenameExtension ?? "") : name
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { source, error in
+                    do {
+                        guard let source else { throw error ?? OutboxError.invalid }
+                        try copyFile(source, to: target)
+                        done.resume()
+                    } catch { done.resume(throwing: mapStorageError(error)) }
+                }
+            }
+            return (filename, mime)
+        case .camera(let image, let source):
+            return try await PhotoWork.shared.run {
+                if let source, let info = PhotoProcessor.info(source) {
+                    try copyFile(source, to: target)
+                    return (source.lastPathComponent, info.mime)
+                }
+                guard let data = image.jpegData(compressionQuality: 0.95),
+                      (1...PhotoProcessor.maxOriginalBytes).contains(data.count)
+                else { throw OutboxError.invalid }
+                try data.write(to: target, options: .completeFileProtection)
+                return ("Photo.jpg", "image/jpeg")
+            }
+        }
+    }
+
+    nonisolated private static func copyFile(_ source: URL, to target: URL) throws {
+        guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...PhotoProcessor.maxOriginalBytes).contains(size) else { throw OutboxError.invalid }
+        try FileManager.default.copyItem(at: source, to: target)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
+    }
+}
+
+extension KeptBridge {
+    @objc func imageCapabilities(_ call: CAPPluginCall) {
+        run(call) {
+            _ = try self.requireConnection(call)
+            call.resolve([
+                "library": true,
+                "camera": UserDefaults.standard.bool(forKey: "KeptNativeCameraProfile")
+                    && UIImagePickerController.isSourceTypeAvailable(.camera)
+            ])
+        }
+    }
+
+    @objc func pickImages(_ call: CAPPluginCall) {
+        run(call) {
+            let connection = try self.requireConnection(call)
+            guard let controller = self.bridge?.viewController,
+                  let limit = call.getInt("limit"), (1...20).contains(limit)
+            else { throw OutboxError.invalid }
+            guard !self.selectingPhotos else { throw KeptNativeError.busy }
+            self.selectingPhotos = true
+            defer { self.selectingPhotos = false }
+            let selections = try await self.photoPicker.pick(from: controller, limit: limit, camera: call.getBool("camera") == true)
+            var assets: [PhotoFiles.Asset] = []
+            do {
+                for selection in selections {
+                    guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                    let target = try await KeptPhotos.files.importTarget()
+                    do {
+                        let (name, mime) = try await KeptPhotoPicker.copy(selection, to: target)
+                        guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                        assets.append(try await KeptPhotos.files.register(target, scope: connection.id, name: name, mime: mime))
+                    } catch {
+                        try? FileManager.default.removeItem(at: target)
+                        throw error
+                    }
+                }
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                call.resolve(["assets": assets.map { asset -> JSObject in
+                    var descriptor: JSObject = [
+                        "assetId": asset.id.uuidString.lowercased(), "name": asset.name,
+                        "size": asset.size, "type": asset.mime
+                    ]
+                    if let info = asset.info { descriptor["width"] = info.width; descriptor["height"] = info.height }
+                    return descriptor
+                }])
+            } catch {
+                for asset in assets { await KeptPhotos.files.release(asset.id, scope: connection.id) }
+                throw error
+            }
+        }
+    }
+
+    @objc func imageFile(_ call: CAPPluginCall) {
+        run(call) {
+            let connection = try self.requireConnection(call)
+            let id = try KeptPhotos.id(call.getString("assetId"))
+            switch call.getString("action") {
+            case "release":
+                await KeptPhotos.files.release(id, scope: connection.id)
+                call.resolve()
+            case "preview":
+                let token = try await KeptPhotos.files.previewToken(id, scope: connection.id, pixels: call.getInt("pixels") ?? 256)
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                call.resolve(["url": KeptPhotos.src(token)])
+            case "productCodes":
+                let codes = try await KeptPhotos.files.withSource(id, scope: connection.id) { path, _ in
+                    try await PhotoWork.shared.run {
+                        let image = try PhotoProcessor.image(path, profile: .inference)
+                        let request = VNDetectBarcodesRequest()
+                        let formats: [VNBarcodeSymbology: String] = [
+                            .ean8: "ean_8", .ean13: "ean_13", .upce: "upc_e", .itf14: "itf"
+                        ]
+                        request.symbologies = Array(formats.keys)
+                        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                        return (request.results ?? []).prefix(32).compactMap { result -> [String: String]? in
+                            guard let text = result.payloadStringValue, let format = formats[result.symbology] else { return nil }
+                            return ["text": text, "format": format]
+                        }
+                    }
+                }
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                call.resolve(["codes": codes])
+            case "hash":
+                let hash = try await KeptPhotos.files.withSource(id, scope: connection.id) { path, _ in
+                    try await PhotoWork.shared.run { try PhotoProcessor.sha256(path) }
+                }
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                call.resolve(["hash": hash])
+            case "stage":
+                let draft = try KeptPhotos.id(call.getString("id")).uuidString.lowercased()
+                let file = try KeptPhotos.id(call.getString("file")).uuidString.lowercased()
+                let cap = call.getBool("cover") == true
+                let result = try await KeptPhotos.files.withSource(id, scope: connection.id) { path, asset in
+                    var selected = path
+                    var mime = asset.mime
+                    defer { if selected != path { try? FileManager.default.removeItem(at: selected) } }
+                    if cap, let info = asset.info, max(info.width, info.height) > 4096 {
+                        selected = try await KeptPhotos.files.importTarget()
+                        let target = selected
+                        mime = try await PhotoWork.shared.run {
+                            try PhotoProcessor.render(path, to: target, profile: .uploadCover)
+                        }
+                    }
+                    guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+                    let stage = selected
+                    try await self.store.use { try $0.stageFile(context: connection.id, draft: draft, file: file, from: stage) }
+                    return mime
+                }
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                call.resolve(["mime": result])
+            default: throw OutboxError.invalid
+            }
+        }
+    }
+
+    @objc func photoCover(_ call: CAPPluginCall) {
+        run(call) {
+            let connection = try self.requireConnection(call)
+            let place = try KeptPhotos.id(call.getString("place"))
+            if call.getBool("forget") == true {
+                try await KeptPhotos.files.forgetCover(scope: connection.id, place: place)
+                call.resolve()
+                return
+            }
+            let file = try KeptPhotos.id(call.getString("file")).uuidString.lowercased()
+            guard let version = call.getString("version"), version.utf8.count <= 180 else { throw OutboxError.invalid }
+            let key = file + ":" + version
+            var token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key)
+            if token == nil, call.getBool("fetch") == true {
+                var request = try KeptHTTP.request(connection.origin, path: "/api/v1/files/\(file)/url",
+                                                   method: "POST", connection: connection)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = Data(#"{"variant":"thumb"}"#.utf8)
+                let (body, response) = try await KeptHTTP.send(request)
+                struct Link: Decodable { let url: String }
+                guard response.statusCode == 200,
+                      let link = try? JSONDecoder().decode(Link.self, from: body),
+                      let url = URL(string: link.url, relativeTo: connection.origin)?.absoluteURL,
+                      url.scheme == "https", url.user == nil, url.password == nil
+                else { throw OutboxError.missing }
+                let bytes = try await Self.smallThumbnail(url)
+                guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+                token = try await KeptPhotos.files.coverToken(scope: connection.id, place: place, version: key, data: bytes)
+            }
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            call.resolve(token.map { ["url": KeptPhotos.src($0)] } ?? [:])
+        }
+    }
+
+    nonisolated private static func smallThumbnail(_ url: URL) async throws -> Data {
+        let (bytes, response) = try await KeptHTTP.stream(URLRequest(url: url))
+        let limit = 40 * 1024
+        guard response.statusCode == 200, response.expectedContentLength <= Int64(limit)
+        else { throw OutboxError.invalid }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw OutboxError.invalid }
+            data.append(byte)
+        }
+        return data
+    }
+}

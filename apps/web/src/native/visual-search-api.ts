@@ -1,4 +1,5 @@
 import {
+  newId,
   type VisualSearchCoverage,
   VisualSearchCoverageSchema,
   type VisualSearchInputResponse,
@@ -13,7 +14,7 @@ import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { FileUrl } from '@/api/inventory/types';
 import { visualSearchPaths } from '@/api/visual-search/paths';
 import type { PlatformTransport } from './adapters';
-import { type Connection, native, networkError, unwrap } from './bridge';
+import { type Connection, native, networkError, type PhotoInput, unwrap } from './bridge';
 
 import { measureImage } from './image-performance';
 
@@ -30,8 +31,9 @@ export type VisualSearchAdapter = {
   status(connection: Connection, locationId?: string): Promise<VisualSearchCoverage>;
   upload(
     connection: Connection,
-    image: File,
+    image: PhotoInput,
     locationId?: string,
+    signal?: AbortSignal,
   ): Promise<VisualSearchInputResponse>;
   search(connection: Connection, body: VisualSearchRequest): Promise<VisualSearchResult>;
   cancel(connection: Connection, inputId: string): Promise<void>;
@@ -74,18 +76,30 @@ export function nativeVisualSearch(request: PlatformTransport['request']): Visua
         VisualSearchCoverageSchema,
         request(connection, visualSearchPaths.status + scope(locationId)),
       ),
-    async upload(connection, image, locationId) {
+    async upload(connection, image, locationId, signal) {
       const measure = measureImage('ai-prepare');
-      const encoded = await imageBase64(image);
-      measure(1, encoded.length);
-      const response = await native
-        .uploadVisualQuery({
-          context: connection.id,
-          image: encoded,
-          ...(locationId ? { locationIds: locationId } : {}),
-        })
-        .catch(networkError);
-      return decode(VisualSearchInputResponseSchema, unwrap(response));
+      const requestId = newId();
+      const cancel = () => {
+        void native.cancelVisualUpload({ context: connection.id, requestId }).catch(() => {});
+      };
+      const input =
+        'assetId' in image ? { assetId: image.assetId } : { image: await imageBase64(image) };
+      measure(1, input.image?.length ?? 0);
+      signal?.throwIfAborted();
+      signal?.addEventListener('abort', cancel, { once: true });
+      try {
+        const response = await native
+          .uploadVisualQuery({
+            context: connection.id,
+            requestId,
+            ...input,
+            ...(locationId ? { locationIds: locationId } : {}),
+          })
+          .catch(networkError);
+        return await decode(VisualSearchInputResponseSchema, unwrap(response));
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+      }
     },
     search: (connection, body) =>
       decode(

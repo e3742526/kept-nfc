@@ -25,7 +25,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { FileTrigger } from 'react-aria-components';
 import { capturePaths } from '@/api/capture/paths';
 import type {
   BoxCheckBody,
@@ -62,7 +61,7 @@ import { bdi } from '@/lib/bidi';
 import { useFormat } from '@/lib/format';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
-import type { Connection } from './bridge';
+import type { Connection, PhotoInput } from './bridge';
 import { CategoryPicker } from './category-picker';
 import { CustomFieldDetails } from './custom-fields';
 import type { Destination } from './destination';
@@ -85,6 +84,7 @@ import {
   type PendingCapture,
   stageOriginal,
 } from './outbox';
+import { PhotoTrigger } from './photo-input';
 import { PlaceActions } from './place-actions';
 import { forgetPlacePhotos, useOfflinePlacePhotos } from './place-photo-cache';
 import { NativePlacePhotos } from './place-photos';
@@ -738,19 +738,19 @@ export function RecordScreen({
     changed();
   }
 
-  function uploadContainerCover(list: FileList | null) {
+  function uploadContainerCover(list: PhotoInput[]) {
     const file = list?.[0];
     if (!file || !thing || !box || !canEdit || !online) return;
     return update(async () => {
       const key = newId();
-      const capped = await capForUpload(file);
+      const capped = 'assetId' in file ? file : await capForUpload(file);
       try {
-        await stageOriginal(connection, adapters, key, key, capped);
+        const mime = await stageOriginal(connection, adapters, key, key, capped, true);
         const uploaded = await adapters.transport.uploadOriginal(connection, {
           id: key,
           file: key,
           location: thing.locationId,
-          stagedPhotoMime: capped.type,
+          stagedPhotoMime: mime,
         });
         const existing = coverChoices.find((photo) => photo.file?.id === uploaded.id);
         const photo =
@@ -1879,22 +1879,29 @@ export function RecordScreen({
             <Modal isOpen onOpenChange={(open) => !open && setChoosingCover(false)}>
               <Dialog title={t`Change cover photo`}>
                 <div className="flex flex-wrap gap-2">
-                  <FileTrigger
-                    acceptedFileTypes={['image/*']}
-                    defaultCamera="environment"
+                  <PhotoTrigger
+                    connection={connection}
+                    camera
+                    disposable
                     onSelect={uploadContainerCover}
+                    onError={() => setStatus(t`Choose a readable photo.`)}
+                    variant="secondary"
+                    isDisabled={changing}
                   >
-                    <Button variant="secondary" isDisabled={changing}>
-                      <Camera size={16} aria-hidden />
-                      <Trans>Take photo</Trans>
-                    </Button>
-                  </FileTrigger>
-                  <FileTrigger acceptedFileTypes={['image/*']} onSelect={uploadContainerCover}>
-                    <Button variant="secondary" isDisabled={changing}>
-                      <Image size={16} aria-hidden />
-                      <Trans>Choose photo</Trans>
-                    </Button>
-                  </FileTrigger>
+                    <Camera size={16} aria-hidden />
+                    <Trans>Take photo</Trans>
+                  </PhotoTrigger>
+                  <PhotoTrigger
+                    connection={connection}
+                    disposable
+                    onSelect={uploadContainerCover}
+                    onError={() => setStatus(t`Choose a readable photo.`)}
+                    variant="secondary"
+                    isDisabled={changing}
+                  >
+                    <Image size={16} aria-hidden />
+                    <Trans>Choose photo</Trans>
+                  </PhotoTrigger>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {coverChoices.map((photo) => {

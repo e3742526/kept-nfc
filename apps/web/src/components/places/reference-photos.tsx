@@ -1,7 +1,7 @@
 import { newId } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, ImagePlus, MapPin } from 'lucide-react';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type {
   AttachmentView,
@@ -33,24 +33,33 @@ export function referencePhotos(attachments: AttachmentView[]): AttachmentView[]
     );
 }
 
-type PhotoAttempt = {
-  file: File;
+type PhotoAttempt<Selection> = {
+  file: File | Selection;
   key: string;
   previous?: AttachmentView;
   uploadedId?: string;
   stale?: boolean;
 };
 
-export type ReferencePhotoActions = {
-  upload(file: File, key: string): Promise<FileView>;
+export type ReferencePhotoActions<Selection = never> = {
+  upload(file: File | Selection, key: string): Promise<FileView>;
   attach(body: CreateAttachmentBody, key: string, version?: number): Promise<AttachmentView>;
   remove?(id: string): Promise<void>;
   cover?(photo: AttachmentView): Promise<AttachmentView>;
-  queue?(file: File, previous?: AttachmentView): Promise<void>;
+  queue?(file: File | Selection, previous?: AttachmentView): Promise<void>;
   reload(): Promise<AttachmentView[]>;
 };
 
-export function ReferencePhotos({
+type PickerProps<Selection> = {
+  camera: boolean;
+  disabled: boolean;
+  onSelect(file: File | Selection): void;
+  onError(error: unknown): void;
+  children: ReactNode;
+  replace?: boolean;
+};
+
+export function ReferencePhotos<Selection extends { name: string } = never>({
   place,
   editable,
   camera,
@@ -58,14 +67,18 @@ export function ReferencePhotos({
   onChange,
   imageUrl = (url) => url,
   onError,
+  picker,
+  release,
 }: {
   place: Pick<PlaceView, 'id' | 'locationId' | 'attachments'>;
   editable: boolean;
   camera?: boolean;
-  actions: ReferencePhotoActions;
+  actions: ReferencePhotoActions<Selection>;
   onChange: (id: string | undefined, photo?: AttachmentView) => void;
   imageUrl?: (url: string | null) => string | null;
   onError?: (error: unknown) => boolean;
+  picker?: (props: PickerProps<Selection>) => ReactNode;
+  release?: (file: File | Selection) => void;
 }) {
   const { t } = useLingui();
   const errorText = useUploadErrorText();
@@ -74,7 +87,7 @@ export function ReferencePhotos({
   const cameraInput = useRef<HTMLInputElement>(null);
   const replacing = useRef<AttachmentView>(undefined);
   const [viewId, setViewId] = useState<string>();
-  const [attempt, setAttempt] = useState<PhotoAttempt>();
+  const [attempt, setAttempt] = useState<PhotoAttempt<Selection>>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [queued, setQueued] = useState(false);
@@ -86,9 +99,13 @@ export function ReferencePhotos({
       displayUrl: imageUrl(photo.file.displayUrl),
     },
   }));
+  const selectedFile = attempt?.file;
+  useEffect(() => {
+    if (selectedFile && release) return () => release(selectedFile);
+  }, [release, selectedFile]);
   const index = photos.findIndex((photo) => photo.id === viewId);
 
-  async function save(selection: PhotoAttempt) {
+  async function save(selection: PhotoAttempt<Selection>) {
     if (busy || !editable) return;
     setBusy(true);
     setMessage('');
@@ -147,13 +164,20 @@ export function ReferencePhotos({
   function pick(input: HTMLInputElement, previous?: AttachmentView) {
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
+    if (file) accept(file, previous);
+  }
+
+  function accept(file: File | Selection, previous?: AttachmentView) {
+    if (busy || attempt || !editable) {
+      release?.(file);
+      return;
+    }
     const work = { file, key: newId(), ...(previous ? { previous } : {}) };
     setAttempt(work);
     void save(work);
   }
 
-  async function retry(work: PhotoAttempt) {
+  async function retry(work: PhotoAttempt<Selection>) {
     if (!work.stale) return save(work);
     try {
       const previous = referencePhotos(await actions.reload()).find(
@@ -218,20 +242,49 @@ export function ReferencePhotos({
     }
   }
 
+  function photoPicker(children: ReactNode, take = false, previous?: AttachmentView) {
+    if (picker)
+      return picker({
+        children,
+        camera: take,
+        disabled: busy || !!attempt,
+        onSelect: (file) => accept(file, previous),
+        onError: (error) => {
+          if (!onError?.(error)) setMessage(errorText(error));
+        },
+        ...(previous ? { replace: true } : {}),
+      });
+    return (
+      <Button
+        {...(previous ? { size: 'small' as const } : {})}
+        variant={previous ? 'ghost' : 'secondary'}
+        isDisabled={busy || !!attempt}
+        onPress={() => {
+          replacing.current = previous;
+          (take ? cameraInput : library).current?.click();
+        }}
+      >
+        {children}
+      </Button>
+    );
+  }
+
   if (!editable && photos.length === 0) return null;
   return (
     <Section title={<Trans>Reference photos</Trans>}>
       {editable && (
         <div className="flex flex-wrap gap-2">
-          <input
-            ref={library}
-            type="file"
-            accept="image/*"
-            hidden
-            aria-label={t`Choose reference photo`}
-            onChange={(event) => pick(event.currentTarget, replacing.current)}
-          />
-          {camera && (
+          {!picker && (
+            <input
+              ref={library}
+              type="file"
+              accept="image/*"
+              hidden
+              aria-label={t`Choose reference photo`}
+              onChange={(event) => pick(event.currentTarget, replacing.current)}
+            />
+          )}
+          {!picker && camera && (
             <input
               ref={cameraInput}
               type="file"
@@ -242,27 +295,20 @@ export function ReferencePhotos({
               onChange={(event) => pick(event.currentTarget)}
             />
           )}
-          <Button
-            variant="secondary"
-            isDisabled={busy || !!attempt}
-            onPress={() => {
-              replacing.current = undefined;
-              library.current?.click();
-            }}
-          >
-            <ImagePlus size={16} aria-hidden />
-            <Trans>Add photo</Trans>
-          </Button>
-          {camera && (
-            <Button
-              variant="secondary"
-              isDisabled={busy || !!attempt}
-              onPress={() => cameraInput.current?.click()}
-            >
-              <Camera size={16} aria-hidden />
-              <Trans>Take photo</Trans>
-            </Button>
+          {photoPicker(
+            <>
+              <ImagePlus size={16} aria-hidden />
+              <Trans>Add photo</Trans>
+            </>,
           )}
+          {camera &&
+            photoPicker(
+              <>
+                <Camera size={16} aria-hidden />
+                <Trans>Take photo</Trans>
+              </>,
+              true,
+            )}
         </div>
       )}
       {photos.length > 0 && (
@@ -287,17 +333,7 @@ export function ReferencePhotos({
               </Button>
               {editable && photo.canManage && (
                 <div className="flex flex-wrap gap-1">
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    isDisabled={busy || !!attempt}
-                    onPress={() => {
-                      replacing.current = photo;
-                      library.current?.click();
-                    }}
-                  >
-                    <Trans>Replace photo</Trans>
-                  </Button>
+                  {photoPicker(<Trans>Replace photo</Trans>, false, photo)}
                   {actions.cover && photos[0]?.id !== photo.id && (
                     <Button
                       size="small"

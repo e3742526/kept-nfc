@@ -10,6 +10,7 @@ import QuickLook
 import Security
 import UIKit
 import UniformTypeIdentifiers
+import WebKit
 
 // Only the PDF bytes and protected temporary file are produced here. Presentation stays on the main actor.
 private enum KeptLabelPDF {
@@ -152,6 +153,12 @@ private enum KeptLabelPDF {
 }
 
 final class KeptViewController: CAPBridgeViewController {
+    override func webViewConfiguration(for configuration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let config = super.webViewConfiguration(for: configuration)
+        config.setURLSchemeHandler(KeptPhotoScheme(), forURLScheme: KeptPhotos.scheme)
+        return config
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(KeptBridge())
@@ -193,50 +200,6 @@ enum KeptNativeError: LocalizedError {
         case .previewUnavailable: return "SheepKeep could not open this preview. Close any open sheet and try again."
         case .invalidVisualPhoto: return "Choose a readable photo for visual search."
         }
-    }
-}
-
-private enum VisualPhotoJPEG {
-    static let maxSourceBytes = 24 * 1024 * 1024
-    private static let maxOutputBytes = 8 * 1024 * 1024
-    private static let maxSourcePixels = 100_000_000
-    private static let allowedTypes: Set<String> = [
-        "public.jpeg", "public.png", "org.webmproject.webp", "public.heic", "public.heif"
-    ]
-    private static let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-
-    static func query(_ base64: String) -> Data? {
-        guard base64.utf8.count <= maxSourceBytes * 4 / 3,
-              let bytes = Data(base64Encoded: base64), !bytes.isEmpty,
-              let source = CGImageSourceCreateWithData(bytes as CFData, sourceOptions)
-        else { return nil }
-        return jpeg(source)
-    }
-
-    static func display(_ url: URL) -> Data? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
-        return jpeg(source)
-    }
-
-    private static func jpeg(_ source: CGImageSource) -> Data? {
-        guard let type = CGImageSourceGetType(source), allowedTypes.contains(type as String),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions) as? [String: Any],
-              let width = props[kCGImagePropertyPixelWidth as String] as? Int,
-              let height = props[kCGImagePropertyPixelHeight as String] as? Int,
-              width > 0, height > 0, width <= maxSourcePixels / height
-        else { return nil }
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2048
-        ] as CFDictionary
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-        let output = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        // Encode only the upright pixels. Do not carry source EXIF or GPS into the inference input.
-        CGImageDestinationAddImage(writer, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(writer), output.length <= maxOutputBytes else { return nil }
-        return output as Data
     }
 }
 
@@ -715,6 +678,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "readItemDetails", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "uploadVisualQuery", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelVisualUpload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "photoServerAI", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "outbox", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "uploadOriginal", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanTag", returnType: CAPPluginReturnPromise),
@@ -726,6 +691,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "nonMatchFeedback", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeLink", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openMedia", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "imageCapabilities", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickImages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "imageFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "photoCover", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readThumbnail", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shareLabelPdf", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "thermalPdf", returnType: CAPPluginReturnPromise),
@@ -741,7 +710,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @MainActor private lazy var signIn = NativeSignIn()
     @MainActor let chatGPT = ChatGPTPlan()
     @MainActor private var loggedAuthorizedRequest = false
-    private let store = NativeOutbox()
+    let store = NativeOutbox()
+    @MainActor lazy var photoPicker = KeptPhotoPicker()
+    @MainActor var selectingPhotos = false
+    @MainActor private var visualUploads: [UUID: Task<(Data, HTTPURLResponse), Error>] = [:]
     @MainActor private var nfc: KeptNFC?
     /// A scan still asking the server for its label address (before `nfc` exists): `cancelTag`
     /// clears it, so the reader never opens over a screen the person has already left.
@@ -758,6 +730,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     ]
 
     override func load() {
+        Task {
+            try? await KeptPhotos.files.prepareForLaunch(scope: (try? KeptKeychain.read())?.id)
+        }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(linkAvailable), name: KeptLinks.notification, object: nil)
         center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -809,6 +784,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             if let user = connection.appleUser, await self.appleCredentialWasRevoked(user) {
                 if try KeptKeychain.read() == connection {
                     try KeptKeychain.delete()
+                    try? await KeptPhotos.files.clear(scope: connection.id)
                     try? await self.store.use { try $0.clearCache(context: connection.id) }
                     let request = try KeptHTTP.request(
                         connection.origin, path: "/api/v1/auth/sign-out", method: "POST", connection: connection
@@ -863,12 +839,14 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         run(call) {
             let connection = try KeptKeychain.read()
             self.pendingScan = nil
+            for task in self.visualUploads.values { task.cancel() }
             self.nfc?.cancel()
             self.niimbot.cancel()
             try KeptKeychain.delete()
             self.loggedAuthorizedRequest = false
             var revoked = true
             if let connection {
+                try? await KeptPhotos.files.clear(scope: connection.id)
                 try? await self.store.use { try $0.clearCache(context: connection.id) }
                 let request = try KeptHTTP.request(
                     connection.origin, path: "/api/v1/auth/sign-out", method: "POST", connection: connection
@@ -907,10 +885,23 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func cancelVisualUpload(_ call: CAPPluginCall) {
+        run(call) {
+            _ = try self.requireConnection(call)
+            let id = try KeptPhotos.id(call.getString("requestId"))
+            self.visualUploads[id]?.cancel()
+            call.resolve()
+        }
+    }
+
     @objc func uploadVisualQuery(_ call: CAPPluginCall) {
         run(call) {
             let connection = try self.requireConnection(call)
-            guard let image = call.getString("image") else { throw KeptNativeError.invalidVisualPhoto }
+            let assetId = try call.getString("assetId").map { try KeptPhotos.id($0) }
+            let image = call.getString("image")
+            let id = try call.getString("requestId").map { try KeptPhotos.id($0) } ?? UUID()
+            guard self.visualUploads[id] == nil, self.visualUploads.count < 4, (assetId != nil) != (image != nil)
+            else { throw KeptNativeError.invalidVisualPhoto }
             var path = "/api/v1/visual-search/input"
             if let rawScope = call.getString("locationIds") {
                 let locations = rawScope.split(separator: ",", omittingEmptySubsequences: false)
@@ -918,15 +909,41 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 else { throw KeptNativeError.invalidRequest }
                 path += "?locationIds=\(rawScope)"
             }
-            guard let jpeg = await Task.detached(priority: .userInitiated, operation: {
-                VisualPhotoJPEG.query(image)
-            }).value else { throw KeptNativeError.invalidVisualPhoto }
-            guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
-            var request = try KeptHTTP.request(connection.origin, path: path, method: "POST", connection: connection)
-            request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-            request.httpBody = jpeg
-            let (data, response) = try await KeptHTTP.send(request)
-            if (try? KeptKeychain.read()) != connection {
+            var upload = try KeptHTTP.request(connection.origin, path: path, method: "POST", connection: connection)
+            upload.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+            let request = upload
+            let task = Task {
+                if let assetId {
+                    return try await KeptPhotos.files.withSource(assetId, scope: connection.id) { source, asset in
+                        guard asset.size <= PhotoProcessor.maxQueryBytes else { throw KeptNativeError.invalidVisualPhoto }
+                        return try await KeptPhotos.jpeg(source) { url, bytes in
+                            guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+                            var body = request
+                            body.setValue(String(bytes), forHTTPHeaderField: "Content-Length")
+                            // Once sent, retain the response so a cancelled search can delete its server input.
+                            let prepared = body
+                            return try await Task { try await KeptHTTP.send(prepared, original: url) }.value
+                        }
+                    }
+                }
+                let jpeg = try await PhotoWork.shared.run {
+                    guard let image, image.utf8.count <= PhotoProcessor.maxQueryBytes * 4 / 3,
+                          let bytes = Data(base64Encoded: image) else { throw KeptNativeError.invalidVisualPhoto }
+                    return try PhotoProcessor.queryJPEG(bytes)
+                }
+                try Task.checkCancellation()
+                guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+                var body = request
+                body.httpBody = jpeg
+                let prepared = body
+                return try await Task { try await KeptHTTP.send(prepared) }.value
+            }
+            self.visualUploads[id] = task
+            defer { self.visualUploads[id] = nil }
+            let (data, response): (Data, HTTPURLResponse)
+            do { (data, response) = try await task.value }
+            catch is OutboxError { throw KeptNativeError.invalidVisualPhoto }
+            if task.isCancelled || (try? KeptKeychain.read()) != connection {
                 struct Input: Decodable { let inputId: UUID }
                 if response.statusCode == 201,
                    let input = try? JSONDecoder().decode(Input.self, from: data),
@@ -1120,21 +1137,18 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         _ connection: KeptConnection, original: URL, response: Data
     ) async throws {
         struct File: Decodable { let id: UUID; let derivativeState: String }
-        guard let file = try? JSONDecoder().decode(File.self, from: response),
-              file.derivativeState != "ready",
-              let jpeg = await Task.detached(priority: .utility, operation: {
-                  VisualPhotoJPEG.display(original)
-              }).value
+        guard let file = try? JSONDecoder().decode(File.self, from: response), file.derivativeState != "ready"
         else { return }
-        guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
-        let path = "/api/v1/files/\(file.id.uuidString.lowercased())/display"
-        var request = try KeptHTTP.request(connection.origin, path: path, method: "PUT", connection: connection)
-        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-        request.setValue(String(jpeg.count), forHTTPHeaderField: "Content-Length")
-        request.setValue(SHA256.hash(data: jpeg).map { String(format: "%02x", $0) }.joined(),
-                         forHTTPHeaderField: "X-Kept-Sha256")
-        request.httpBody = jpeg
-        _ = try await KeptHTTP.send(request)
+        try await KeptPhotos.jpeg(original, interactive: false) { url, size in
+            let hash = try await PhotoWork.shared.run(interactive: false) { try PhotoProcessor.sha256(url) }
+            guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
+            let path = "/api/v1/files/\(file.id.uuidString.lowercased())/display"
+            var request = try KeptHTTP.request(connection.origin, path: path, method: "PUT", connection: connection)
+            request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+            request.setValue(String(size), forHTTPHeaderField: "Content-Length")
+            request.setValue(hash, forHTTPHeaderField: "X-Kept-Sha256")
+            _ = try await KeptHTTP.send(request, original: url)
+        }
     }
 
     @objc func scanTag(_ call: CAPPluginCall) {

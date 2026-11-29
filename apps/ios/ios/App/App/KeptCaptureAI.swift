@@ -1,6 +1,7 @@
 import Capacitor
 import Foundation
 import ImageIO
+import KeptNativeStore
 import UIKit
 
 #if canImport(FoundationModels) && compiler(>=6.4)
@@ -26,12 +27,9 @@ enum AppleCaptureSuggestions {
         return "unsupported"
     }
 
-    static func describe(_ data: Data, multiple: Bool = false) async throws -> String {
+    static func describe(_ image: CGImage, multiple: Bool = false) async throws -> String {
         #if canImport(FoundationModels) && compiler(>=6.4)
         if #available(iOS 27.0, *), availability == "available" {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-            else { throw CaptureAIError.image }
             let session = LanguageModelSession(instructions: multiple ? inventoryItemsInstructions : inventoryPhotoInstructions)
             return try await session.respond {
                 multiple ? "List the visible inventory items." : "Describe the main item in this inventory photo."
@@ -110,24 +108,48 @@ extension KeptBridge {
 
     @objc func suggestCaptureName(_ call: CAPPluginCall) {
         captureAI(call) { connection in
-            guard let encoded = call.getString("jpeg") else { throw CaptureAIError.image }
-            let data = try await Task.detached(priority: .userInitiated) {
-                guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
-                      Self.isPhotoJPEG(data, maxSide: 2048)
-                else { throw CaptureAIError.image }
-                return data
-            }.value
-            guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
+            let asset = try call.getString("assetId").map { try KeptPhotos.id($0) }
+            let encoded = call.getString("jpeg")
+            let legacy: Data?
+            if let encoded {
+                legacy = try await PhotoWork.shared.run {
+                    guard encoded.utf8.count <= 6 * 1024 * 1024, let data = Data(base64Encoded: encoded),
+                          Self.isPhotoJPEG(data, maxSide: 2048)
+                    else { throw CaptureAIError.image }
+                    return data
+                }
+            } else { legacy = nil }
             let multiple = call.getBool("multiple") == true
             let suggestion: String
             switch call.getString("provider") {
             case "apple":
-                suggestion = try await AppleCaptureSuggestions.describe(data, multiple: multiple)
+                let image: CGImage
+                if let asset {
+                    image = try await KeptPhotos.files.withSource(asset, scope: connection.id) { path, _ in
+                        try await PhotoWork.shared.run { try PhotoProcessor.image(path, profile: .inference) }
+                    }
+                } else if let legacy {
+                    image = try await PhotoWork.shared.run {
+                        guard let source = CGImageSourceCreateWithData(legacy as CFData, nil),
+                              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                        else { throw CaptureAIError.image }
+                        return image
+                    }
+                } else { throw CaptureAIError.image }
+                guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
+                suggestion = try await AppleCaptureSuggestions.describe(image, multiple: multiple)
             case "chatgpt":
                 guard let model = call.getString("model"), !model.isEmpty, model.utf8.count <= 120 else {
                     throw CaptureAIError.suggestion
                 }
-                suggestion = try await self.chatGPT.describe(context: connection.id, model: model, jpeg: encoded, multiple: multiple)
+                let jpeg: String
+                if let asset { jpeg = try await Self.prepareJPEG(asset, connection: connection) }
+                else if let encoded { jpeg = encoded }
+                else { throw CaptureAIError.image }
+                guard try self.requireConnection(call) == connection else { throw CaptureAIError.unavailable }
+                suggestion = try await self.chatGPT.describe(
+                    context: connection.id, model: model, jpeg: jpeg, multiple: multiple
+                )
             default:
                 throw CaptureAIError.unavailable
             }
@@ -151,7 +173,9 @@ extension KeptBridge {
             }
             let jpegs = (call.getArray("jpegs") ?? []).compactMap { $0 as? String }
             let urls = (call.getArray("urls") ?? []).compactMap { $0 as? String }
-            guard !(jpegs.isEmpty && urls.isEmpty), jpegs.count + urls.count <= 4, jpegs.count <= 2 else {
+            let asset = try call.getString("assetId").map { try KeptPhotos.id($0) }
+            let newPhotos = jpegs.count + (asset == nil ? 0 : 1)
+            guard newPhotos + urls.count > 0, newPhotos + urls.count <= 4, newPhotos <= 2 else {
                 throw CaptureAIError.image
             }
             var images = try await Task.detached(priority: .userInitiated) {
@@ -162,6 +186,7 @@ extension KeptBridge {
                 }
                 return jpegs
             }.value
+            if let asset { images.append(try await Self.prepareJPEG(asset, connection: connection)) }
             for raw in urls {
                 images.append(try await Self.ownPhoto(raw, connection: connection))
             }
@@ -170,6 +195,54 @@ extension KeptBridge {
             guard !text.isEmpty, text.utf8.count <= 12_000 else { throw CaptureAIError.suggestion }
             return ["text": text]
         }
+    }
+
+    @objc func photoServerAI(_ call: CAPPluginCall) {
+        run(call) {
+            let connection = try self.requireConnection(call)
+            let asset = try KeptPhotos.id(call.getString("assetId"))
+            let jpeg = try await Self.prepareJPEG(asset, connection: connection, limit: 4 * 1024 * 1024)
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            let path: String
+            let fields: [String: any Sendable]
+            if let location = call.getString("locationId") {
+                let id = try KeptPhotos.id(location).uuidString.lowercased()
+                path = "/api/v1/native/photo-proposals"
+                fields = ["locationId": id, "jpeg": jpeg]
+            } else {
+                let id = try KeptPhotos.id(call.getString("thingId")).uuidString.lowercased()
+                let attachments = try (call.getArray("attachmentIds", String.self) ?? []).map {
+                    try KeptPhotos.id($0).uuidString.lowercased()
+                }
+                guard attachments.count <= 3 else { throw OutboxError.invalid }
+                path = "/api/v1/things/\(id)/photo-details"
+                fields = ["attachmentIds": attachments, "jpegs": [jpeg]]
+            }
+            var request = try KeptHTTP.request(connection.origin, path: path, method: "POST", connection: connection)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try await PhotoWork.shared.run {
+                try JSONSerialization.data(withJSONObject: fields)
+            }
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            let (data, response) = try await KeptHTTP.send(request)
+            guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
+            call.resolve(["status": response.statusCode, "body": String(decoding: data, as: UTF8.self)])
+        }
+    }
+
+    private static func prepareJPEG(
+        _ asset: UUID, connection: KeptConnection, limit: Int = 6 * 1024 * 1024
+    ) async throws -> String {
+        do {
+            return try await KeptPhotos.files.withSource(asset, scope: connection.id) { source, _ in
+                try await KeptPhotos.jpeg(source) { path, size in
+                    guard (size + 2) / 3 * 4 <= limit else { throw CaptureAIError.image }
+                    return try await PhotoWork.shared.run {
+                        try Data(contentsOf: path).base64EncodedString()
+                    }
+                }
+            }
+        } catch is OutboxError { throw CaptureAIError.image }
     }
 
     /// A JPEG of at most 4096 px a side.

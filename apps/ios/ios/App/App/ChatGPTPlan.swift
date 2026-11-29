@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import KeptNativeStore
 import Network
 import Security
 import UIKit
@@ -168,17 +169,19 @@ final class ChatGPTPlan {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            let images: [[String: String]] = jpegs.map {
-                ["type": "input_image", "image_url": "data:image/jpeg;base64,\($0)", "detail": detail]
+            request.httpBody = try await PhotoWork.shared.run {
+                let images: [[String: String]] = jpegs.map {
+                    ["type": "input_image", "image_url": "data:image/jpeg;base64,\($0)", "detail": detail]
+                }
+                return try JSONSerialization.data(withJSONObject: [
+                    "model": model, "store": false, "stream": true,
+                    "instructions": instructions,
+                    "input": [[
+                        "role": "user",
+                        "content": [["type": "input_text", "text": text]] + images
+                    ]]
+                ])
             }
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "model": model, "store": false, "stream": true,
-                "instructions": instructions,
-                "input": [[
-                    "role": "user",
-                    "content": [["type": "input_text", "text": text]] + images
-                ]]
-            ])
             let (bytes, response) = try await KeptHTTP.stream(request)
             try Self.checkResponse(response)
             var received = 0

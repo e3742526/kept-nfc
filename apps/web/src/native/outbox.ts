@@ -18,7 +18,14 @@ import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, BuiltinPlaceKind, Page, PlaceView } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
-import type { Capture, Connection, OriginalMeta, PendingCapture, StorageStats } from './bridge';
+import type {
+  Capture,
+  Connection,
+  OriginalMeta,
+  PendingCapture,
+  PhotoInput,
+  StorageStats,
+} from './bridge';
 import { measureImage } from './image-performance';
 import { forgetPlacePhotos } from './place-photo-cache';
 import { rememberDestination } from './recent-destinations';
@@ -26,7 +33,7 @@ import { NativeSyncQueue, sendNativeQueue } from './sync-queue';
 
 export type { Capture, OriginalMeta, PendingCapture, StorageStats };
 
-export type SelectedOriginal = { file: File; role: 'photo' | 'document' };
+export type SelectedOriginal = { file: PhotoInput; role: 'photo' | 'document' };
 
 export type ReviewEntry = {
   id: string;
@@ -260,10 +267,19 @@ export async function stageOriginal(
   adapters: PlatformAdapters,
   id: string,
   fileId: string,
-  file: Blob,
-): Promise<void> {
+  file: Blob | Exclude<PhotoInput, File>,
+  cover?: boolean,
+): Promise<string> {
   if (file.size <= 0 || file.size > mobileFileLimit) throw new Error('Invalid file size');
   const measure = measureImage('stage');
+  if ('assetId' in file) {
+    try {
+      if (!adapters.images) throw new Error('Native photo storage is unavailable');
+      return await adapters.images.stage(connection, file, id, fileId, cover);
+    } finally {
+      measure(1, 0);
+    }
+  }
   let calls = 0;
   let bridgeBytes = 0;
   try {
@@ -277,6 +293,7 @@ export async function stageOriginal(
   } finally {
     measure(calls, bridgeBytes);
   }
+  return file.type;
 }
 
 export async function saveOnPhone(

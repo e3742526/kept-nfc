@@ -5,7 +5,10 @@ import {
   DevicePhotoProposals,
   gtinShort,
   gtinValid,
+  isProductCode,
   normalize,
+  parseScan,
+  upcEToUpcA,
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +16,7 @@ import { Checkbox, Link } from 'react-aria-components';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { usePlatform } from './adapters';
+import type { PhotoInput } from './bridge';
 import {
   type CaptureAIModel,
   type CaptureAIProvider,
@@ -288,7 +292,7 @@ export function CaptureSuggestion({
   lookup,
 }: {
   connection: Connection;
-  files: readonly File[];
+  files: readonly PhotoInput[];
   locationId?: string;
   online: boolean;
   provider: CaptureAIProvider;
@@ -304,7 +308,7 @@ export function CaptureSuggestion({
   };
 }) {
   const { t } = useLingui();
-  const { captureAI } = usePlatform();
+  const { captureAI, images } = usePlatform();
   const { status, setAccount } = useCaptureAI(connection);
   const [models, setModels] = useState<CaptureAIModel[]>([]);
   const [model, setModel] = useState('');
@@ -407,12 +411,25 @@ export function CaptureSuggestion({
         let barcode = lookup.barcode;
         if (!barcode) {
           const { productCodesIn } = await import('@/camera/still-codes');
-          const codes = await productCodesIn(files);
-          if (codes.length === 1 && items.length <= 1) barcode = codes[0];
+          const codes = new Set(
+            await productCodesIn(files.filter((file): file is File => !('assetId' in file))),
+          );
+          for (const file of files) {
+            if (!('assetId' in file) || !images || codes.size > 1) continue;
+            const matches = await images.productCodes(connection, file).catch(() => []);
+            for (const { text, format } of matches) {
+              const scan = parseScan(text, format);
+              if (scan.kind !== 'barcode' || !isProductCode(scan)) continue;
+              const code = scan.symbology === 'upc_e' ? upcEToUpcA(scan.code) : scan.code;
+              if (code && gtinValid(code)) codes.add(gtinShort(code.padStart(14, '0')));
+            }
+          }
+          const distinct = [...codes];
+          if (distinct.length === 1 && items.length <= 1) barcode = distinct[0];
           else if (
             photo?.barcode &&
             gtinValid(photo.barcode) &&
-            (codes.length === 0 || codes.includes(gtinShort(photo.barcode)))
+            (distinct.length === 0 || codes.has(gtinShort(photo.barcode)))
           ) {
             barcode = gtinShort(photo.barcode);
           }

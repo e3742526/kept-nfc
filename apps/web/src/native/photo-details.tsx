@@ -2,7 +2,7 @@ import { normalize, PHOTO_DETAILS_MAX_PHOTOS, type PhotoDetails } from '@kept/sh
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Check, Image, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, FileUrl, Page, ThingView } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
@@ -10,11 +10,12 @@ import type { FormValues } from '@/components/things/form-model';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { usePlatform } from './adapters';
-import { type CaptureAIModel, type Connection, nativeErrorCode } from './bridge';
+import { type CaptureAIModel, type Connection, nativeErrorCode, type PhotoInput } from './bridge';
 import { ChatGPTConnection, useCaptureAI } from './capture-ai';
 import type { InventoryCache } from './inventory';
 import { previewUrl } from './inventory';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import { PhotoTrigger } from './photo-input';
 
 /** The form fields a suggestion can fill; `specs` is added to the notes. */
 type Target = 'name' | 'model' | 'serial' | 'barcode' | 'colour' | 'specs' | 'type';
@@ -157,7 +158,7 @@ export function PhotoDetailsPanel({
   disabled: boolean;
   onApply: (values: FormValues) => void;
   /** Keep the photo in the thing's photos (queued on the phone, synced like any capture). */
-  onPhotoTaken: (photo: File) => Promise<void>;
+  onPhotoTaken: (photo: PhotoInput) => Promise<void>;
   onAuthError?: (reason: 'expired' | 'restored') => void;
 }) {
   const { t } = useLingui();
@@ -174,7 +175,6 @@ export function PhotoDetailsPanel({
   const [status, setStatus] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestion[]>();
   const [ticked, setTicked] = useState<Set<Target>>(new Set());
-  const camera = useRef<HTMLInputElement>(null);
   const viaServer = captureAI?.photoDetails;
   const viaPlan = captureAI?.chatGPTDetails;
   const read = viaServer ?? viaPlan;
@@ -259,7 +259,7 @@ export function PhotoDetailsPanel({
   }
 
   /** The chosen photos read by the ChatGPT plan: signed links the iPhone fetches itself. */
-  async function readWithPlan(attachmentIds: string[], photo?: File): Promise<PhotoDetails> {
+  async function readWithPlan(attachmentIds: string[], photo?: PhotoInput): Promise<PhotoDetails> {
     if (!viaPlan) return {};
     const fileIds = attachmentIds
       .map((id) => photos?.find((p) => p.id === id)?.file?.id)
@@ -288,7 +288,7 @@ export function PhotoDetailsPanel({
     return type && typeHint ? { ...details, type: { ...typeHint, id: type.id } } : details;
   }
 
-  async function ask(photo?: File) {
+  async function ask(photo?: PhotoInput) {
     if (busy) return;
     setBusy(true);
     setStatus('');
@@ -444,14 +444,20 @@ export function PhotoDetailsPanel({
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button
+        <PhotoTrigger
+          connection={connection}
+          camera
+          disposable
           variant="secondary"
           isDisabled={locked || !ready}
-          onPress={() => camera.current?.click()}
+          onSelect={([photo]) => {
+            if (photo) return ask(photo);
+          }}
+          onError={fail}
         >
           <Camera size={16} aria-hidden />
           <Trans>Take a photo to read</Trans>
-        </Button>
+        </PhotoTrigger>
         {photos && photos.length > 0 && (
           <Button
             isPending={busy}
@@ -462,20 +468,6 @@ export function PhotoDetailsPanel({
             <Trans>Read selected photos</Trans>
           </Button>
         )}
-        <input
-          ref={camera}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          aria-hidden
-          tabIndex={-1}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) void ask(file);
-          }}
-        />
       </div>
       {busy && (
         <p className="m-0 text-small text-ink-2" role="status">

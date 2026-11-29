@@ -2,7 +2,6 @@ import type { VisualSearchCoverage, VisualSearchMatch, VisualSearchResult } from
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, ChevronRight, Image, Images, ScanSearch } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileTrigger } from 'react-aria-components';
 import { isApiError } from '@/api/client';
 import { PlaceEvidenceDetails } from '@/components/places/place-evidence';
 import { Button } from '@/components/ui/button';
@@ -11,10 +10,12 @@ import { TextField } from '@/components/ui/text-field';
 import { useFormat } from '@/lib/format';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
+import type { PhotoInput } from './bridge';
 import { type Connection, nativeErrorCode } from './bridge';
 import { type InventoryCache, loadDetail, previewUrl } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import { PhotoTrigger } from './photo-input';
 import type { VisualSearchIntent } from './photo-search-actions';
 import {
   NATIVE_VISUAL_SOURCE_MAX_BYTES,
@@ -261,7 +262,7 @@ function MatchCard({
   );
 }
 
-type SearchWork = { cancelled: boolean; inputId?: string };
+type SearchWork = { cancelled: boolean; inputId?: string; controller: AbortController };
 
 export function VisualSearchScreen({
   connection,
@@ -315,6 +316,7 @@ export function VisualSearchScreen({
     if (!work) return;
     active.current = null;
     work.cancelled = true;
+    work.controller.abort();
     release(work);
   }, [release]);
 
@@ -353,11 +355,11 @@ export function VisualSearchScreen({
   }, [adapter, connection, forbidden, locationId, online, onAuthError, retry, visible]);
 
   const run = useCallback(
-    async (query: { text: string } | { photo: File }) => {
+    async (query: { text: string } | { photo: PhotoInput }) => {
       if (!adapter || active.current) return;
       setResult(undefined);
       setFailure(undefined);
-      const work: SearchWork = { cancelled: false };
+      const work: SearchWork = { cancelled: false, controller: new AbortController() };
       active.current = work;
       setBusy(true);
       let stage: Parameters<typeof failureKind>[1] = 'endpoint';
@@ -366,7 +368,9 @@ export function VisualSearchScreen({
         let input: { text: string } | { inputId: string };
         if ('photo' in query) {
           stage = 'photo';
-          const { inputId } = await adapter.upload(connection, query.photo, locationId);
+          const { inputId } = await ('assetId' in query.photo
+            ? adapter.upload(connection, query.photo, locationId, work.controller.signal)
+            : adapter.upload(connection, query.photo, locationId));
           work.inputId = inputId;
           input = { inputId };
           stage = 'search';
@@ -417,7 +421,7 @@ export function VisualSearchScreen({
     setLocationId(key == null || key === 'all' ? undefined : String(key));
   }
 
-  function selectPhoto(files: FileList | null) {
+  function selectPhoto(files: PhotoInput[]) {
     const photo = files?.[0];
     if (!photo || unavailable || !visible) return;
     if (!photo.size || photo.size > NATIVE_VISUAL_SOURCE_MAX_BYTES) {
@@ -425,7 +429,7 @@ export function VisualSearchScreen({
       setFailure('invalid');
       return;
     }
-    void run({ photo });
+    return run({ photo });
   }
 
   return (
@@ -518,22 +522,29 @@ export function VisualSearchScreen({
             </Button>
           </form>
           <div className="flex flex-wrap gap-2">
-            <FileTrigger
-              acceptedFileTypes={['image/*']}
-              defaultCamera="environment"
+            <PhotoTrigger
+              connection={connection}
+              camera
+              disposable
               onSelect={selectPhoto}
+              onError={() => setFailure('invalid')}
+              variant="secondary"
+              isDisabled={busy}
             >
-              <Button variant="secondary" isDisabled={busy}>
-                <Camera size={16} aria-hidden />
-                <Trans>Take a photo</Trans>
-              </Button>
-            </FileTrigger>
-            <FileTrigger acceptedFileTypes={['image/*']} onSelect={selectPhoto}>
-              <Button variant="secondary" isDisabled={busy}>
-                <Images size={16} aria-hidden />
-                <Trans>Choose a photo</Trans>
-              </Button>
-            </FileTrigger>
+              <Camera size={16} aria-hidden />
+              <Trans>Take a photo</Trans>
+            </PhotoTrigger>
+            <PhotoTrigger
+              connection={connection}
+              disposable
+              onSelect={selectPhoto}
+              onError={() => setFailure('invalid')}
+              variant="secondary"
+              isDisabled={busy}
+            >
+              <Images size={16} aria-hidden />
+              <Trans>Choose a photo</Trans>
+            </PhotoTrigger>
           </div>
           <p className="m-0 text-small text-ink-2">
             {t`Use one photo up to ${fmt.num(NATIVE_VISUAL_SOURCE_MAX_BYTES / 1024 ** 2)} MB. Search photos are temporary.`}

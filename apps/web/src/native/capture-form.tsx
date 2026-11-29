@@ -55,6 +55,8 @@ import {
   type CaptureAIProvider,
   type CompletionState,
   type Connection,
+  type NativePhoto,
+  type PhotoInput,
   StorageFullError,
   type TagReading,
 } from './bridge';
@@ -90,17 +92,18 @@ import {
   saveOnPhone,
   stageOriginal,
 } from './outbox';
+import { PhotoTrigger, photoPreview, releasePhoto, revokePhotoPreview } from './photo-input';
 import { useNativePrintQueue } from './print-queue';
 import { readRecentDestinations } from './recent-destinations';
 import { UpcCapture } from './upc-capture';
 import { rememberUpcTagOffer, UpcTagDialog } from './upc-tag-offer';
 
 type ChosenFile = SelectedOriginal & { key: string; previewUrl?: string };
-type FileRole = SelectedOriginal['role'] | ((file: File) => SelectedOriginal['role']);
+type FileRole = SelectedOriginal['role'] | ((file: PhotoInput) => SelectedOriginal['role']);
 const LOCATION_PHOTO_LIMIT = 3;
 
 /** Files take PDFs and images alike: each file's type says which it is. */
-const roleOfFile = (file: File): SelectedOriginal['role'] =>
+const roleOfFile = (file: PhotoInput): SelectedOriginal['role'] =>
   file.type.startsWith('image/') ? 'photo' : 'document';
 
 /** Return the recorded path, with the location name when the screen has room for it. */
@@ -118,12 +121,6 @@ function createPreviewUrl(file: File): string | undefined {
     return URL.createObjectURL(file);
   } catch {
     return undefined;
-  }
-}
-
-function revokePreviewUrl(url: string | undefined): void {
-  if (url && typeof URL.revokeObjectURL === 'function') {
-    URL.revokeObjectURL(url);
   }
 }
 
@@ -322,6 +319,15 @@ export function CaptureForm({
     typeId,
   ]);
   const previewUrlsRef = useRef<string[]>([]);
+  const selectedAssets = useRef(new Map<string, NativePhoto>());
+  const mounted = useRef(false);
+  const choosing = useRef(false);
+
+  function releaseSelection(item: ChosenFile) {
+    revokePhotoPreview(item.previewUrl);
+    if ('assetId' in item.file) selectedAssets.current.delete(item.file.assetId);
+    releasePhoto(adapters.images, connection, item.file);
+  }
   // The AI's reading of these photos, itemized by field; it goes stale when the photos change.
   const photoKey = photos.map(({ key }) => key).join(',');
   const [searchOnline, setSearchOnline] = useState(false);
@@ -375,11 +381,17 @@ export function CaptureForm({
   useImperativeHandle(leaveRef, () => canLeave);
 
   useEffect(() => {
+    mounted.current = true;
+    const assets = selectedAssets.current;
+    const previews = previewUrlsRef;
     return () => {
-      for (const url of previewUrlsRef.current) revokePreviewUrl(url);
-      previewUrlsRef.current = [];
+      mounted.current = false;
+      for (const url of previews.current) revokePhotoPreview(url);
+      previews.current = [];
+      for (const photo of assets.values()) releasePhoto(adapters.images, connection, photo);
+      assets.clear();
     };
-  }, []);
+  }, [adapters, connection]);
 
   // After a save the description is disabled until `busy` clears; focus it then, ready for the
   // next item.
@@ -604,7 +616,7 @@ export function CaptureForm({
     (id) => !pendingById.has(id) && completions[id] === 'discarded',
   ).length;
 
-  function prepareFiles(source: ArrayLike<File>, chosenRole: FileRole) {
+  function prepareFiles(source: ArrayLike<PhotoInput>, chosenRole: FileRole) {
     const items = Array.from(source);
     if (
       items.some((file) => file.size === 0 || file.size > mobileFileLimit) ||
@@ -621,7 +633,8 @@ export function CaptureForm({
     setStatus('');
     return items.map((file): ChosenFile => {
       const role = typeof chosenRole === 'function' ? chosenRole(file) : chosenRole;
-      const previewUrl = role === 'photo' ? createPreviewUrl(file) : undefined;
+      const previewUrl =
+        role === 'photo' && !('assetId' in file) ? createPreviewUrl(file) : undefined;
       if (previewUrl) previewUrlsRef.current.push(previewUrl);
       return { file, role, key: newId(), ...(previewUrl ? { previewUrl } : {}) };
     });
@@ -642,26 +655,63 @@ export function CaptureForm({
     return originals;
   }
 
-  async function choose(source: ArrayLike<File> | null, role: FileRole) {
-    if (!source || busy || labelBusy) return;
-    const next = prepareFiles(source, role);
-    if (!next) return;
-    if (!nfcDraft) {
+  async function choose(source: ArrayLike<PhotoInput> | null, role: FileRole) {
+    if (!source) return;
+    const next =
+      busy || labelBusy || choosing.current || !mounted.current
+        ? undefined
+        : prepareFiles(source, role);
+    if (!next) {
+      for (const file of Array.from(source)) releasePhoto(adapters.images, connection, file);
+      return;
+    }
+    if (!nfcDraft && !next.some(({ file }) => 'assetId' in file)) {
       setFiles((current) => [...current, ...next]);
       return;
     }
+    choosing.current = true;
     setBusy(true);
+    let adopted = false;
     try {
-      const originals = [...nfcDraft.originals, ...(await stageNfcFiles(nfcDraft.id, next))];
-      const updated = { ...nfcDraft, originals, name, note, quantity, tags, intent };
-      await updateNfcDraft(connection, adapters, nfcDraft.id, updated);
-      setNfcDraft(updated);
-      setFiles((current) => [...current, ...next]);
+      for (const item of next) {
+        if ('assetId' in item.file) selectedAssets.current.set(item.file.assetId, item.file);
+      }
+      await Promise.all(
+        next.map(async (item) => {
+          if ('assetId' in item.file) {
+            const url = await photoPreview(adapters.images, connection, item.file, 72).catch(
+              () => undefined,
+            );
+            if (url) item.previewUrl = url;
+          }
+        }),
+      );
+      if (!mounted.current) return;
+      if (nfcDraft) {
+        const originals = [...nfcDraft.originals, ...(await stageNfcFiles(nfcDraft.id, next))];
+        const updated = { ...nfcDraft, originals, name, note, quantity, tags, intent };
+        await updateNfcDraft(connection, adapters, nfcDraft.id, updated);
+        setNfcDraft(updated);
+      }
+      if (mounted.current) {
+        setFiles((current) => [...current, ...next]);
+        adopted = true;
+      }
     } catch {
       setStatus(t`SheepKeep could not update the NFC draft on this iPhone.`);
     } finally {
-      setBusy(false);
+      if (!adopted) for (const item of next) releaseSelection(item);
+      choosing.current = false;
+      if (mounted.current) setBusy(false);
     }
+  }
+
+  function pickError(error: unknown) {
+    setStatus(
+      error instanceof StorageFullError
+        ? t`Your iPhone storage is full. Free up space and try again.`
+        : t`Could not read these photos. Try choosing them again.`,
+    );
   }
 
   const attachInitialPhoto = useEffectEvent((photo: File) => {
@@ -676,14 +726,12 @@ export function CaptureForm({
     if (nfcDraft) {
       setNfcDraft({ ...nfcDraft, originals: nfcDraft.originals.filter(({ id }) => id !== key) });
     }
-    setFiles((current) => {
-      const target = current.find((item) => item.key === key);
-      if (target?.previewUrl) {
-        revokePreviewUrl(target.previewUrl);
-        previewUrlsRef.current = previewUrlsRef.current.filter((u) => u !== target.previewUrl);
-      }
-      return current.filter((item) => item.key !== key);
-    });
+    const target = files.find((item) => item.key === key);
+    if (target) {
+      releaseSelection(target);
+      previewUrlsRef.current = previewUrlsRef.current.filter((u) => u !== target.previewUrl);
+    }
+    setFiles((current) => current.filter((item) => item.key !== key));
   }
 
   /** Attaches the images on the clipboard; text is pasted into a field the usual way. */
@@ -776,7 +824,7 @@ export function CaptureForm({
         [...photos, ...files.filter((item) => item.role === 'document')],
         adapters,
       );
-      for (const item of files) revokePreviewUrl(item.previewUrl);
+      for (const item of files) releaseSelection(item);
       previewUrlsRef.current = [];
       setFiles([]);
       setName('');
@@ -817,7 +865,7 @@ export function CaptureForm({
       // If staging fails, keep just the unsaved photos on the form for a retry.
       if (saved.length) {
         const queued = files.slice(0, saved.length);
-        for (const photo of queued) revokePreviewUrl(photo.previewUrl);
+        for (const photo of queued) releaseSelection(photo);
         previewUrlsRef.current = previewUrlsRef.current.filter(
           (url) => !queued.some(({ previewUrl }) => previewUrl === url),
         );
@@ -865,7 +913,7 @@ export function CaptureForm({
         adapters,
         nfcDraft ? { id: nfcDraft.id, originals: nfcDraft.originals } : undefined,
       );
-      for (const item of files) revokePreviewUrl(item.previewUrl);
+      for (const item of files) releaseSelection(item);
       previewUrlsRef.current = [];
       setBatchEntryIds((ids) => [...ids, savedId]);
       if (!evidenceOnly) setLastSavedItem({ id: savedId, locationId: destination.locationId });
@@ -1077,26 +1125,34 @@ export function CaptureForm({
         <div className="kept-media-bar">
           {isItem ? (
             <>
-              <FileTrigger
-                acceptedFileTypes={['image/*']}
-                defaultCamera="environment"
+              <PhotoTrigger
+                connection={connection}
+                camera
                 onSelect={(list) => choose(list, 'photo')}
+                onError={pickError}
+                variant="secondary"
+                className="kept-media-btn"
+                isDisabled={busy}
               >
-                <Button variant="secondary" className="kept-media-btn" isDisabled={busy}>
-                  <Camera size={20} aria-hidden />
-                  <Trans>Camera</Trans>
-                </Button>
-              </FileTrigger>
-              <FileTrigger
-                acceptedFileTypes={['image/*']}
-                allowsMultiple
+                <Camera size={20} aria-hidden />
+                <Trans>Camera</Trans>
+              </PhotoTrigger>
+              <PhotoTrigger
+                connection={connection}
+                limit={Math.max(
+                  0,
+                  (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) -
+                    (nfcDraft?.originals.length ?? files.length),
+                )}
                 onSelect={(list) => choose(list, 'photo')}
+                onError={pickError}
+                variant="secondary"
+                className="kept-media-btn"
+                isDisabled={busy}
               >
-                <Button variant="secondary" className="kept-media-btn" isDisabled={busy}>
-                  <Images size={20} aria-hidden />
-                  <Trans>Photos</Trans>
-                </Button>
-              </FileTrigger>
+                <Images size={20} aria-hidden />
+                <Trans>Photos</Trans>
+              </PhotoTrigger>
               <FileTrigger
                 acceptedFileTypes={['image/*', 'application/pdf', '.pdf']}
                 allowsMultiple
@@ -1132,34 +1188,30 @@ export function CaptureForm({
             </FileTrigger>
           ) : (
             <>
-              <FileTrigger
-                acceptedFileTypes={['image/*']}
-                defaultCamera="environment"
+              <PhotoTrigger
+                connection={connection}
+                camera
                 onSelect={(list) => choose(list, 'photo')}
+                onError={pickError}
+                variant="secondary"
+                className="kept-media-btn"
+                isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
               >
-                <Button
-                  variant="secondary"
-                  className="kept-media-btn"
-                  isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
-                >
-                  <Camera size={20} aria-hidden />
-                  <Trans>Take a photo</Trans>
-                </Button>
-              </FileTrigger>
-              <FileTrigger
-                acceptedFileTypes={['image/*']}
-                allowsMultiple
+                <Camera size={20} aria-hidden />
+                <Trans>Take a photo</Trans>
+              </PhotoTrigger>
+              <PhotoTrigger
+                connection={connection}
+                limit={Math.max(0, (locationPhoto ? LOCATION_PHOTO_LIMIT : 20) - files.length)}
                 onSelect={(list) => choose(list, 'photo')}
+                onError={pickError}
+                variant="secondary"
+                className="kept-media-btn"
+                isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
               >
-                <Button
-                  variant="secondary"
-                  className="kept-media-btn"
-                  isDisabled={busy || (locationPhoto && files.length >= LOCATION_PHOTO_LIMIT)}
-                >
-                  <Images size={20} aria-hidden />
-                  <Trans>Choose photos</Trans>
-                </Button>
-              </FileTrigger>
+                <Images size={20} aria-hidden />
+                <Trans>Choose photos</Trans>
+              </PhotoTrigger>
             </>
           )}
         </div>
@@ -1525,16 +1577,17 @@ export function CaptureForm({
         )}
         {isItem ? (
           <div className="kept-capture-actions">
-            <FileTrigger
-              acceptedFileTypes={['image/*']}
-              defaultCamera="environment"
+            <PhotoTrigger
+              connection={connection}
+              camera
               onSelect={(list) => choose(list, 'photo')}
+              onError={pickError}
+              variant="secondary"
+              isDisabled={busy || labelBusy}
             >
-              <Button variant="secondary" isDisabled={busy || labelBusy}>
-                <Camera size={18} aria-hidden />
-                <Trans>Add Picture</Trans>
-              </Button>
-            </FileTrigger>
+              <Camera size={18} aria-hidden />
+              <Trans>Add Picture</Trans>
+            </PhotoTrigger>
             <Button
               type="submit"
               aria-label={t`Save item`}

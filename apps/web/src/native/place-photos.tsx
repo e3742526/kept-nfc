@@ -1,11 +1,13 @@
+import { useCallback } from 'react';
 import { inventoryPaths } from '@/api/inventory/paths';
 import type { AttachmentView, PlaceView } from '@/api/inventory/types';
 import { capForUpload } from '@/camera/image';
 import { ReferencePhotos } from '@/components/places/reference-photos';
 import { usePlatform } from './adapters';
-import type { Connection } from './bridge';
+import type { Connection, NativePhoto, PhotoInput } from './bridge';
 import { previewUrl } from './inventory';
 import { isAuthRefusal, isRestoreEpochMismatch, saveOnPhone, stageOriginal } from './outbox';
+import { PhotoTrigger, releasePhoto } from './photo-input';
 
 export function NativePlacePhotos({
   connection,
@@ -29,20 +31,46 @@ export function NativePlacePhotos({
   onAuthError?: ((reason: 'expired' | 'restored') => void) | undefined;
 }) {
   const adapters = usePlatform();
-  const { transport } = adapters;
+  const { transport, images } = adapters;
+  const release = useCallback(
+    (file: PhotoInput) => releasePhoto(images, connection, file),
+    [images, connection],
+  );
   const connected = online && !pendingPlace;
   return (
-    <ReferencePhotos
+    <ReferencePhotos<NativePhoto>
       place={place}
       editable={editable}
       camera
+      release={release}
+      {...(images
+        ? {
+            picker: ({ camera, disabled, onSelect, onError, children, replace }) => (
+              <PhotoTrigger
+                connection={connection}
+                camera={camera}
+                variant={replace ? 'ghost' : 'secondary'}
+                {...(replace ? { size: 'small' as const } : {})}
+                isDisabled={disabled}
+                onSelect={([file]) => {
+                  if (file) onSelect(file);
+                }}
+                onError={onError}
+              >
+                {children}
+              </PhotoTrigger>
+            ),
+          }
+        : {})}
       imageUrl={(url) =>
-        url?.startsWith('blob:') ? url : (previewUrl(url, connection.origin) ?? null)
+        url?.startsWith('blob:') || url?.startsWith('kept-image://preview/')
+          ? url
+          : (previewUrl(url, connection.origin) ?? null)
       }
       actions={{
         ...(!connected
           ? {
-              queue: async (file: File, previous?: AttachmentView) => {
+              queue: async (file: PhotoInput, previous?: AttachmentView) => {
                 await saveOnPhone(
                   connection,
                   {
@@ -79,14 +107,14 @@ export function NativePlacePhotos({
               }),
             }),
         upload: async (file, key) => {
-          const capped = await capForUpload(file);
+          const capped = 'assetId' in file ? file : await capForUpload(file);
           try {
-            await stageOriginal(connection, adapters, key, key, capped);
+            const mime = await stageOriginal(connection, adapters, key, key, capped, true);
             return await transport.uploadOriginal(connection, {
               id: key,
               file: key,
               location: place.locationId,
-              stagedPhotoMime: capped.type,
+              stagedPhotoMime: mime,
             });
           } finally {
             await adapters.outbox.abort(connection, key).catch(() => {});

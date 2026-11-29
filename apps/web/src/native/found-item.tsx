@@ -2,7 +2,6 @@ import { LOST_AND_FOUND_MIN_PHOTOS, LOST_AND_FOUND_TYPE_KEY } from '@kept/shared
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Images, X } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FileTrigger } from 'react-aria-components';
 import { PhotoImage } from '@/components/photo-image';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
@@ -10,14 +9,15 @@ import { TextField } from '@/components/ui/text-field';
 import { hashBlob } from '@/lib/sha256';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
-import { type Connection, StorageFullError } from './bridge';
+import { type Connection, type PhotoInput, StorageFullError } from './bridge';
 import { LocationPicker, writableLocations } from './destination';
 import type { InventoryCache } from './inventory';
 import { mobileFileLimit, saveOnPhone } from './outbox';
+import { PhotoTrigger, photoPreview, releasePhoto, revokePhotoPreview } from './photo-input';
 
 const MAX_PHOTOS = 20;
 
-type Photo = { file: File; hash: string; url?: string };
+type Photo = { file: PhotoInput; hash: string; url?: string };
 
 export function FoundItemForm({
   connection,
@@ -45,6 +45,7 @@ export function FoundItemForm({
   const inFlight = useRef(false);
   const previews = useRef(new Set<string>());
   const mounted = useRef(true);
+  const selected = useRef(new Set<PhotoInput>());
   const locations = writableLocations(cache);
   const location = locationId ? locations.find(({ id }) => id === locationId) : locations[0];
   const type = cache.types.find(
@@ -54,13 +55,16 @@ export function FoundItemForm({
 
   useEffect(() => {
     const urls = previews.current;
+    const assets = selected.current;
     mounted.current = true;
     return () => {
       mounted.current = false;
-      for (const url of urls) URL.revokeObjectURL(url);
+      for (const url of urls) revokePhotoPreview(url);
+      for (const file of assets) releasePhoto(adapters.images, connection, file);
       urls.clear();
+      assets.clear();
     };
-  }, []);
+  }, [adapters, connection]);
 
   async function canLeave() {
     if (inFlight.current) return false;
@@ -73,9 +77,11 @@ export function FoundItemForm({
   }
   useImperativeHandle(leaveRef, () => canLeave);
 
-  async function addPhotos(source: FileList | null) {
-    if (!source?.length || inFlight.current) return;
-    const files = Array.from(source);
+  async function addPhotos(files: PhotoInput[]) {
+    if (inFlight.current) {
+      for (const file of files) releasePhoto(adapters.images, connection, file);
+      return;
+    }
     if (
       files.some(
         (file) =>
@@ -85,6 +91,7 @@ export function FoundItemForm({
       ) ||
       files.length + photos.length > MAX_PHOTOS
     ) {
+      for (const file of files) releasePhoto(adapters.images, connection, file);
       setStatus(t`Choose up to 20 photos, each no larger than 25 MB.`);
       return;
     }
@@ -92,32 +99,50 @@ export function FoundItemForm({
     inFlight.current = true;
     setBusy(true);
     setStatus('');
+    let adopted = false;
     try {
       const hashes = new Set(photos.map(({ hash }) => hash));
       const accepted: Photo[] = [];
       for (const file of files) {
-        const hash = await hashBlob(file);
+        const hash =
+          'assetId' in file ? await adapters.images?.hash(connection, file) : await hashBlob(file);
+        if (!hash) throw new Error('Photo could not be read');
         if (!hashes.has(hash)) {
           hashes.add(hash);
           accepted.push({ file, hash });
-        }
+        } else releasePhoto(adapters.images, connection, file);
       }
       if (!mounted.current) return;
       for (const photo of accepted) {
-        if (typeof URL.createObjectURL !== 'function') break;
-        photo.url = URL.createObjectURL(photo.file);
-        previews.current.add(photo.url);
+        const url = await photoPreview(adapters.images, connection, photo.file, 160).catch(
+          () => undefined,
+        );
+        if (!mounted.current) {
+          revokePhotoPreview(url);
+          return;
+        }
+        selected.current.add(photo.file);
+        if (url) {
+          photo.url = url;
+          previews.current.add(url);
+        }
       }
       setPhotos([...photos, ...accepted]);
+      adopted = true;
       if (accepted.length !== files.length) {
         setStatus(t`This photo is already attached. Take a photo from another angle.`);
       }
     } catch {
       setStatus(t`Could not read these photos. Try choosing them again.`);
     } finally {
+      if (!adopted) for (const file of files) releasePhoto(adapters.images, connection, file);
       inFlight.current = false;
       setBusy(false);
     }
+  }
+
+  function pickError() {
+    setStatus(t`Could not read these photos. Try choosing them again.`);
   }
 
   async function save() {
@@ -184,22 +209,28 @@ export function FoundItemForm({
             <Trans>Take at least two photos of the item from different angles.</Trans>
           </p>
           <div className="flex flex-wrap gap-2">
-            <FileTrigger
-              acceptedFileTypes={['image/*']}
-              defaultCamera="environment"
+            <PhotoTrigger
+              connection={connection}
+              camera
               onSelect={addPhotos}
+              onError={pickError}
+              variant="secondary"
+              isDisabled={busy || photos.length >= MAX_PHOTOS}
             >
-              <Button variant="secondary" isDisabled={busy || photos.length >= MAX_PHOTOS}>
-                <Camera size={18} aria-hidden />
-                <Trans>Take a photo</Trans>
-              </Button>
-            </FileTrigger>
-            <FileTrigger acceptedFileTypes={['image/*']} allowsMultiple onSelect={addPhotos}>
-              <Button variant="secondary" isDisabled={busy || photos.length >= MAX_PHOTOS}>
-                <Images size={18} aria-hidden />
-                <Trans>Choose photos</Trans>
-              </Button>
-            </FileTrigger>
+              <Camera size={18} aria-hidden />
+              <Trans>Take a photo</Trans>
+            </PhotoTrigger>
+            <PhotoTrigger
+              connection={connection}
+              limit={MAX_PHOTOS - photos.length}
+              onSelect={addPhotos}
+              onError={pickError}
+              variant="secondary"
+              isDisabled={busy || photos.length >= MAX_PHOTOS}
+            >
+              <Images size={18} aria-hidden />
+              <Trans>Choose photos</Trans>
+            </PhotoTrigger>
           </div>
           {photos.length > 0 && (
             <ul aria-label={t`Photos`} className="m-0 grid list-none grid-cols-2 gap-2 p-0">
@@ -220,9 +251,11 @@ export function FoundItemForm({
                     isDisabled={busy}
                     onPress={() => {
                       if (url) {
-                        URL.revokeObjectURL(url);
+                        revokePhotoPreview(url);
                         previews.current.delete(url);
                       }
+                      releasePhoto(adapters.images, connection, file);
+                      selected.current.delete(file);
                       setPhotos(photos.filter((photo) => photo.hash !== hash));
                       setStatus('');
                     }}
