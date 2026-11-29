@@ -138,7 +138,9 @@ it('verifies the selected model, then retries an interrupted offline job with th
     expect(print).toHaveBeenNthCalledWith(
       3,
       device.id,
-      expect.objectContaining({ pages: [expect.any(String)] }),
+      expect.objectContaining({
+        pages: [expect.objectContaining({ ink: expect.any(Array), text: expect.any(Array) })],
+      }),
     ),
   );
 

@@ -71,7 +71,7 @@ export function NativeThermalPrint({
   );
   const send = media.thermalPdf;
   const output: NativeThermalOutput | undefined = send
-    ? (pdf, share) => send(connection, pdf, share, t`SheepKeep labels`)
+    ? (document, share) => send(connection, document, share, t`SheepKeep labels`)
     : undefined;
   const propose = captureAI?.serverProposals;
 

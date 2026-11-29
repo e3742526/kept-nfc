@@ -4,6 +4,7 @@ import { capturePaths } from '@/api/capture/paths';
 import { inventoryPaths } from '@/api/inventory/paths';
 import type { FileView } from '@/api/inventory/types';
 import { fromFile } from '@/camera/image';
+import type { NativeThermalDocument } from '@/components/labels/thermal/native';
 import type { NiimbotOutput } from '@/components/labels/thermal/niimbot';
 import {
   type Capture,
@@ -132,7 +133,7 @@ export type PlatformMedia = {
   openPending(connection: Connection, input: { id: string; file: string }): Promise<void>;
   thermalPdf?(
     connection: Connection,
-    pdf: Uint8Array<ArrayBuffer>,
+    document: NativeThermalDocument,
     share: boolean,
     title: string,
   ): Promise<'submitted' | 'cancelled' | 'shared'>;
@@ -460,18 +461,8 @@ export const capacitorAdapters: PlatformAdapters = {
     openPending(connection, input) {
       return native.openPendingMedia({ context: connection.id, ...input });
     },
-    async thermalPdf(connection, pdf, share, title) {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const payload = String(reader.result ?? '').split(',')[1];
-          if (payload) resolve(payload);
-          else reject(new Error('PDF encoding failed'));
-        };
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(new Blob([pdf], { type: 'application/pdf' }));
-      });
-      return (await native.thermalPdf({ context: connection.id, data, share, title })).outcome;
+    async thermalPdf(connection, document, share, title) {
+      return (await native.thermalPdf({ context: connection.id, document, share, title })).outcome;
     },
     shareLabelSheet(connection, input) {
       return native.shareLabelSheet({ context: connection.id, ...input });

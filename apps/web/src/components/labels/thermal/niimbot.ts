@@ -34,10 +34,11 @@ export type NiimbotResult = {
   state: 'completed' | 'uncertain' | 'cancelled';
   completed: number;
 };
+/** The finished dot pages, not pixels: the iPhone rasterizes them at the printer's resolution. */
 export type NiimbotJob = {
   width: number;
   height: number;
-  pages: string[];
+  pages: DotPage[];
   copies: number;
   density: number;
 };
@@ -94,42 +95,6 @@ export function fitsNiimbotStock(stock: string, doc: ThermalDocument): boolean {
   );
 }
 
-/** One bit per dot, black=1, first pixel in the most significant bit. */
-function packPage(page: DotPage, width: number, height: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
-  if (!context) throw new Error('Canvas is unavailable');
-  context.fillStyle = '#fff';
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = '#000';
-  context.imageSmoothingEnabled = false;
-  context.textBaseline = 'alphabetic';
-  for (const { x, y, w, h } of page.ink) context.fillRect(x, y, w, h);
-  for (const text of page.text) {
-    context.save();
-    context.translate(text.x, text.y);
-    if (text.rotate) context.rotate(Math.PI / 2);
-    // The document fits text at a Courier character width of 0.6 em.
-    context.font = `${text.bold ? 'bold ' : ''}${text.size}px "Courier New", Courier, monospace`;
-    context.fillText(text.value, 0, 0, text.value.length * text.size * 0.6);
-    context.restore();
-  }
-
-  const { data } = context.getImageData(0, 0, width, height);
-  const stride = Math.ceil(width / 8);
-  const packed = new Uint8Array(stride * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if ((data[(y * width + x) * 4] ?? 255) >= 128) continue;
-      const index = y * stride + (x >> 3);
-      packed[index] = (packed[index] ?? 0) | (0x80 >> (x & 7));
-    }
-  }
-  return btoa(String.fromCharCode(...packed));
-}
-
 export function niimbotJob(
   stock: string,
   doc: ThermalDocument,
@@ -157,6 +122,6 @@ export function niimbotJob(
     ...size,
     copies,
     density,
-    pages: doc.pages.slice(from - 1, to).map((page) => packPage(page, size.width, size.height)),
+    pages: doc.pages.slice(from - 1, to),
   };
 }

@@ -1,5 +1,6 @@
 import { type PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { ApiError, toApiError } from '@/api/client';
+import type { NativeThermalDocument } from '@/components/labels/thermal/native';
 import type {
   NiimbotDevice,
   NiimbotIdentity,
@@ -181,7 +182,7 @@ type NativeKept = {
   cancelNiimbot(input: { context: string }): Promise<void>;
   thermalPdf(input: {
     context: string;
-    data: string;
+    document: NativeThermalDocument;
     share: boolean;
     title: string;
   }): Promise<{ outcome: 'submitted' | 'cancelled' | 'shared' }>;

@@ -32,13 +32,6 @@ private enum KeptLabelPDF {
         return image
     }
 
-    static func thermal(_ base64: String) throws -> Data {
-        guard base64.utf8.count <= 24 * 1024 * 1024, let data = Data(base64Encoded: base64),
-              data.starts(with: "%PDF-".utf8)
-        else { throw KeptNativeError.invalidRequest }
-        return data
-    }
-
     static func single(_ label: Label, page: CGRect) throws -> Data {
         let codeImage = try qrImage(label.url)
         let (name, code) = (label.name, label.code)
@@ -1356,21 +1349,17 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         run(call) {
             _ = try self.requireConnection(call)
             guard let id = call.getString("deviceId").flatMap(UUID.init(uuidString:)),
-                  let width = call.getInt("width"), (1...NiimbotPage.maximumWidth).contains(width),
-                  let height = call.getInt("height"), (1...NiimbotPage.maximumHeight).contains(height),
-                  let copies = call.getInt("copies"), (1...NiimbotPage.maximumCopies).contains(copies),
-                  let density = call.getInt("density"), (1...5).contains(density),
-                  let encoded = call.getArray("pages", String.self),
-                  (1...NiimbotPage.maximumPages).contains(encoded.count)
+                  let pages = call.getArray("pages")
             else { throw NiimbotError.invalidImage }
-            let byteCount = ((width + 7) / 8) * height
-            let pages = try encoded.map { text in
-                guard text.utf8.count == ((byteCount + 2) / 3) * 4,
-                      let bitmap = Data(base64Encoded: text)
-                else { throw NiimbotError.invalidImage }
-                return try NiimbotPage(width: width, height: height, bitmap: bitmap)
-            }
-            let result = try await self.niimbot.print(id, pages: pages, copies: copies, density: density)
+            // The web layout sends dot pages; they are rasterized here, before the printer is
+            // touched, so a bad page fails the job before anything prints.
+            let job = try NiimbotJobRequest.decode([
+                "width": call.getInt("width") ?? 0, "height": call.getInt("height") ?? 0,
+                "copies": call.getInt("copies") ?? 0, "density": call.getInt("density") ?? 0,
+                "pages": Self.plainJSON(pages),
+            ] as [String: Any])
+            let rasters = try await Task.detached(priority: .userInitiated) { try job.rasterize() }.value
+            let result = try await self.niimbot.print(id, pages: rasters, copies: job.copies, density: job.density)
             call.resolve(["state": result.state.rawValue, "completed": result.completed])
         }
     }
@@ -1386,17 +1375,18 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func thermalPdf(_ call: CAPPluginCall) {
         run(call) {
             let connection = try self.requireConnection(call)
-            guard let base64 = call.getString("data") else { throw KeptNativeError.invalidRequest }
+            // The PDF is drawn here from the dot pages: the web side sends no PDF bytes.
+            guard let object = call.getObject("document"),
+                  let document = try? ThermalDocument.decode(Self.plainJSON(object))
+            else { throw KeptNativeError.invalidRequest }
+            let title = String((call.getString("title") ?? "SheepKeep").prefix(100))
+            let render: @Sendable () throws -> Data = { try ThermalPDF.render(document, title: title) }
             if call.getBool("share") == true {
-                try await self.shareProtectedPDF(filename: "SheepKeep-thermal-labels.pdf", connection: connection) {
-                    try KeptLabelPDF.thermal(base64)
-                }
+                try await self.shareProtectedPDF(filename: "SheepKeep-thermal-labels.pdf", connection: connection, render: render)
                 call.resolve(["outcome": "shared"])
                 return
             }
-            let data = try await Task.detached(priority: .userInitiated) {
-                try KeptLabelPDF.thermal(base64)
-            }.value
+            let data = try await Task.detached(priority: .userInitiated) { try render() }.value
             guard try self.requireConnection(call) == connection else { throw KeptNativeError.missingSession }
             guard let controller = self.bridge?.viewController,
                   let view = controller.viewIfLoaded, view.window != nil,
@@ -1407,7 +1397,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             else { throw KeptNativeError.invalidRequest }
             let printer = UIPrintInteractionController.shared
             let info = UIPrintInfo(dictionary: nil)
-            info.jobName = String((call.getString("title") ?? "SheepKeep").prefix(100))
+            info.jobName = title
             info.outputType = .general
             printer.printInfo = info
             printer.printingItem = data
@@ -1424,6 +1414,15 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 opened = printer.present(animated: true, completionHandler: finish)
             }
             if !opened { throw KeptNativeError.invalidRequest }
+        }
+    }
+
+    /// Capacitor values as Foundation JSON, for KeptPrintKit's decoders.
+    private static func plainJSON(_ value: JSValue) -> Any {
+        switch value {
+        case let object as JSObject: return object.mapValues(plainJSON)
+        case let array as JSArray: return array.map(plainJSON)
+        default: return value
         }
     }
 
