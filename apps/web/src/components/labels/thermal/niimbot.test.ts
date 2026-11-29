@@ -7,6 +7,7 @@ import { encode } from 'uqr';
 import { expect, it } from 'vitest';
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 import { DEFAULT_THERMAL_OPTIONS, thermalDocument } from './document';
+import { nativeDotPage } from './native';
 import { fitsNiimbotStock, NIIMBOT_STOCKS, niimbotJob, niimbotProfile } from './niimbot';
 
 const device = { id: '075A6BA9-D3C0-4D44-B28D-466C4DB21040', name: 'B1 Pro' };
@@ -28,7 +29,7 @@ it('sends the finished dot pages for a readable QR inside 567 dots', async () =>
   expect(job).toMatchObject({ width: 567, height: 236, copies: 2, density: 3 });
   expect(doc.dots.w).toBe(591);
   // No pixels cross the bridge: the iPhone rasterizes the same pages (KeptPrintKit).
-  expect(job.pages).toEqual([doc.pages[0]]);
+  expect(job.pages).toEqual(doc.pages.slice(0, 1).map(nativeDotPage));
   expect(job.pages[0]?.text.some(({ value }) => value === identifier)).toBe(true);
 
   // Draw the pages the way the native raster does (ink, then Courier text) to check the QR.
@@ -37,7 +38,7 @@ it('sends the finished dot pages for a readable QR inside 567 dots', async () =>
   context.fillStyle = '#fff';
   context.fillRect(0, 0, job.width, job.height);
   context.fillStyle = '#000';
-  for (const { x, y, w, h } of job.pages[0]?.ink ?? []) context.fillRect(x, y, w, h);
+  for (const { x, y, w, h } of doc.pages[0]?.ink ?? []) context.fillRect(x, y, w, h);
   const resolve = createRequire(import.meta.url).resolve;
   const wasm = readFileSync(resolve('zxing-wasm/reader/zxing_reader.wasm'));
   await prepareZXingModule({

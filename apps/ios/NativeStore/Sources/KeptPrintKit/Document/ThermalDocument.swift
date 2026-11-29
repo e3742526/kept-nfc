@@ -37,7 +37,8 @@ public struct DotText: Codable, Equatable, Sendable {
 }
 
 /// A finished page from the shared label layout (`apps/web/src/components/labels/thermal`).
-/// Swift draws it and never lays a label out again.
+/// Swift draws it and never lays a label out again. On the bridge, `ink` is a flat array of
+/// `x, y, w, h` quadruples (`nativeDotPage` in `native.ts`).
 public struct DotPage: Codable, Equatable, Sendable {
     public let ink: [DotRect]
     public let text: [DotText]
@@ -45,6 +46,26 @@ public struct DotPage: Codable, Equatable, Sendable {
     public init(ink: [DotRect], text: [DotText]) {
         self.ink = ink
         self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey { case ink, text }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let flat = try container.decode([Int].self, forKey: .ink)
+        guard flat.count % 4 == 0, flat.count / 4 <= ThermalLimits.maximumInkPerPage else {
+            throw DecodingError.dataCorruptedError(forKey: .ink, in: container, debugDescription: "ink")
+        }
+        ink = stride(from: 0, to: flat.count, by: 4).map {
+            DotRect(x: flat[$0], y: flat[$0 + 1], w: flat[$0 + 2], h: flat[$0 + 3])
+        }
+        text = try container.decode([DotText].self, forKey: .text)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(ink.flatMap { [$0.x, $0.y, $0.w, $0.h] }, forKey: .ink)
+        try container.encode(text, forKey: .text)
     }
 }
 

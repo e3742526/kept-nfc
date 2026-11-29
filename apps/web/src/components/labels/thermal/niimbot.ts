@@ -5,7 +5,8 @@ import {
   nominalDots,
   type PrinterProfile,
 } from '@kept/shared';
-import type { DotPage, ThermalDocument } from './document';
+import type { ThermalDocument } from './document';
+import { type NativeDotPage, nativeDotPage } from './native';
 
 export const NIIMBOT_DPI = 300;
 export const NIIMBOT_WIDTH = 567;
@@ -38,7 +39,7 @@ export type NiimbotResult = {
 export type NiimbotJob = {
   width: number;
   height: number;
-  pages: DotPage[];
+  pages: NativeDotPage[];
   copies: number;
   density: number;
 };
@@ -128,6 +129,6 @@ export function niimbotJob(
     ...size,
     copies,
     density,
-    pages: doc.pages.slice(from - 1, to),
+    pages: doc.pages.slice(from - 1, to).map(nativeDotPage),
   };
 }

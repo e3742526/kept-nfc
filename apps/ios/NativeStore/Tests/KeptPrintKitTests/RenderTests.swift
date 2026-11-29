@@ -113,7 +113,7 @@ final class RenderTests: XCTestCase {
         }
         let wide: [String: Any] = [
             "width": 567, "height": 236, "copies": 1, "density": 3,
-            "pages": [["ink": [["x": 560, "y": 0, "w": 8, "h": 1]], "text": []]],
+            "pages": [["ink": [560, 0, 8, 1], "text": []]],
         ]
         XCTAssertThrowsError(try NiimbotJobRequest.decode(wide))
         var tooMany = wide
@@ -176,9 +176,10 @@ final class RenderTests: XCTestCase {
         refused { $0["dots"] = ["w": 100_000, "h": 1218] }
         refused { $0["dpi"] = 300 } // The dot grid no longer matches the physical page.
         refused { $0["pages"] = [] }
-        refused { $0["pages"] = [["ink": [["x": -1, "y": 0, "w": 1, "h": 1]], "text": []]] }
+        refused { $0["pages"] = [["ink": [-1, 0, 1, 1], "text": []]] }
+        refused { $0["pages"] = [["ink": [0, 0, 1], "text": []]] }
         refused { $0["pages"] = [["ink": [], "text": [["value": "x", "x": 0, "y": 0, "size": 9, "rotate": 45]]]] }
-        refused { $0["pages"] = [["ink": [["x": 0.5, "y": 0, "w": 1, "h": 1]], "text": []]] }
+        refused { $0["pages"] = [["ink": [0.5, 0, 1, 1], "text": []]] }
         XCTAssertEqual(fixture.document.dots.w, 812)
     }
 
