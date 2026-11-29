@@ -717,9 +717,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @MainActor var selectingPhotos = false
     @MainActor private var visualUploads: [UUID: Task<(Data, HTTPURLResponse), Error>] = [:]
     @MainActor private var nfc: KeptNFC?
-    /// A scan still asking the server for its label address (before `nfc` exists): `cancelTag`
-    /// clears it, so the reader never opens over a screen the person has already left.
-    @MainActor private var pendingScan: UUID?
+    /// An inspect or write still looking up the label address, before the reader exists.
+    @MainActor private var pendingScan: (token: UUID, call: CAPPluginCall)?
     @MainActor private var findGate = NFCFindSessionGate()
     @MainActor private let match = KeptMatchFeedback()
     @MainActor private lazy var preview = KeptPreview()
@@ -754,6 +753,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor @objc private func appDidEnterBackground() {
+        finishPendingScan(status: "interrupted")
         nfc?.interruptForBackground()
         stopPrinting()
         notifyListeners("appState", data: ["active": false])
@@ -1163,12 +1163,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             case "read": mode = .read
             case "inspect", "write":
                 let token = UUID()
-                self.pendingScan = token
+                self.pendingScan = (token, call)
                 let origins = await KeptLabelAddress.origins(for: connection)
-                guard self.pendingScan == token else {
-                    call.resolve(["status": "cancelled", "writeStarted": false])
-                    return
-                }
+                // Cancellation or backgrounding already resolved the call and freed its slot.
+                guard self.pendingScan?.token == token else { return }
                 self.pendingScan = nil
                 guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
                 guard self.nfc == nil else { call.resolve(["status": "busy"]); return }
@@ -1257,10 +1255,16 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func cancelTag(_ call: CAPPluginCall) {
         run(call) {
             guard self.canCancelTag(call) else { call.resolve(); return }
-            if call.getString("sessionId") == nil { self.pendingScan = nil }
+            if call.getString("sessionId") == nil { self.finishPendingScan(status: "cancelled") }
             self.nfc?.cancel()
             call.resolve()
         }
+    }
+
+    @MainActor private func finishPendingScan(status: String) {
+        guard let pendingScan else { return }
+        self.pendingScan = nil
+        pendingScan.call.resolve(["status": status, "writeStarted": false])
     }
 
     @objc func matchFeedback(_ call: CAPPluginCall) {
@@ -1423,7 +1427,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func cancelSessionWork() {
-        pendingScan = nil
+        finishPendingScan(status: "cancelled")
         for task in visualUploads.values { task.cancel() }
         nfc?.cancel()
         stopPrinting()
