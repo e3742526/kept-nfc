@@ -75,6 +75,7 @@ import {
   previewUrl,
   type RecordDetail,
 } from './inventory';
+import { KeyLocks } from './key-locks';
 import type { LabelBox } from './label-panel';
 import type { Target } from './labels';
 import {
@@ -986,6 +987,18 @@ export function RecordScreen({
               </p>
             )}
           </header>
+          {online && thing && cache && section === 'all' && (
+            <KeyLocks
+              key={thing.id}
+              connection={connection}
+              cache={cache}
+              thing={thing}
+              canEdit={!!canEdit}
+              onOpen={onOpen}
+              onChanged={changed}
+              onAuthError={onAuthError}
+            />
+          )}
           {target.kind === 'thing' && (
             <WhereToLook
               key={`${target.id}:${thing?.rowVersion ?? 'cached'}`}

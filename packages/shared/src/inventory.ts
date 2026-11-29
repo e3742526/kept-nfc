@@ -36,6 +36,8 @@ export const LINK_KINDS = [
   'consumable_for',
   'bundled_with',
   'replaces',
+  /** From a key to what it opens: a lock, cabinet, safe, vehicle. */
+  'unlocks',
   'related',
 ] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];

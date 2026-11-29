@@ -3,6 +3,8 @@ import {
   BUILTIN_FIELD_GROUPS,
   BUILTIN_TYPES,
   builtinTypeChain,
+  isKeyTypeKey,
+  isLockableTypeKey,
   resolveCapabilities,
   resolveDefaultMeter,
 } from './builtin-types.js';
@@ -132,6 +134,21 @@ describe('BUILTIN_TYPES', () => {
     });
     expect(resolveDefaultMeter(builtinTypeChain('bicycle'))).toBeNull();
     expect(resolveDefaultMeter(builtinTypeChain('phone'))).toBeNull();
+  });
+
+  it('has keys, and locks for a door or a padlock; neither holds things', () => {
+    expect(resolveCapabilities(builtinTypeChain('key'))).toEqual([]);
+    expect(resolveCapabilities(builtinTypeChain('lock'))).toEqual([]);
+  });
+
+  it('knows what a key is and what can take one, subtypes included', () => {
+    expect(isKeyTypeKey('key')).toBe(true);
+    expect(isKeyTypeKey('lock')).toBe(false);
+    for (const k of ['lock', 'vehicle', 'car', 'bicycle', 'cabinet', 'safe', 'toolbox'])
+      expect(isLockableTypeKey(k), k).toBe(true);
+    for (const k of ['key', 'box_bin', 'phone']) expect(isLockableTypeKey(k), k).toBe(false);
+    expect(isKeyTypeKey('nope')).toBe(false);
+    expect(isLockableTypeKey(null)).toBe(false);
   });
 
   it('builtinTypeChain is root first, and throws on an unknown key', () => {

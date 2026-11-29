@@ -71,6 +71,7 @@ export type LinkKind =
   | 'consumable_for'
   | 'bundled_with'
   | 'replaces'
+  | 'unlocks'
   | 'related';
 
 export type AttachmentRole =

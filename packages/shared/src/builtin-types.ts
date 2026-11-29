@@ -292,6 +292,22 @@ export const BUILTIN_TYPES: readonly BuiltinType[] = Object.freeze([
     fields: [text('combination', 'Combination', 'الرقم السري', { secret: true })],
   },
   {
+    key: 'key',
+    icon: 'lucide:key-round',
+    capabilities: [],
+    names: { en: 'Key', ar: 'مفتاح' },
+    fields: [],
+  },
+  {
+    // For a lock that isn't a thing already: a door's, a padlock. A cabinet, safe or vehicle
+    // takes a key link itself.
+    key: 'lock',
+    icon: 'lucide:lock',
+    capabilities: [],
+    names: { en: 'Lock', ar: 'قفل' },
+    fields: [],
+  },
+  {
     key: 'vehicle',
     icon: 'lucide:car-front',
     capabilities: ['container', 'metered', 'warranty', 'serialized'],
@@ -455,6 +471,18 @@ export function builtinTypeChain(key: string): BuiltinType[] {
   }
   return chain;
 }
+
+/** Whether built-in `key` is, or descends from, one of `roots`; false for an unknown key. */
+const reaches = (key: string | null | undefined, roots: readonly string[]): boolean =>
+  !!key && BY_KEY.has(key) && builtinTypeChain(key).some((t) => roots.includes(t.key));
+
+/** Built-in types a key can unlock, with their subtypes. The key's screen offers these first. */
+const LOCKABLE_TYPE_KEYS = ['lock', 'vehicle', 'cabinet', 'safe', 'toolbox'] as const;
+
+export const isKeyTypeKey = (key: string | null | undefined): boolean => reaches(key, ['key']);
+
+export const isLockableTypeKey = (key: string | null | undefined): boolean =>
+  reaches(key, LOCKABLE_TYPE_KEYS);
 
 type ChainLink = { readonly capabilities: readonly Capability[] };
 

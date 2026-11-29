@@ -1,0 +1,2 @@
+ALTER TABLE "thing_links" DROP CONSTRAINT "thing_links_kind_chk";--> statement-breakpoint
+ALTER TABLE "thing_links" ADD CONSTRAINT "thing_links_kind_chk" CHECK ("kind" IN ('accessory_of', 'spare_part_for', 'consumable_for', 'bundled_with', 'replaces', 'unlocks', 'related'));
