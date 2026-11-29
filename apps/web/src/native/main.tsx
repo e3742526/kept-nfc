@@ -26,7 +26,16 @@ import {
   Tags,
   Trash2,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { capturePaths } from '@/api/capture/paths';
 import type { CaptureBatch, InboxPage } from '@/api/capture/types';
@@ -122,9 +131,9 @@ const Browse = lazy(() => import('./browse').then((m) => ({ default: m.Browse })
 const AssistantScreen = lazy(() =>
   import('./assistant').then((m) => ({ default: m.AssistantScreen })),
 );
-const HistoryScreen = lazy(() => import('./activity').then((m) => ({ default: m.HistoryScreen })));
-const LogsScreen = lazy(() => import('./activity').then((m) => ({ default: m.LogsScreen })));
-const LabelPanel = lazy(() => import('./label-panel').then((m) => ({ default: m.LabelPanel })));
+const HistoryScreen = deferScreen(() => import('./activity').then((m) => m.HistoryScreen));
+const LogsScreen = deferScreen(() => import('./activity').then((m) => m.LogsScreen));
+const LabelPanel = deferScreen(() => import('./label-panel').then((m) => m.LabelPanel));
 const LabelSheets = lazy(() => import('./label-sheets').then((m) => ({ default: m.LabelSheets })));
 const LocationSettings = lazy(() =>
   import('./location-settings').then((m) => ({ default: m.LocationSettings })),
@@ -2208,34 +2217,30 @@ export function Inventory({
         />
       )}
       {screen.kind === 'identify' && (
-        <Suspense fallback={<ScreenLoading />}>
-          <LabelPanel
-            connection={connection}
-            cache={cache}
-            action="identify"
-            onOpen={(target) => {
-              open(target);
-              if (online) void refresh('passive');
-            }}
-            onClose={goBack}
-            onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
-            onOpenUpc={openUpc}
-            onAddUpc={
-              online && canWrite ? (upc) => pushScreen({ kind: 'capture', upc }) : undefined
-            }
-            onSearchInventory={cache ? () => openBrowse('all') : undefined}
-            onBlankTag={
-              canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined
-            }
-            onNfcDraft={async (url, signal) => {
-              const draft = await recoverNfcScreen(url);
-              if (!draft || signal?.aborted) return false;
-              pushScreen(draft);
-              return true;
-            }}
-            onAuthError={onSignOut}
-          />
-        </Suspense>
+        <LabelPanel
+          connection={connection}
+          cache={cache}
+          action="identify"
+          onOpen={(target) => {
+            open(target);
+            if (online) void refresh('passive');
+          }}
+          onClose={goBack}
+          onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
+          onOpenUpc={openUpc}
+          onAddUpc={online && canWrite ? (upc) => pushScreen({ kind: 'capture', upc }) : undefined}
+          onSearchInventory={cache ? () => openBrowse('all') : undefined}
+          onBlankTag={
+            canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined
+          }
+          onNfcDraft={async (url, signal) => {
+            const draft = await recoverNfcScreen(url);
+            if (!draft || signal?.aborted) return false;
+            pushScreen(draft);
+            return true;
+          }}
+          onAuthError={onSignOut}
+        />
       )}
       {screen.kind === 'nfcTarget' && cache && (
         <NfcTargetPicker
@@ -2245,37 +2250,35 @@ export function Inventory({
         />
       )}
       {(screen.kind === 'find' || screen.kind === 'enroll') && (
-        <Suspense fallback={<ScreenLoading />}>
-          <LabelPanel
-            connection={connection}
-            cache={cacheForLocation(screen.box.locationId)}
-            action={screen.kind}
-            box={screen.box}
-            online={online}
-            onOpen={open}
-            canEnroll={
-              authoritativeCache?.locations.some(
-                (location) =>
-                  location.id === screen.box.locationId &&
-                  location.role !== 'viewer' &&
-                  (screen.box.kind !== 'place' ||
-                    (online && location.effectiveModules?.includes('labels'))),
-              ) === true
-            }
-            onClearFindTarget={() => setSavedFindTarget(undefined)}
-            onClose={() => {
-              const back = backStack.current.at(-1);
-              if (back?.kind === 'record' || back?.kind === 'nfcTarget') goBack();
-              else
-                open({
-                  id: screen.box.id,
-                  kind: screen.box.kind ?? 'thing',
-                  locationId: screen.box.locationId,
-                });
-            }}
-            onAuthError={onSignOut}
-          />
-        </Suspense>
+        <LabelPanel
+          connection={connection}
+          cache={cacheForLocation(screen.box.locationId)}
+          action={screen.kind}
+          box={screen.box}
+          online={online}
+          onOpen={open}
+          canEnroll={
+            authoritativeCache?.locations.some(
+              (location) =>
+                location.id === screen.box.locationId &&
+                location.role !== 'viewer' &&
+                (screen.box.kind !== 'place' ||
+                  (online && location.effectiveModules?.includes('labels'))),
+            ) === true
+          }
+          onClearFindTarget={() => setSavedFindTarget(undefined)}
+          onClose={() => {
+            const back = backStack.current.at(-1);
+            if (back?.kind === 'record' || back?.kind === 'nfcTarget') goBack();
+            else
+              open({
+                id: screen.box.id,
+                kind: screen.box.kind ?? 'thing',
+                locationId: screen.box.locationId,
+              });
+          }}
+          onAuthError={onSignOut}
+        />
       )}
       {screen.kind === 'labelSheets' && cache && (
         <LabelSheets
@@ -2495,27 +2498,23 @@ export function Inventory({
         </section>
       )}
       {screen.kind === 'history' && (
-        <Suspense fallback={<ScreenLoading />}>
-          <HistoryScreen
-            connection={connection}
-            online={online}
-            onBack={goBack}
-            onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
-            onAuthError={onSignOut}
-          />
-        </Suspense>
+        <HistoryScreen
+          connection={connection}
+          online={online}
+          onBack={goBack}
+          onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
+          onAuthError={onSignOut}
+        />
       )}
       {screen.kind === 'logs' && (
-        <Suspense fallback={<ScreenLoading />}>
-          <LogsScreen
-            connection={connection}
-            online={online}
-            local={logEntries}
-            onBack={goBack}
-            onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
-            onAuthError={onSignOut}
-          />
-        </Suspense>
+        <LogsScreen
+          connection={connection}
+          online={online}
+          local={logEntries}
+          onBack={goBack}
+          onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
+          onAuthError={onSignOut}
+        />
       )}
       {screen.kind === 'locationSettings' && authoritativeCache && (
         <LocationSettings
@@ -2651,6 +2650,38 @@ export function Inventory({
       )}
     </>
   );
+}
+
+// These entry points need an immediate route change and should reveal as soon as
+// the packaged chunk resolves. React's Suspense retry can hold a committed fallback.
+function deferScreen<Props extends object>(load: () => Promise<ComponentType<Props>>) {
+  let loaded: ComponentType<Props> | undefined;
+  return function DeferredScreen(props: Props) {
+    const [Component, setComponent] = useState(() => loaded);
+    const [failure, setFailure] = useState<{ error: unknown }>();
+    useEffect(() => {
+      if (Component) return;
+      if (loaded) {
+        setComponent(() => loaded);
+        return;
+      }
+      let active = true;
+      void load().then(
+        (resolved) => {
+          loaded = resolved;
+          if (active) setComponent(() => resolved);
+        },
+        (error: unknown) => {
+          if (active) setFailure({ error });
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [Component]);
+    if (failure) throw failure.error;
+    return Component ? <Component {...props} /> : <ScreenLoading />;
+  };
 }
 
 function ScreenLoading() {
