@@ -69,7 +69,8 @@ export function LinksSection() {
                     <bdi>{l.thing.name ?? t`Untitled`}</bdi>
                   </Link>
                 }
-                subtitle={kinds[l.kind][l.direction]}
+                /* A newer server can send a kind this version lacks (one-version rollback). */
+                subtitle={(kinds[l.kind] ?? kinds.related)[l.direction]}
                 trailing={
                   can('things.edit') ? (
                     <Button
