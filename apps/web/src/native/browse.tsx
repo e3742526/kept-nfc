@@ -1,7 +1,7 @@
 import { builtinType, type SnapThing } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { CornerDownLeft, MessageSquare, Package, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { Brand, Page, ThingRow } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
@@ -23,7 +23,9 @@ import {
   inventoryPath,
   inventorySearchTerm,
   localInventorySearch,
+  placesById,
   previewUrl,
+  thingsById,
 } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
@@ -33,11 +35,14 @@ export { browseDefaults } from './browse-filters';
 
 type Option = { id: string; name: string };
 type BrowsePage = Page<ThingRow> & { total?: number; categoryInheritedIds?: string[] };
-function ancestry(cache: InventoryCache, thing: SnapThing, chain = new Set<string>()) {
+function ancestry(cache: InventoryCache, thing: SnapThing) {
   const bins: SnapThing[] = [];
+  const chain = new Set<string>();
+  const containers = thingsById(cache.things);
+  const places = placesById(cache.places);
   let found = thing;
   while (found.containerId && !chain.has(found.containerId)) {
-    const parent = cache.things.find((bin) => bin.id === found.containerId);
+    const parent = containers.get(found.containerId);
     if (!parent) break;
     chain.add(parent.id);
     bins.push(parent);
@@ -46,7 +51,7 @@ function ancestry(cache: InventoryCache, thing: SnapThing, chain = new Set<strin
   const rooms: string[] = [];
   for (let id = found.placeId; id && !rooms.includes(id); ) {
     rooms.push(id);
-    id = cache.places.find((room) => room.id === id)?.parentId ?? null;
+    id = places.get(id)?.parentId ?? null;
   }
   return { rooms, bins };
 }
@@ -60,48 +65,55 @@ export function cachedBrowse(cache: InventoryCache, f: BrowseFilters) {
   const textMatches = search
     ? new Set(localInventorySearch(cache, search, Infinity).map(({ id }) => id))
     : null;
-  return cache.things
-    .filter((thing) => {
-      if (thing.reviewState === 'draft' || (f.mode === 'bins' && !thing.isContainer)) return false;
-      const { rooms, bins } = ancestry(cache, thing);
-      const matches: boolean[] = [];
-      if (f.rooms.length)
-        matches.push(f.rooms.some((id) => (f.nested ? rooms.includes(id) : thing.placeId === id)));
-      if (f.bins.length)
-        matches.push(
-          f.bins.some((id) =>
-            f.nested ? bins.some((box) => box.id === id) : thing.containerId === id,
-          ),
-        );
-      if (f.types.length) matches.push(!!thing.typeId && f.types.includes(thing.typeId));
-      const has = (row: SnapThing) => matchTags(row.tagIds ?? [], f.tags, f.categoryMode === 'all');
-      if (f.tags.length || f.untagged) {
-        matches.push(
-          (f.untagged && !thing.tagIds?.length) ||
-            (f.tags.length > 0 && (has(thing) || (f.inherit && bins.some(has)))),
-        );
-      }
-      if (f.state !== 'all')
-        matches.push(
-          f.state === 'unplaced'
-            ? cache.places.some((p) => p.id === thing.placeId && p.isUnplaced)
-            : f.state === 'uncertain'
-              ? thing.locationUncertain
-              : thing.lifecycle === 'archived',
-        );
-      if (textMatches) matches.push(textMatches.has(thing.id));
-      return (
-        !matches.length || (f.groupMode === 'all' ? matches.every(Boolean) : matches.some(Boolean))
+  const needsAncestry =
+    (f.nested && (f.rooms.length > 0 || f.bins.length > 0)) || (f.inherit && f.tags.length > 0);
+  const unplaced =
+    f.state === 'unplaced'
+      ? new Set(cache.places.filter((place) => place.isUnplaced).map(({ id }) => id))
+      : undefined;
+  const filtered = cache.things.filter((thing) => {
+    if (thing.reviewState === 'draft' || (f.mode === 'bins' && !thing.isContainer)) return false;
+    const parents = needsAncestry ? ancestry(cache, thing) : undefined;
+    const matches: boolean[] = [];
+    if (f.rooms.length)
+      matches.push(
+        f.rooms.some((id) => (f.nested ? parents?.rooms.includes(id) : thing.placeId === id)),
       );
-    })
-    .sort((a, b) => {
-      if (f.sort === 'lastSeen') return (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? '');
-      if (f.sort === 'location')
-        return inventoryPath(cache, a)
-          .join(' › ')
-          .localeCompare(inventoryPath(cache, b).join(' › '));
-      return (a.name ?? '').localeCompare(b.name ?? '');
-    });
+    if (f.bins.length)
+      matches.push(
+        f.bins.some((id) =>
+          f.nested ? parents?.bins.some((box) => box.id === id) : thing.containerId === id,
+        ),
+      );
+    if (f.types.length) matches.push(!!thing.typeId && f.types.includes(thing.typeId));
+    const has = (row: SnapThing) => matchTags(row.tagIds ?? [], f.tags, f.categoryMode === 'all');
+    if (f.tags.length || f.untagged) {
+      matches.push(
+        (f.untagged && !thing.tagIds?.length) ||
+          (f.tags.length > 0 && (has(thing) || (f.inherit && parents?.bins.some(has) === true))),
+      );
+    }
+    if (f.state !== 'all')
+      matches.push(
+        f.state === 'unplaced'
+          ? thing.placeId !== null && unplaced?.has(thing.placeId) === true
+          : f.state === 'uncertain'
+            ? thing.locationUncertain
+            : thing.lifecycle === 'archived',
+      );
+    if (textMatches) matches.push(textMatches.has(thing.id));
+    return (
+      !matches.length || (f.groupMode === 'all' ? matches.every(Boolean) : matches.some(Boolean))
+    );
+  });
+  if (f.sort === 'location')
+    return filtered
+      .map((thing) => ({ thing, path: inventoryPath(cache, thing).join(' › ') }))
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map(({ thing }) => thing);
+  if (f.sort === 'lastSeen')
+    return filtered.sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+  return filtered.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 }
 
 function MultiFilter({
@@ -256,9 +268,19 @@ export function Browse({
   const displayedSort =
     useCache && (f.sort === 'recorded' || f.sort === 'updated') ? 'name' : f.sort;
   const needsOnlineFilter = useCache && f.brands.length > 0;
-  const remembered = useCache && !needsOnlineFilter ? cachedBrowse(cache, f) : [];
-  const rows = useCache
-    ? remembered.map((thing) => ({
+  const cachedRows = useMemo(() => {
+    if (!useCache || needsOnlineFilter) return [];
+    const allTags = f.categoryMode === 'all';
+    const matchingBins = new Set<string>();
+    if (f.inherit && f.tags.length > 0) {
+      for (const box of cache.things) {
+        if (box.isContainer && matchTags(box.tagIds ?? [], f.tags, allTags))
+          matchingBins.add(box.id);
+      }
+    }
+    return cachedBrowse(cache, f).map((thing) => {
+      const tags = cache.tags?.filter(({ id }) => thing.tagIds?.includes(id)) ?? [];
+      return {
         id: thing.id,
         typeId: thing.typeId,
         name: thing.name,
@@ -267,9 +289,20 @@ export function Browse({
         path: inventoryPath(cache, thing).join(' › '),
         thumb: undefined,
         thumbnailRotation: undefined,
-        tags: tagOptions.filter(({ id }) => thing.tagIds?.includes(id)),
-        ancestors: ancestry(cache, thing).bins.map(({ id }) => id),
-      }))
+        tags,
+        categoryInherited:
+          matchingBins.size > 0 &&
+          !matchTags(
+            tags.map(({ id }) => id),
+            f.tags,
+            allTags,
+          ) &&
+          ancestry(cache, thing).bins.some(({ id }) => matchingBins.has(id)),
+      };
+    });
+  }, [cache, f, needsOnlineFilter, useCache]);
+  const rows = useCache
+    ? cachedRows
     : (page?.items.map((thing) => ({
         id: thing.id,
         typeId: thing.type?.id,
@@ -285,9 +318,19 @@ export function Browse({
         thumb: previewUrl(thing.thumbUrl, connection.origin),
         thumbnailRotation: thing.thumbnailRotation,
         tags: thing.tags,
-        ancestors: thing.path.map(({ id }) => id),
+        categoryInherited: page.categoryInheritedIds?.includes(thing.id),
       })) ?? []);
-  const count = needsOnlineFilter ? undefined : useCache ? remembered.length : page?.total;
+  const directContents = useMemo(() => {
+    if (f.mode !== 'bins') return undefined;
+    const counts = new Map<string, number>();
+    for (const item of cache.things) {
+      if (item.containerId !== null && item.reviewState === 'confirmed')
+        counts.set(item.containerId, (counts.get(item.containerId) ?? 0) + 1);
+    }
+    return counts;
+  }, [cache.things, f.mode]);
+  const cachedThings = directContents && thingsById(cache.things);
+  const count = needsOnlineFilter ? undefined : useCache ? cachedRows.length : page?.total;
   const options = [
     { id: 'all', name: t`All` },
     { id: 'unplaced', name: t`Unplaced` },
@@ -616,23 +659,9 @@ export function Browse({
       {error && online ? <p role="alert">{errorText(error)}</p> : null}
       <ul className={f.grid ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
         {rows.map((row) => {
-          const cachedCategoryMatch =
-            f.inherit &&
-            f.tags.length > 0 &&
-            !matchTags(
-              row.tags.map((tag) => tag.id),
-              f.tags,
-              f.categoryMode === 'all',
-            ) &&
-            cache.things.some(
-              (box) =>
-                box.isContainer &&
-                row.ancestors.includes(box.id) &&
-                matchTags(box.tagIds ?? [], f.tags, f.categoryMode === 'all'),
-            );
-          const inBox = useCache
-            ? cachedCategoryMatch
-            : page?.categoryInheritedIds?.includes(row.id);
+          const contents = cachedThings?.has(row.id)
+            ? (directContents?.get(row.id) ?? 0)
+            : undefined;
           const writable = cache.locations.some(
             (l) =>
               l.id === row.locationId &&
@@ -714,18 +743,12 @@ export function Browse({
                       </span>
                     )}
                     {row.shortCode && <bdi className="text-small">{row.shortCode}</bdi>}
-                    {f.mode === 'bins' && cache.things.some((item) => item.id === row.id) && (
+                    {contents !== undefined && (
                       <span className="text-small">
-                        <Trans>Contents</Trans>{' '}
-                        {
-                          cache.things.filter(
-                            (item) =>
-                              item.containerId === row.id && item.reviewState === 'confirmed',
-                          ).length
-                        }
+                        <Trans>Contents</Trans> {contents}
                       </span>
                     )}
-                    {inBox && (
+                    {row.categoryInherited && (
                       <span className="text-small">
                         <Trans>Inside a matching container</Trans>
                       </span>

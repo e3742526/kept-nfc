@@ -13,7 +13,7 @@ import { capturePaths } from '@/api/capture/paths';
 import { ApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, Page, PlaceView, ThingView } from '@/api/inventory/types';
-import { matchesAll, queryWords } from '@/offline/local-search';
+import { queryWords } from '@/offline/local-search';
 import { codesKey, legacyCodesByThing, termsOf } from '@/offline/store';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type { Connection } from './bridge';
@@ -42,6 +42,25 @@ export type InventoryCache = {
   legacyCodes: SnapLegacyCode[];
   details: Record<string, RecordDetail>;
 };
+
+function indexById<T extends { id: string }>() {
+  const indexes = new WeakMap<readonly T[], ReadonlyMap<string, T>>();
+  return (rows: readonly T[]): ReadonlyMap<string, T> => {
+    const existing = indexes.get(rows);
+    if (existing) return existing;
+    const index = new Map<string, T>();
+    // Match Array.find's first row even if a legacy cache has duplicate ids.
+    for (const row of rows) {
+      if (!index.has(row.id)) index.set(row.id, row);
+    }
+    indexes.set(rows, index);
+    return index;
+  };
+}
+
+const locationsById = indexById<SnapLocation>();
+export const placesById = indexById<SnapPlace>();
+export const thingsById = indexById<SnapThing>();
 
 /**
  * The cache without one location and everything in it: its places, things, codes and the record
@@ -111,52 +130,76 @@ export function inventorySearchTerm(input: string): string {
 
 const searchTerms = (value: string | null | undefined) => queryWords(value ?? '');
 
-export function localInventorySearch(
-  cache: InventoryCache,
-  query: string,
-  limit = 50,
-): SnapThing[] {
-  const words = queryWords(query);
-  if (!words.length) return [];
+type SearchIndex = { codes: Map<string, string[]>; terms: Map<SnapThing, string> };
+// A new snapshot or a local detail edit publishes a new cache object. Keep the same
+// normalization rules and populate terms only for rows a query reaches.
+const searchIndexes = new WeakMap<InventoryCache, SearchIndex>();
+
+function searchIndex(cache: InventoryCache): SearchIndex {
+  const existing = searchIndexes.get(cache);
+  if (existing) return existing;
   const byThing = legacyCodesByThing(cache.legacyCodes);
   for (const code of cache.codes) {
     if (!code.thingId || code.state !== 'assigned') continue;
     const key = codesKey({ id: code.thingId, locationId: code.locationId });
     byThing.set(key, [...(byThing.get(key) ?? []), code.code]);
   }
-  return cache.things
-    .filter((thing) => {
+  const index: SearchIndex = { codes: byThing, terms: new Map() };
+  searchIndexes.set(cache, index);
+  return index;
+}
+
+export function localInventorySearch(
+  cache: InventoryCache,
+  query: string,
+  limit = 50,
+): SnapThing[] {
+  // The normalizers split on ASCII spaces, so a leading space anchors a prefix
+  // at the start of a term. One string per row avoids retaining separate token arrays.
+  const prefixes = queryWords(query).map((word) => ` ${word}`);
+  const count = Math.trunc(limit) || 0;
+  if (!prefixes.length || count === 0) return [];
+  const index = searchIndex(cache);
+  const results: SnapThing[] = [];
+  for (const thing of cache.things) {
+    let terms = index.terms.get(thing);
+    if (!terms) {
       const detail = cache.details[thing.id];
-      return matchesAll(
-        [
-          ...termsOf(thing, byThing.get(codesKey(thing))),
-          ...searchTerms(detail?.notes),
-          ...(detail?.attachments.flatMap((attachment) => [
-            ...searchTerms(attachment.name),
-            ...searchTerms(attachment.name?.replace(/[-_.]+/g, ' ')),
-          ]) ?? []),
-        ],
-        words,
-      );
-    })
-    .slice(0, limit);
+      const words = [
+        ...termsOf(thing, index.codes.get(codesKey(thing))),
+        ...searchTerms(detail?.notes),
+        ...(detail?.attachments.flatMap((attachment) => [
+          ...searchTerms(attachment.name),
+          ...searchTerms(attachment.name?.replace(/[-_.]+/g, ' ')),
+        ]) ?? []),
+      ];
+      terms = ` ${words.join(' ')}`;
+      index.terms.set(thing, terms);
+    }
+    if (!prefixes.every((prefix) => terms.includes(prefix))) continue;
+    results.push(thing);
+    if (results.length === count) break;
+  }
+  return count < 0 ? results.slice(0, count) : results;
 }
 
 export function inventoryPath(cache: InventoryCache, record: SnapThing | SnapPlace): string[] {
   const parts: string[] = [];
   const seen = new Set([record.id]);
+  const containers = thingsById(cache.things);
+  const places = placesById(cache.places);
   let parent = 'containerId' in record ? (record.containerId ?? record.placeId) : record.parentId;
   while (parent && !seen.has(parent)) {
     seen.add(parent);
-    const container = cache.things.find((item) => item.id === parent);
-    const place = cache.places.find((item) => item.id === parent);
+    const container = containers.get(parent);
+    const place = places.get(parent);
     const name = container?.name ?? place?.name;
-    if (name) parts.unshift(name);
+    if (name) parts.push(name);
     parent = container?.containerId ?? container?.placeId ?? place?.parentId ?? null;
   }
-  const location = cache.locations.find((entry) => entry.id === record.locationId);
-  if (location) parts.unshift(location.name);
-  return parts;
+  const location = locationsById(cache.locations).get(record.locationId);
+  if (location) parts.push(location.name);
+  return parts.reverse();
 }
 
 export function pendingForRecord(pending: readonly PendingCapture[], id: string): PendingCapture[] {
@@ -227,7 +270,10 @@ export async function loadInventory(
   // From /me: undefined keeps the cached Personal setting, null clears it.
   personal?: InventoryCache['personal'] | null,
 ): Promise<InventoryCache> {
-  const old = await readInventory(connection, adapters);
+  const raw = await adapters.outbox.cached(connection, 'inventoryRefresh');
+  const old = raw
+    ? (JSON.parse(raw) as Pick<InventoryCache, 'personal' | 'types' | 'tags' | 'details'>)
+    : undefined;
   const places = new Map<string, SnapPlace>();
   const things = new Map<string, SnapThing>();
   const codes = new Map<string, SnapCode>();
@@ -282,7 +328,7 @@ export async function loadInventory(
       const next: InventoryCache = {
         asOf: page.asOf,
         truncated: page.truncated === true,
-        personal: personal === undefined ? old?.personal : (personal ?? undefined),
+        personal: (personal === undefined ? old?.personal : personal) ?? undefined,
         locations: page.locations,
         types: page.types.items ?? old?.types ?? [],
         tags: page.tags?.items ?? old?.tags ?? [],

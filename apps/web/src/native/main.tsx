@@ -1396,7 +1396,10 @@ export function Inventory({
   const canWrite = cache?.locations.some((location) => location.role !== 'viewer') ?? false;
   // Add starts where the last item or box was added (still open and writable), else Unplaced.
   const suggestedDestination = cache && addDestination(cache, lastAdded, defaultLocationId);
-  const localResults = cache && cachedSearch ? localInventorySearch(cache, searchTerm) : [];
+  const localResults = useMemo(
+    () => (cache && cachedSearch ? localInventorySearch(cache, searchTerm) : []),
+    [cache, cachedSearch, searchTerm],
+  );
   const things = query.trim()
     ? (found?.things.items.map((thing) => ({
         ...thing,

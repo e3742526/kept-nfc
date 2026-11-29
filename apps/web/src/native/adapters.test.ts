@@ -5,6 +5,7 @@ import { type Connection, native } from './bridge';
 vi.mock('./bridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./bridge')>()),
   native: {
+    outbox: vi.fn(),
     photoServerAI: vi.fn(),
     addListener: vi.fn(),
     cancelNiimbot: vi.fn(),
@@ -19,6 +20,24 @@ const connection: Connection = {
   epoch: 'test',
 };
 const photo = { assetId: 'picked-photo', name: 'photo.jpg', size: 10, type: 'image/jpeg' };
+
+it('requests the inventory projection only for refresh reads', async () => {
+  const projected = '{"details":{}}';
+  const full = '{"things":[],"details":{}}';
+  vi.mocked(native.outbox)
+    .mockResolvedValueOnce({ data: projected })
+    .mockResolvedValueOnce({ data: full });
+  await expect(capacitorAdapters.outbox.cached(connection, 'inventoryRefresh')).resolves.toBe(
+    projected,
+  );
+  await expect(capacitorAdapters.outbox.cached(connection)).resolves.toBe(full);
+  expect(native.outbox).toHaveBeenNthCalledWith(1, {
+    context: connection.id,
+    action: 'cached',
+    projection: 'inventoryRefresh',
+  });
+  expect(native.outbox).toHaveBeenNthCalledWith(2, { context: connection.id, action: 'cached' });
+});
 
 it('parses the body of native photo details and propagates HTTP errors', async () => {
   const details = { name: { value: 'Winter Box', confidence: 0.9 } };

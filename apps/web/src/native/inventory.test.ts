@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type { Connection } from './bridge';
+import { browseDefaults, cachedBrowse } from './browse';
+import type { BrowseFilters } from './browse-filters';
 import {
   type InventoryCache,
   inventoryPath,
@@ -99,6 +101,7 @@ describe('inventory snapshot, path, and offline search', () => {
           lastSeenAt: null,
           coverFileId: null,
           isContainer: true,
+          tagIds: ['seasonal', 'garage'],
           deleted: false,
         },
         {
@@ -111,7 +114,7 @@ describe('inventory snapshot, path, and offline search', () => {
           placeId: null,
           containerId: 'box-1',
           quantity: '1',
-          aliases: { en: ['Wreath'] },
+          aliases: { en: ['Wreath'], ar: ['الكابل'] },
           lifecycle: 'in_use',
           reviewState: 'confirmed',
           locationUncertain: false,
@@ -142,17 +145,44 @@ describe('inventory snapshot, path, and offline search', () => {
     };
 
     const target = cache.things[1];
-    if (!target) throw new Error('Expected second thing');
+    const detail = cache.details['item-1'];
+    if (!target || !detail) throw new Error('Expected fixture with a second thing and details');
     expect(inventoryPath(cache, target)).toEqual(['Home', 'Garage', 'Shelf B', 'Holiday Box']);
     expect(localInventorySearch(cache, 'fragile').map((t) => t.id)).toEqual(['item-1']);
     expect(localInventorySearch(cache, 'assembly').map((t) => t.id)).toEqual(['item-1']);
     expect(localInventorySearch(cache, '7KQ4MZ').map((t) => t.id)).toEqual(['box-1']);
     expect(localInventorySearch(cache, 'wreath').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch(cache, 'reath')).toEqual([]);
+    expect(localInventorySearch(cache, 'كابل assembly').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch(cache, '7KQ4MZ', 0)).toEqual([]);
+    expect(localInventorySearch(cache, '7KQ4MZ', Infinity).map((t) => t.id)).toEqual(['box-1']);
+    const revised = {
+      ...cache,
+      details: { ...cache.details, 'item-1': { ...detail, notes: 'Café' } },
+    };
+    expect(localInventorySearch(revised, 'cafe').map((t) => t.id)).toEqual(['item-1']);
+    expect(localInventorySearch(revised, 'fragile')).toEqual([]);
+    expect(localInventorySearch(cache, 'fragile').map((t) => t.id)).toEqual(['item-1']);
+    expect(inventoryPath({ ...cache, things: [target] }, target)).toEqual(['Home']);
+
+    const browseIds = (filters: Partial<BrowseFilters>) =>
+      cachedBrowse(cache, { ...browseDefaults, ...filters }).map(({ id }) => id);
+    const filters: Partial<BrowseFilters> = {
+      rooms: ['place-1'],
+      tags: ['seasonal', 'garage'],
+      sort: 'location',
+      categoryMode: 'all',
+    };
+    expect(browseIds({ ...filters, inherit: true })).toEqual(['box-1', 'item-1']);
+    expect(browseIds(filters)).toEqual(['box-1']);
+    expect(browseIds({ ...filters, inherit: true, nested: false })).toEqual([]);
+    expect(browseIds({ rooms: ['elsewhere'], q: 'wreath', groupMode: 'any' })).toEqual(['item-1']);
   });
 
   it('paginates snapshots, applies tombstones, and preserves surviving details', async () => {
     let savedCache = JSON.stringify({
       asOf: '2026-11-22T19:00:00Z',
+      personal: { id: 'personal', hide: true },
       truncated: false,
       locations: [],
       types: [],
@@ -264,8 +294,10 @@ describe('inventory snapshot, path, and offline search', () => {
       transport: { ...capacitorAdapters.transport, request },
       outbox: {
         ...capacitorAdapters.outbox,
-        async cached() {
-          return savedCache;
+        async cached(_connection, projection) {
+          expect(projection).toBe('inventoryRefresh');
+          const { personal, types, tags, details } = JSON.parse(savedCache);
+          return JSON.stringify({ personal, types, tags, details });
         },
         async saveCache(_conn, data) {
           savedCache = data;
@@ -276,6 +308,7 @@ describe('inventory snapshot, path, and offline search', () => {
     const next = await loadInventory(connection, adapters);
     expect(next.things.map((t) => t.id)).toEqual(['t-keep']);
     expect(Object.keys(next.details)).toEqual(['t-keep']);
+    expect(next.personal).toEqual({ id: 'personal', hide: true });
   });
 
   it('filters pending captures by destination box', () => {

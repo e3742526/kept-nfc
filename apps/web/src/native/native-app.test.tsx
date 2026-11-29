@@ -36,6 +36,9 @@ import {
   StorageFullError,
   type TagReading,
 } from './bridge';
+import { Browse, browseDefaults } from './browse';
+import type { BrowseFilters } from './browse-filters';
+import { loadInventory } from './inventory';
 import { KeptPhone } from './main';
 import { saveOnPhone } from './outbox';
 
@@ -2830,7 +2833,7 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: /Places$/ }));
-    await user.click(screen.getByRole('button', { name: 'Expand or collapse Garage' }));
+    await user.click(await screen.findByRole('button', { name: 'Expand or collapse Garage' }));
     await user.click(screen.getByRole('button', { name: 'Expand or collapse Workshop shelf' }));
     expect(screen.getByRole('button', { name: /^Upper shelf/ })).toHaveTextContent(
       'Direct items 1, All levels 2',
@@ -5104,6 +5107,85 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(gridSelection);
     expect((gridSelection as HTMLInputElement).checked).toBe(!previous);
     expect(screen.getByRole('heading', { name: 'Containers' })).toBeVisible();
+  });
+
+  it('shows inherited categories and confirmed bin contents on cached Browse cards', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const snapshot = await loadInventory(connection, env.adapters);
+    const winter = snapshot.things.find(({ id }) => id === env.boxId);
+    if (!winter) throw new Error('Expected Winter Box fixture');
+    const innerBin = {
+      ...winter,
+      id: 'cached-bin',
+      name: 'Cable bin',
+      placeId: null,
+      containerId: winter.id,
+    };
+    const cache = {
+      ...snapshot,
+      tags: [{ id: 'seasonal', accountId: 'acc-1', name: 'Seasonal', colour: null }],
+      things: [
+        ...snapshot.things.map((row) =>
+          row.id === winter.id ? { ...row, tagIds: ['seasonal'] } : row,
+        ),
+        innerBin,
+        {
+          ...innerBin,
+          id: 'direct-category',
+          name: 'Holiday lights',
+          isContainer: false,
+          tagIds: ['seasonal'],
+          containerId: innerBin.id,
+        },
+        {
+          ...innerBin,
+          id: 'draft-cable',
+          name: 'Draft cable',
+          isContainer: false,
+          reviewState: 'draft' as const,
+        },
+      ],
+    };
+    const view = (filters: BrowseFilters) => (
+      <I18nProvider i18n={i18n}>
+        <NativePlatformProvider adapters={env.adapters}>
+          <Browse
+            connection={connection}
+            online={false}
+            cache={cache}
+            filters={filters}
+            onFilters={vi.fn()}
+            onBack={vi.fn()}
+            onOpen={vi.fn()}
+            onAddToBox={vi.fn()}
+            onPhotoSearch={vi.fn()}
+            onRooms={vi.fn()}
+            onAssistant={vi.fn()}
+            onAuthError={vi.fn()}
+            onInventoryChanged={vi.fn()}
+          />
+        </NativePlatformProvider>
+      </I18nProvider>
+    );
+    const mounted = render(view({ ...browseDefaults, inherit: true, tags: ['seasonal'] }));
+    expect(screen.getByRole('button', { name: /^Cable bin/ })).toHaveTextContent(
+      'Inside a matching container',
+    );
+    expect(screen.getByRole('button', { name: /^Holiday lights/ })).not.toHaveTextContent(
+      'Inside a matching container',
+    );
+    expect(screen.queryByRole('button', { name: /^Draft cable/ })).not.toBeInTheDocument();
+
+    mounted.rerender(view({ ...browseDefaults, mode: 'bins' }));
+    expect(screen.getByRole('button', { name: /^Winter Box/ })).toHaveTextContent('Contents 1');
+    expect(screen.getByText('Contents 0')).toBeVisible();
   });
 
   it('adds manually or from the camera on Home and keeps Scan in the tab bar', async () => {
