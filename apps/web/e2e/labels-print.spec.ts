@@ -618,9 +618,15 @@ test('prepares micro thermal stock, remembers the printer, and reprints exact ID
     await expect(page.getByRole('button', { name: 'Physical stock' })).toContainText('50 × 20 mm');
     await page.getByRole('button', { name: 'Physical stock' }).click();
     await page.getByRole('option', { name: 'Micro Thermal 1.2 × 0.8 in' }).click();
-    await page.getByText('Save printer profile', { exact: true }).click();
-    await page.getByLabel('Printer name', { exact: true }).fill('Thermal test profile');
-    await page.getByRole('button', { name: 'Save profile and stock calibration' }).click();
+    await page.getByRole('button', { name: 'Printer settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Printer settings' });
+    await settings.getByText('Save printer profile', { exact: true }).click();
+    await settings.getByLabel('Printer name', { exact: true }).fill('Thermal test profile');
+    await settings.getByRole('button', { name: 'Save profile and stock calibration' }).click();
+    await expect(settings.getByRole('button', { name: 'Printer profile' })).toContainText(
+      'Thermal test profile',
+    );
+    await settings.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('button', { name: 'Printer profile' })).toContainText(
       'Thermal test profile',
     );
