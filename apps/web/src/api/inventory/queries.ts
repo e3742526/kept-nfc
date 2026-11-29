@@ -325,13 +325,14 @@ export const usePlaceContents = (id: string, params: ContentsParams = {}) =>
     getNextPageParam: (last) => last.things.next_cursor ?? undefined,
   });
 
-export const useThings = (params: ThingListParams = {}) =>
+export const useThings = (params: ThingListParams = {}, enabled = true) =>
   useInfiniteQuery({
     queryKey: k.things.list(params),
     queryFn: ({ pageParam }) =>
       inventoryApi.things({ ...params, ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: nextCursor,
+    enabled,
   });
 /** The spreadsheet's rows (D250), `limit` a page (the sheet asks for 100). */
 export const useSheet = (params: SheetParams, enabled = true) =>

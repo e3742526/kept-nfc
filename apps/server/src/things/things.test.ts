@@ -1222,6 +1222,34 @@ describe('links, convert and codes', () => {
     expect(names(held.thing.path)).toEqual(['Hall']);
   });
 
+  it('rejects known unlocks endpoint inversions and still accepts a custom endpoint', async () => {
+    const keyTypeId = await builtinType(db, 'key');
+    const lockTypeId = await builtinType(db, 'lock');
+    const [customKeyType] = await own<{ id: string }>(
+      db,
+      `INSERT INTO public.types (owner_account_id, parent_id, name, icon, capabilities)
+       VALUES ($1, $2, 'Mailbox keys', 'lucide:key-round', '{}') RETURNING id`,
+      [home.accountId, keyTypeId],
+    );
+    const key = await createThing(t, ann, home, {
+      name: 'Mailbox key',
+      typeId: customKeyType?.id,
+    });
+    const lock = await createThing(t, ann, home, { name: 'Padlock', typeId: lockTypeId });
+    const custom = await createThing(t, ann, home, { name: 'Mailbox' });
+    const link = (from: string, to: string, kind = 'unlocks') =>
+      call(t, `/api/v1/things/${from}/links`, { as: mo, body: { toThingId: to, kind } });
+
+    expect((await link(lock.id, key.id)).statusCode).toBe(400);
+    expect((await link(lock.id, custom.id)).statusCode).toBe(400);
+    expect((await link(custom.id, key.id)).statusCode).toBe(400);
+    expect((await thingOf(ann, lock.id)).links).toEqual([]);
+    ok(await link(key.id, lock.id), 201);
+    ok(await link(key.id, custom.id), 201);
+    ok(await link(custom.id, lock.id), 201);
+    ok(await link(lock.id, key.id, 'related'), 201);
+  });
+
   // catalogue: DELETE /api/v1/thing-links/:linkId
   it('removes a link, audited', async () => {
     const a = await createThing(t, ann, home, { name: 'Printer' });

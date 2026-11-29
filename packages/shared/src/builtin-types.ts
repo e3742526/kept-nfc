@@ -484,6 +484,22 @@ export const isKeyTypeKey = (key: string | null | undefined): boolean => reaches
 export const isLockableTypeKey = (key: string | null | undefined): boolean =>
   reaches(key, LOCKABLE_TYPE_KEYS);
 
+/** Match a type or one of its parents, including built-in keys resolved for customised copies. */
+export function typeReachesBuiltin(
+  typeId: string | null | undefined,
+  byId: ReadonlyMap<string, { builtinKey: string | null; parentId?: string | null }>,
+  matches: (key: string | null | undefined) => boolean,
+): boolean {
+  let id = typeId;
+  for (let depth = 0; id && depth <= 64; depth++) {
+    const type = byId.get(id);
+    if (!type) return false;
+    if (matches(type.builtinKey)) return true;
+    id = type.parentId;
+  }
+  return false;
+}
+
 type ChainLink = { readonly capabilities: readonly Capability[] };
 
 /** The union of capabilities along a chain (root first), in order of first appearance. */

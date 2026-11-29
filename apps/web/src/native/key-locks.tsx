@@ -3,7 +3,7 @@
  * vehicle shows its keys and where each is kept. Reading and changing the links needs a
  * connection: they come with the item's live record, not the offline copy.
  */
-import { isKeyTypeKey, isLockableTypeKey, type SnapThing } from '@kept/shared';
+import { isKeyTypeKey, isLockableTypeKey, type SnapThing, typeReachesBuiltin } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { KeyRound, X } from 'lucide-react';
 import { useState } from 'react';
@@ -51,9 +51,14 @@ export function KeyLocks({
   const links = (thing.links ?? []).filter((link) => link.kind === 'unlocks');
   const unlocks = links.filter((link) => link.direction === 'from');
   const keys = links.filter((link) => link.direction === 'to');
-  const builtinKey = thing.type?.builtinKey;
-  const showUnlocks = unlocks.length > 0 || isKeyTypeKey(builtinKey);
-  const showKeys = keys.length > 0 || isLockableTypeKey(builtinKey);
+  const byId = new Map(cache.types.map((type) => [type.id, type]));
+  const is = (matches: typeof isKeyTypeKey) =>
+    matches(thing.type?.builtinKey) || typeReachesBuiltin(thing.type?.id, byId, matches);
+  const isKey = is(isKeyTypeKey);
+  const isLock = is(isLockableTypeKey);
+  const showUnlocks = unlocks.length > 0 || isKey;
+  const showKeys = keys.length > 0 || isLock;
+
   if (!showUnlocks && !showKeys) return null;
 
   const locationName = cache.locations.find(({ id }) => id === thing.locationId)?.name;
@@ -79,18 +84,22 @@ export function KeyLocks({
     void send(inventoryPaths.thingLinks(key), 'POST', { toThingId: lock, kind: 'unlocks' });
   }
 
-  /** The likely ends first. A search also finds everything else, for a type of one's own. */
+  /** The likely ends first. Search can also find custom items without a predefined role. */
   function candidates(end: Choosing): SnapThing[] {
-    if (!cache) return [];
-    const fits = end === 'lock' ? isLockableTypeKey : isKeyTypeKey;
-    const likelyTypes = new Set(
-      cache.types.filter((type) => fits(type.builtinKey)).map((type) => type.id),
-    );
+    const [fits, opposite] =
+      end === 'lock' ? [isLockableTypeKey, isKeyTypeKey] : [isKeyTypeKey, isLockableTypeKey];
+    const likelyTypes = new Set<string>();
+    const oppositeTypes = new Set<string>();
+    for (const { id } of cache.types) {
+      if (typeReachesBuiltin(id, byId, fits)) likelyTypes.add(id);
+      if (typeReachesBuiltin(id, byId, opposite)) oppositeTypes.add(id);
+    }
     const linked = new Set((end === 'lock' ? unlocks : keys).map((entry) => entry.thing.id));
     const open = (item: SnapThing) =>
       item.locationId === thing.locationId &&
       item.id !== thing.id &&
       !!item.name &&
+      (!item.typeId || !oppositeTypes.has(item.typeId)) &&
       !linked.has(item.id);
     const likely = (item: SnapThing) => !!item.typeId && likelyTypes.has(item.typeId);
     if (!term.trim()) return cache.things.filter((item) => open(item) && likely(item));
@@ -213,6 +222,7 @@ export function KeyLocks({
           </p>
         )}
         {canEdit &&
+          !(end === 'lock' ? isLock : isKey) &&
           (choosing === end ? (
             picker(end)
           ) : (

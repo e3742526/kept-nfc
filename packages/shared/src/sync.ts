@@ -609,6 +609,8 @@ export type SnapLocation = {
 export type SnapType = {
   id: string;
   builtinKey: string | null;
+  /** Older snapshots omit the parent relationship. */
+  parentId?: string | null;
   /** Copies may share a built-in key. Only the original is global. */
   copiedFromId?: string;
   name: string;

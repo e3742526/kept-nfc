@@ -38,6 +38,8 @@ const cache = {
     { id: 't-car', builtinKey: 'car' },
     { id: 't-cabinet', builtinKey: 'cabinet' },
     { id: 't-own', builtinKey: null },
+    { id: 't-child-key', builtinKey: null, parentId: 't-key' },
+    { id: 't-child-cabinet', builtinKey: null, parentId: 't-cabinet' },
   ],
   things: [
     item('key', 'Spare key', 't-key'),
@@ -45,6 +47,8 @@ const cache = {
     item('cabinet', 'Tool cabinet', 't-cabinet'),
     item('away', 'Beach cabinet', 't-cabinet', 'beach'),
     item('diary', 'Cabinet diary', 't-own'),
+    item('child-key', 'Mailbox spare', 't-child-key'),
+    item('child-cabinet', 'Mailbox case', 't-child-cabinet'),
   ],
   codes: [],
   legacyCodes: [],
@@ -65,9 +69,9 @@ const linked = (id: string, name: string, direction: 'from' | 'to', uncertain = 
 });
 
 function setup(
-  builtinKey: string,
+  builtinKey: string | null,
   links: ThingView['links'] = [],
-  { id = 'key', canEdit = true } = {},
+  { id = 'key', canEdit = true, typeId = `t-${builtinKey}` } = {},
 ) {
   const request = vi.fn().mockResolvedValue(undefined);
   const onChanged = vi.fn();
@@ -75,7 +79,7 @@ function setup(
   const thing = {
     id,
     locationId: 'home',
-    type: { id: `t-${builtinKey}`, builtinKey },
+    type: { id: typeId, builtinKey },
     links,
   } as unknown as ThingView;
   const adapters = {
@@ -138,6 +142,22 @@ describe('native keys and locks', () => {
       method: 'POST',
       body: { toThingId: 'car', kind: 'unlocks' },
     });
+  });
+
+  it('offers first-link controls and suggestions for custom Key and Lock subtypes', async () => {
+    const user = userEvent.setup();
+    const key = setup(null, [], { id: 'child-key', typeId: 't-child-key' });
+    await user.click(screen.getByRole('button', { name: 'Choose a lock' }));
+    expect(screen.getByRole('button', { name: /Mailbox case/ })).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Find the lock' }), 'Spare');
+    expect(screen.queryByRole('button', { name: /Spare key/ })).toBeNull();
+    key.unmount();
+
+    setup(null, [], { id: 'child-cabinet', typeId: 't-child-cabinet' });
+    await user.click(screen.getByRole('button', { name: 'Link a key' }));
+    expect(screen.getByRole('button', { name: /Mailbox spare/ })).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Find the key' }), 'Corolla');
+    expect(screen.queryByRole('button', { name: /Corolla/ })).toBeNull();
   });
 
   it('shows where each linked key is kept, opens it, and removes the link', async () => {

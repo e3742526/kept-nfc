@@ -341,7 +341,9 @@ export function RecordScreen({
 
   const boxPending = pendingForRecord(pending, target.id);
   const pendingCount = boxPending.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload after local writes and outbox completion.
+  // A new inventory snapshot can change a link or its counterpart without editing this item.
+  const thingSnapshot = online && target.kind === 'thing' ? cache?.asOf : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revalidate after inventory refresh, local writes and outbox completion.
   useEffect(() => {
     if (pendingPlace) {
       setUnavailable(false);
@@ -407,7 +409,17 @@ export function RecordScreen({
     return () => {
       current = false;
     };
-  }, [adapters, connection, onCache, online, pendingCount, pendingPlace, request, target]);
+  }, [
+    adapters,
+    connection,
+    onCache,
+    online,
+    pendingCount,
+    pendingPlace,
+    request,
+    target,
+    thingSnapshot,
+  ]);
 
   const thing = detail?.thing;
   const row = thing ?? place ?? cached;

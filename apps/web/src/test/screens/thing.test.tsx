@@ -434,6 +434,18 @@ describe('the action menu', () => {
     );
     expect(await screen.findByRole('link', { name: 'HDMI cable, 2 m' })).toBeInTheDocument();
   });
+
+  it('omits Unlocks from the generic editor on a known lockable item', async () => {
+    const { user } = await renderApp(`/t/${T.safe}`);
+    await findHeading('Wall safe');
+    await user.click(screen.getByRole('button', { name: 'Link a thing' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'This thing is…' }));
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('option', { name: 'Accessory of' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Unlocks' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Related to' })).toBeInTheDocument();
+  });
 });
 
 describe('a viewer’s thing detail', () => {

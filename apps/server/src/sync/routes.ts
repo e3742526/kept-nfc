@@ -68,6 +68,7 @@ const SnapshotResponse = z.object({
         z.object({
           id: Uuid,
           builtinKey: z.string().nullable(),
+          parentId: z.uuid().nullable().optional(),
           copiedFromId: z.uuid().optional(),
           name: z.string(),
           icon: z.string().nullable(),

@@ -1186,6 +1186,77 @@ describe('KeptPhone mobile workflows', () => {
     }
   });
 
+  it('refreshes added, moved, and removed key links while the iPhone record stays open', async () => {
+    const origin = 'https://kept.example.com';
+    const env = createFakeEnvironment({
+      initialConnection: {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      },
+    });
+    const runRequest = env.adapters.transport.request;
+    let linkedPath: string | null = 'Old Key Shelf';
+    let snapshotVersion = 0;
+    vi.spyOn(env.adapters.transport, 'request').mockImplementation(
+      async (connection, path, options) => {
+        const result = await runRequest(connection, path, options);
+        if (path.startsWith(capturePaths.syncSnapshot)) {
+          return {
+            ...(result as SnapshotPage),
+            asOf: new Date(Date.UTC(2026, 10, 22, 20, 0, snapshotVersion++)).toISOString(),
+          };
+        }
+        if (path !== inventoryPaths.thing(env.boxId)) return result;
+        return {
+          ...(result as ThingView),
+          links: linkedPath
+            ? [
+                {
+                  id: 'link',
+                  kind: 'unlocks',
+                  direction: 'to',
+                  thing: {
+                    id: env.spareBoxId,
+                    name: 'Hall spare key',
+                    derivedState: [],
+                    path: [{ name: linkedPath }],
+                  },
+                },
+              ]
+            : [],
+        };
+      },
+    );
+    const saved = vi.spyOn(env.adapters.outbox, 'saveCache');
+    const user = userEvent.setup();
+    env.renderApp();
+    await openWinterBox(user);
+    expect(
+      await screen.findByRole('button', { name: /Hall spare key.*Old Key Shelf/ }),
+    ).toBeVisible();
+    await waitFor(() => expect(saved.mock.calls.length).toBeGreaterThan(1));
+
+    linkedPath = 'New Key Drawer';
+    act(() => env.emitAppState(true));
+    expect(
+      await screen.findByRole('button', { name: /Hall spare key.*New Key Drawer/ }),
+    ).toBeVisible();
+
+    linkedPath = null;
+    act(() => env.emitAppState(true));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Hall spare key/ })).toBeNull(),
+    );
+
+    linkedPath = 'Hall cabinet';
+    act(() => env.emitAppState(true));
+    expect(
+      await screen.findByRole('button', { name: /Hall spare key.*Hall cabinet/ }),
+    ).toBeVisible();
+  });
+
   it('replays a capture saved while an older inventory refresh is awaiting its snapshot', async () => {
     const origin = 'https://kept.example.com';
     const connection = {

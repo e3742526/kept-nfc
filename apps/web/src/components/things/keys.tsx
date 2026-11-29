@@ -3,13 +3,18 @@
  * key shows what it unlocks and where that is; the other side shows its keys and where each is
  * kept. Both ends stay in one location, as every link does.
  */
-import { isKeyTypeKey, isLockableTypeKey, MAX_FILTER_VALUES } from '@kept/shared';
+import {
+  isKeyTypeKey,
+  isLockableTypeKey,
+  MAX_FILTER_VALUES,
+  typeReachesBuiltin,
+} from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useThings, useTypes } from '@/api/inventory/queries';
 import { thingApi } from '@/api/inventory/thing-api';
-import type { ThingView, TypeNode } from '@/api/inventory/types';
+import type { ThingView } from '@/api/inventory/types';
 import { KeyIcon, XIcon } from '@/components/icons';
 import { List, Row, Section, useErrorText } from '@/components/page';
 import { usePlaceName } from '@/components/places/labels';
@@ -21,21 +26,6 @@ import { toast } from '@/components/ui/toast';
 import { addressOf } from '@/lib/address';
 import { useThingCtx } from './context';
 import { Sheet } from './sheet';
-
-/** Whether `typeId`, or a type it descends from or copies, passes `test`. */
-function typeReaches(
-  typeId: string | undefined,
-  byId: ReadonlyMap<string, TypeNode>,
-  test: (builtinKey: string) => boolean,
-) {
-  let cur = typeId ? byId.get(typeId) : undefined;
-  for (let depth = 0; cur && depth < 64; depth++) {
-    if (cur.builtinKey && test(cur.builtinKey)) return true;
-    const next = cur.parentId ?? cur.copiedFromId;
-    cur = next ? byId.get(next) : undefined;
-  }
-  return false;
-}
 
 /** Which end of a key link is being chosen: the lock for this key, or a key for this lock. */
 type Choosing = 'lock' | 'key';
@@ -49,14 +39,17 @@ export function KeysSection() {
   const byId = new Map(types.map((type) => [type.id, type]));
   const [choosing, setChoosing] = useState<Choosing>();
 
-  const is = (test: (key: string) => boolean) =>
-    (!!thing.type?.builtinKey && test(thing.type.builtinKey)) ||
-    typeReaches(thing.type?.id, byId, test);
+  const is = (matches: typeof isKeyTypeKey) =>
+    matches(thing.type?.builtinKey) || typeReachesBuiltin(thing.type?.id, byId, matches);
+  const isKey = is(isKeyTypeKey);
+  const isLock = is(isLockableTypeKey);
   const unlocks = thing.links.filter((l) => l.kind === 'unlocks' && l.direction === 'from');
   const keys = thing.links.filter((l) => l.kind === 'unlocks' && l.direction === 'to');
-  const showUnlocks = unlocks.length > 0 || is(isKeyTypeKey);
-  const showKeys = keys.length > 0 || is(isLockableTypeKey);
+  const showUnlocks = unlocks.length > 0 || isKey;
+  const showKeys = keys.length > 0 || isLock;
   const editable = can('things.edit');
+  const [candidateType, oppositeType] =
+    choosing === 'key' ? [isKeyTypeKey, isLockableTypeKey] : [isLockableTypeKey, isKeyTypeKey];
 
   const remove = async (linkId: string) => {
     try {
@@ -119,7 +112,10 @@ export function KeysSection() {
   return (
     <>
       {showUnlocks && (
-        <Section title={<Trans>Unlocks</Trans>} action={add('lock', <Trans>Choose a lock</Trans>)}>
+        <Section
+          title={<Trans>Unlocks</Trans>}
+          action={isLock ? undefined : add('lock', <Trans>Choose a lock</Trans>)}
+        >
           {unlocks.length > 0 ? (
             rows(unlocks, t`Unlocks`)
           ) : (
@@ -130,7 +126,10 @@ export function KeysSection() {
         </Section>
       )}
       {showKeys && (
-        <Section title={<Trans>Keys</Trans>} action={add('key', <Trans>Link a key</Trans>)}>
+        <Section
+          title={<Trans>Keys</Trans>}
+          action={isKey ? undefined : add('key', <Trans>Link a key</Trans>)}
+        >
           {keys.length > 0 ? (
             rows(keys, t`Keys`)
           ) : (
@@ -144,11 +143,12 @@ export function KeysSection() {
         <ChooseSheet
           choosing={choosing}
           typeIds={types
-            .filter((type) =>
-              typeReaches(type.id, byId, choosing === 'key' ? isKeyTypeKey : isLockableTypeKey),
+            .filter(
+              ({ id }) =>
+                typeReachesBuiltin(id, byId, candidateType) &&
+                !typeReachesBuiltin(id, byId, oppositeType),
             )
-            .map((type) => type.id)
-            .slice(0, MAX_FILTER_VALUES)}
+            .map((type) => type.id)}
           linked={(choosing === 'key' ? keys : unlocks).map((l) => l.thing.id)}
           onClose={() => setChoosing(undefined)}
         />
@@ -172,7 +172,13 @@ function ChooseSheet({
   const { t } = useLingui();
   const placeName = usePlaceName();
   const errorText = useErrorText();
-  const things = useThings({ locationId: thing.locationId, typeId: typeIds, limit: 200 });
+  // For a type family wider than one API filter, page the location and match the full set here.
+  const filterOnClient = typeIds.length > MAX_FILTER_VALUES;
+  const eligibleTypes = new Set(typeIds);
+  const things = useThings(
+    { locationId: thing.locationId, typeId: filterOnClient ? undefined : typeIds, limit: 200 },
+    typeIds.length > 0,
+  );
   const [other, setOther] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The Combobox filters only what it's given, so it needs every page.
@@ -180,9 +186,11 @@ function ChooseSheet({
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
-  const loading = things.isPending || (hasNextPage && !isFetchNextPageError);
+  const loading =
+    typeIds.length > 0 && (things.isPending || (hasNextPage && !isFetchNextPageError));
   const options = (things.data?.pages.flatMap((p) => p.items) ?? [])
     .filter((x) => x.id !== thing.id && x.name && !linked.includes(x.id))
+    .filter((x) => x.type && eligibleTypes.has(x.type.id))
     .map((x) => ({
       id: x.id,
       label: x.name ?? '',

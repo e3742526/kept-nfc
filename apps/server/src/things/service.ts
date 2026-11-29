@@ -3,6 +3,8 @@ import {
   type AuditAction,
   can,
   canonicalAmount,
+  isKeyTypeKey,
+  isLockableTypeKey,
   isShortCode,
   LOST_AND_FOUND_MIN_PHOTOS,
   LOST_AND_FOUND_TYPE_KEY,
@@ -1208,6 +1210,25 @@ export async function addLink(
   if (from.id === to.id) throw invalid("A thing can't be linked to itself.");
   if (from.location_id !== to.location_id) {
     throw invalid('Link things of the same location.');
+  }
+  if (body.kind === 'unlocks') {
+    // Untyped and custom things can fill either role. Refuse types known to fill the opposite one.
+    const { rows } = await client.query<{ type_id: string; builtin_key: string | null }>(
+      `SELECT endpoint.id AS type_id, ${typeKeySql('t')} AS builtin_key
+         FROM unnest($1::uuid[]) AS endpoint(id)
+         CROSS JOIN LATERAL kept.type_chain(endpoint.id) ch
+         JOIN public.types t ON t.id = ch.id`,
+      [[from.type_id, to.type_id]],
+    );
+    if (
+      rows.some(
+        ({ type_id, builtin_key }) =>
+          (type_id === from.type_id && isLockableTypeKey(builtin_key)) ||
+          (type_id === to.type_id && isKeyTypeKey(builtin_key)),
+      )
+    ) {
+      throw invalid('An unlocks link must go from the key to what it opens.');
+    }
   }
   const linkId = newId();
   await client.query(

@@ -315,8 +315,26 @@ describe('the first sync', () => {
     }
     const again = await page(louis, { typesHash: first.types.hash });
     expect(again.types).toEqual({ hash: first.types.hash });
+    const account = await accountOf(ibrahim);
+    const key = first.types.items?.find((type) => type.builtinKey === 'key');
+    expect(key).toBeDefined();
+    const [subtype] = await own<{ id: string }>(
+      `INSERT INTO public.types (owner_account_id, parent_id, name, icon, capabilities)
+       VALUES ($1, $2, 'Mailbox key', 'lucide:key-round', '{}') RETURNING id`,
+      [account, key?.id],
+    );
+    const changed = await page(louis, { typesHash: first.types.hash });
+    expect(changed.types.hash).not.toEqual(first.types.hash);
+    expect(changed.types.items?.find(({ id }) => id === subtype?.id)).toMatchObject({
+      builtinKey: null,
+      parentId: key?.id,
+    });
+    await own('UPDATE public.types SET parent_id = NULL WHERE id = $1', [subtype?.id]);
+    const reparented = await page(louis, { typesHash: changed.types.hash });
+    expect(reparented.types.hash).not.toEqual(changed.types.hash);
+    expect(reparented.types.items?.find(({ id }) => id === subtype?.id)?.parentId).toBeNull();
     const stale = await page(louis, { typesHash: 'something-else' });
-    expect(stale.types.items).toHaveLength(first.types.items?.length as number);
+    expect(stale.types.items).toHaveLength(changed.types.items?.length as number);
   });
 
   it("sends the account's tags, only when their hash differs, and each thing's tag ids", async () => {

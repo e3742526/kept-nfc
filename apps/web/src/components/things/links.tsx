@@ -4,13 +4,13 @@
  * Links stay inside one location (a cross-location move drops them, Q13), so the picker offers
  * things from this location.
  */
-import { LINK_KINDS } from '@kept/shared';
+import { isKeyTypeKey, isLockableTypeKey, LINK_KINDS, typeReachesBuiltin } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useThings } from '@/api/inventory/queries';
+import { useThings, useTypes } from '@/api/inventory/queries';
 import { thingApi } from '@/api/inventory/thing-api';
-import type { LinkKind } from '@/api/inventory/types';
+import type { LinkKind, TypeRef } from '@/api/inventory/types';
 import { LinkIcon, XIcon } from '@/components/icons';
 import { EmptyState, List, Row, Section, useErrorText } from '@/components/page';
 import { usePlaceName } from '@/components/places/labels';
@@ -88,30 +88,39 @@ export function LinksSection() {
           ))}
         </List>
       )}
-      <AddLinkSheet isOpen={adding} onClose={() => setAdding(false)} />
+      {can('things.edit') && <AddLinkSheet isOpen={adding} onClose={() => setAdding(false)} />}
     </Section>
   );
 }
 
 function AddLinkSheet({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const { thing, refresh } = useThingCtx();
+  const { thing, location, refresh } = useThingCtx();
   const { t } = useLingui();
   const kinds = useLinkKindLabels();
   const placeName = usePlaceName();
   const errorText = useErrorText();
   const things = useThings({ locationId: thing.locationId, limit: 200 });
+  const typeQuery = useTypes(isOpen ? location.ownerAccountId : '');
+  const types = typeQuery.data?.types ?? [];
+  const byId = new Map(types.map((type) => [type.id, type]));
+  const is = (type: TypeRef | null, matches: typeof isKeyTypeKey) =>
+    matches(type?.builtinKey) || typeReachesBuiltin(type?.id, byId, matches);
+  const canUnlock = !typeQuery.isPending && !is(thing.type, isLockableTypeKey);
   const [kind, setKind] = useState<LinkKind>('accessory_of');
   const [other, setOther] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const options = (things.data?.pages.flatMap((p) => p.items) ?? [])
+  const candidates = things.data?.pages.flatMap((p) => p.items) ?? [];
+  const options = candidates
     .filter((x) => x.id !== thing.id && x.name)
+    .filter((x) => kind !== 'unlocks' || !is(x.type, isKeyTypeKey))
     .map((x) => ({
       id: x.id,
       label: x.name ?? '',
       description: x.path.map((s) => placeName(s)).join(' › '),
     }));
+  const canSave = options.some(({ id }) => id === other) && (kind !== 'unlocks' || canUnlock);
   const save = async () => {
-    if (!other) return;
+    if (!other || !canSave) return;
     setBusy(true);
     try {
       await thingApi.addLink(thing.id, { toThingId: other, kind });
@@ -136,10 +145,20 @@ function AddLinkSheet({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
       <div className="grid gap-3.5">
         <Combobox
           label={t`This thing is…`}
-          items={LINK_KINDS.map((k) => ({ id: k, label: kinds[k].from }))}
+          items={LINK_KINDS.filter((k) => k !== 'unlocks' || canUnlock).map((k) => ({
+            id: k,
+            label: kinds[k].from,
+          }))}
           selectedKey={kind}
           onSelectionChange={(k) => {
-            if (k) setKind(String(k) as LinkKind);
+            if (!k) return;
+            setKind(String(k) as LinkKind);
+            if (
+              k === 'unlocks' &&
+              candidates.some((x) => x.id === other && is(x.type, isKeyTypeKey))
+            ) {
+              setOther(null);
+            }
           }}
         />
         <Combobox
@@ -153,7 +172,7 @@ function AddLinkSheet({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
           <Button variant="secondary" onPress={onClose}>
             <Trans>Cancel</Trans>
           </Button>
-          <Button isDisabled={!other} isPending={busy} onPress={() => void save()}>
+          <Button isDisabled={!canSave} isPending={busy} onPress={() => void save()}>
             <Trans>Link</Trans>
           </Button>
         </DialogFooter>
