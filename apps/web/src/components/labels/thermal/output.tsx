@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { canShareFiles, saveFile, shareFiles } from '@/lib/files';
 import type { DotPage, ThermalDocument } from './document';
+import type { NativeThermalDocument } from './native';
 
 function Page({ doc, page }: { doc: ThermalDocument; page: DotPage }) {
   return (
@@ -98,20 +99,15 @@ export function canBrowserPrint() {
   );
 }
 
+/** The iPhone app draws the PDF itself from the dot pages: no pdf-lib and no base64 bytes. */
 export type NativeThermalOutput = (
-  pdf: Uint8Array<ArrayBuffer>,
+  document: NativeThermalDocument,
   share: boolean,
 ) => Promise<'submitted' | 'cancelled' | 'shared'>;
 
-export function PdfButton({
-  pdf,
-  send,
-}: {
-  pdf: Uint8Array<ArrayBuffer> | null;
-  send: (pdf: Uint8Array<ArrayBuffer>) => void;
-}) {
+export function PdfButton({ isDisabled, onPress }: { isDisabled: boolean; onPress: () => void }) {
   return (
-    <Button variant="secondary" isDisabled={!pdf} onPress={() => pdf && send(pdf)}>
+    <Button variant="secondary" isDisabled={isDisabled} onPress={onPress}>
       <Trans>Export PDF</Trans>
     </Button>
   );

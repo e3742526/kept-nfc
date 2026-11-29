@@ -1,9 +1,11 @@
 import { type PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { ApiError, toApiError } from '@/api/client';
+import type { NativeThermalDocument } from '@/components/labels/thermal/native';
 import type {
   NiimbotDevice,
   NiimbotIdentity,
   NiimbotJob,
+  NiimbotProgress,
   NiimbotResult,
 } from '@/components/labels/thermal/niimbot';
 
@@ -234,7 +236,7 @@ type NativeKept = {
   cancelNiimbot(input: { context: string }): Promise<void>;
   thermalPdf(input: {
     context: string;
-    data: string;
+    document: NativeThermalDocument;
     share: boolean;
     title: string;
   }): Promise<{ outcome: 'submitted' | 'cancelled' | 'shared' }>;
@@ -261,6 +263,10 @@ type NativeKept = {
   addListener(
     event: 'appState',
     callback: (state: { active: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'niimbotProgress',
+    callback: (progress: NiimbotProgress) => void,
   ): Promise<PluginListenerHandle>;
 };
 

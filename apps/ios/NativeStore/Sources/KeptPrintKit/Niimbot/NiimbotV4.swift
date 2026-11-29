@@ -157,11 +157,15 @@ struct NiimbotV4 {
         catch NiimbotError.rejected { return [] }
     }
 
-    func identify(details: Bool) async throws -> NiimbotIdentity {
-        var greeting = Data([0x03])
-        greeting.append(NiimbotPacket(0xC1, [1]).encoded)
-        try await transport.send(greeting)
-        try await Task.sleep(nanoseconds: 200_000_000)
+    /// `greet` sends the connection packet. It belongs once per BLE connection: a reused link
+    /// skips it, as the NiimBlue client does between print tasks.
+    func identify(details: Bool, greet: Bool = true) async throws -> NiimbotIdentity {
+        if greet {
+            var greeting = Data([0x03])
+            greeting.append(NiimbotPacket(0xC1, [1]).encoded)
+            try await transport.send(greeting)
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
         let printerStatus = try await optional(0xA5, [1], 0xB5)
         let model = try await request(0x40, [0x08], 0x48)
         guard model.count == 2, model[0] == 0x10, model[1] == 0x01 else {
@@ -193,7 +197,14 @@ struct NiimbotV4 {
         }
     }
 
-    func print(pages: [NiimbotPage], copies: Int, density: Int) async throws -> NiimbotPrintResult {
+    /// Throws only while nothing can have printed. Once PrintStart may have reached the printer,
+    /// every failure returns `.uncertain` instead, so a caller can safely retry a thrown job.
+    /// `progress` receives the printer's own page counter, so it reports printed labels, not
+    /// transmitted data.
+    func print(
+        pages: [NiimbotPage], copies: Int, density: Int, greet: Bool = true,
+        progress: (Int) -> Void = { _ in }
+    ) async throws -> NiimbotPrintResult {
         guard (1...NiimbotPage.maximumPages).contains(pages.count),
               (1...NiimbotPage.maximumCopies).contains(copies),
               (1...5).contains(density)
@@ -202,7 +213,7 @@ struct NiimbotV4 {
         var started = false
         var completed = 0
         do {
-            _ = try await identify(details: false)
+            _ = try await identify(details: false, greet: greet)
             _ = try await request(0x21, [UInt8(density)], 0x31)
             _ = try await request(0x23, [1], 0x33) // Gap stock.
             started = true
@@ -224,6 +235,7 @@ struct NiimbotV4 {
                     throw NiimbotError.rejected
                 }
                 completed = try await awaitPage((index + 1) * copies, completed: completed, copies: copies)
+                progress(completed)
             }
         } catch {
             if started {

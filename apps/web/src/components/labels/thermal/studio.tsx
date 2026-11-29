@@ -36,6 +36,7 @@ import {
 } from './document';
 import { knownLabelAddress, printSpec, syncPrintConfirmation, syncPrintManifest } from './jobs';
 import { LabelTools } from './label-tools';
+import { nativeThermalDocument } from './native';
 import {
   fitsNiimbotStock,
   isNiimbotStock,
@@ -376,10 +377,12 @@ export function ThermalStudio({
     stock,
   ]);
 
+  // The iPhone app draws its own PDF from the document, so only the web renders one here.
+  const nativePdf = !!nativeOutput;
   useEffect(() => {
     const controller = new AbortController();
     setPdf(null);
-    if (selectedDocument) {
+    if (selectedDocument && !nativePdf) {
       void thermalPdf(selectedDocument, controller.signal)
         .then((bytes) => {
           if (!controller.signal.aborted) setPdf(bytes);
@@ -389,7 +392,7 @@ export function ThermalStudio({
         });
     }
     return () => controller.abort();
-  }, [selectedDocument, t]);
+  }, [selectedDocument, nativePdf, t]);
 
   const show = async (prepared: Prepared, physicalStock = stock) => {
     const key = receiptKey(prepared);
@@ -569,7 +572,7 @@ export function ThermalStudio({
   }
 
   async function print() {
-    if (!selected || (!(bluetooth && bluetoothId) && nativeOutput && !pdf)) return;
+    if (!selected) return;
     if (!(await outputAllowed())) return;
     if (
       (attempt === 'uncertain' || attempt === 'partial') &&
@@ -595,7 +598,10 @@ export function ThermalStudio({
       bluetoothActive.current = true;
       setReported(undefined);
       try {
-        const result = await bluetooth.print(bluetoothId, job);
+        // The printer's own page counter, as it advances: labels printed, not data sent.
+        const result = await bluetooth.print(bluetoothId, job, ({ completed }) =>
+          setReported(completed),
+        );
         setReported(result.completed);
         await mark(result.state === 'completed' ? 'printer-completed' : result.state);
       } catch (error) {
@@ -610,8 +616,8 @@ export function ThermalStudio({
     }
 
     try {
-      if (nativeOutput && pdf) {
-        const result = await nativeOutput(pdf, false);
+      if (nativeOutput) {
+        const result = await nativeOutput(nativeThermalDocument(selected.doc), false);
         await mark(result === 'cancelled' ? 'cancelled' : 'submitted');
       } else {
         window.print();
@@ -925,10 +931,7 @@ export function ThermalStudio({
             {canOutput && (bluetoothId || nativeOutput || canBrowserPrint()) && (
               <Button
                 isDisabled={
-                  busy ||
-                  (bluetoothId
-                    ? !bluetoothReady || !validPageRange || !validCopies
-                    : !!nativeOutput && !pdf)
+                  busy || (bluetoothId ? !bluetoothReady || !validPageRange || !validCopies : false)
                 }
                 onPress={() => void run(print)}
               >
@@ -942,12 +945,12 @@ export function ThermalStudio({
             )}
             {canOutput && (
               <PdfButton
-                pdf={busy ? null : pdf}
-                send={(value) =>
+                isDisabled={busy || (!nativeOutput && !pdf)}
+                onPress={() =>
                   void run(async () => {
-                    if (!(await outputAllowed())) return;
-                    if (nativeOutput) await nativeOutput(value, true);
-                    else await saveThermalPdf(value);
+                    if (!selected || !(await outputAllowed())) return;
+                    if (nativeOutput) await nativeOutput(nativeThermalDocument(selected.doc), true);
+                    else if (pdf) await saveThermalPdf(pdf);
                   })
                 }
               />
@@ -961,6 +964,7 @@ export function ThermalStudio({
           {attempt === 'connecting' && (
             <Notice>
               <Trans>Connecting to the printer or sending labels…</Trans>
+              {reported !== undefined && <p>{t`Labels reported complete: ${reported}`}</p>}
             </Notice>
           )}
           {attempt === 'printer-completed' && (

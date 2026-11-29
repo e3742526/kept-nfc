@@ -60,7 +60,8 @@ In the thermal label editor, check **Printer profile** and choose the stock that
 loaded roll. The **Printer settings** shortcut opens the same setup without closing your draft.
 Save changes to stock and calibration in **Save printer profile**. B1 Pro uses one label per
 sticker. Set a page range when a job has more than one page, and use **Copies per label** to
-repeat the selected labels. Choose **System print dialog** in the printer profile picker to use
+repeat the selected labels. While a job runs, the screen shows how many labels the printer
+reports as printed. Choose **System print dialog** in the printer profile picker to use
 AirPrint for a job.
 
 On iPhone, **Advanced label tools** uses one current label for identity replacement and UHF
@@ -93,7 +94,8 @@ driver options and feed guides before trying narrow media. [CUPS printing option
 - **Linux or Raspberry Pi:** Add a CUPS queue with a Linux-compatible driver or IPP print service
   for your printer. A Pi can expose that queue over IPP on a trusted network. The printer must
   support the requested custom media through the queue. Open the PDF at 100% or use the CUPS
-  command above.
+  command above. To print to a USB printer from an iPhone, follow the
+  [Raspberry Pi print bridge](raspberry-pi-print-bridge.md).
 - **iPhone or iPad:** Tap **Print** to use the system print sheet with a compatible AirPrint
   network printer. The printer or bridge must advertise the required media. For a USB printer,
   export the PDF and print it from the computer connected to that printer.

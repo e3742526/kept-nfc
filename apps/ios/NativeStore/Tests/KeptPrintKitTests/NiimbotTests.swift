@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import KeptNativeStore
+@testable import KeptPrintKit
 
 final class NiimbotTests: XCTestCase {
     func testFramingChecksChecksumAndCombinesSplitNotifications() {
@@ -46,8 +46,12 @@ final class NiimbotTests: XCTestCase {
     func testCopiesAndDifferentPagesWaitForPrinterCounterBeforeEnding() async throws {
         let link = PrinterFixture()
         link.pageCounts = [0, 2, 4]
-        let result = try await NiimbotV4(transport: link).print(pages: [page(), page()], copies: 2, density: 4)
+        var reported: [Int] = []
+        let result = try await NiimbotV4(transport: link).print(pages: [page(), page()], copies: 2, density: 4) {
+            reported.append($0)
+        }
         XCTAssertEqual(result, NiimbotPrintResult(state: .completed, completed: 4))
+        XCTAssertEqual(reported, [2, 4], "Progress follows the printer's page counter")
         XCTAssertEqual(link.requests.map(\.command), [
             0xA5, 0x40, 0x21, 0x23, 0x01, 0x13, 0xE3, 0xA3, 0xA3, 0x13, 0xE3, 0xA3, 0xF3,
         ])
