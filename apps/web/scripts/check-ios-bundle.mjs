@@ -9,7 +9,7 @@ const sizes = await Promise.all(
   Array.from(assets, async (file) => (await stat(new URL(file, root))).size),
 );
 const startup = sizes.reduce((total, n) => total + n, 0);
-const limit = 1_300_000;
+const limit = 935_000;
 const legacy = (await readdir(new URL('assets/', root))).filter((file) => file.endsWith('.woff'));
 if (assets.size === 0 || startup > limit || legacy.length) {
   throw new Error(

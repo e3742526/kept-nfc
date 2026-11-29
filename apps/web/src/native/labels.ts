@@ -13,6 +13,8 @@ import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type { Connection } from './bridge';
 import type { InventoryCache } from './inventory';
 
+export const FIND_TARGET_KEY = 'findTarget';
+
 export type Target = Extract<ScanOutcome, { outcome: 'open' }>['target'];
 export type ScanCandidate = Extract<
   ScanOutcome,

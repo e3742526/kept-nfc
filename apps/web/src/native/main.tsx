@@ -47,7 +47,7 @@ import { i18n, startLocale } from '@/i18n/i18n';
 import { isolate } from '@/lib/bidi';
 import { sep, useBytes } from '@/lib/format';
 import { setThemePref, type ThemePref, usePrefs, watchSystemTheme } from '@/lib/prefs';
-import { HistoryScreen, type LocalLogEntry, LogsScreen } from './activity';
+import type { LocalLogEntry } from './activity';
 import { NativePlatformProvider, usePlatform } from './adapters';
 import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
@@ -76,8 +76,8 @@ import {
   withoutLocation,
   withPendingPlaces,
 } from './inventory';
-import { FIND_TARGET_KEY, type LabelBox, LabelPanel } from './label-panel';
-import { loadLabelAddress, resolveLabel, type Target } from './labels';
+import type { LabelBox } from './label-panel';
+import { FIND_TARGET_KEY, loadLabelAddress, resolveLabel, type Target } from './labels';
 import { destinationForNfcDraft, findNfcDraft, type NfcCaptureDraft } from './nfc-capture-draft';
 import {
   canRetarget,
@@ -122,6 +122,9 @@ const Browse = lazy(() => import('./browse').then((m) => ({ default: m.Browse })
 const AssistantScreen = lazy(() =>
   import('./assistant').then((m) => ({ default: m.AssistantScreen })),
 );
+const HistoryScreen = lazy(() => import('./activity').then((m) => ({ default: m.HistoryScreen })));
+const LogsScreen = lazy(() => import('./activity').then((m) => ({ default: m.LogsScreen })));
+const LabelPanel = lazy(() => import('./label-panel').then((m) => ({ default: m.LabelPanel })));
 const LabelSheets = lazy(() => import('./label-sheets').then((m) => ({ default: m.LabelSheets })));
 const LocationSettings = lazy(() =>
   import('./location-settings').then((m) => ({ default: m.LocationSettings })),
@@ -2201,30 +2204,34 @@ export function Inventory({
         />
       )}
       {screen.kind === 'identify' && (
-        <LabelPanel
-          connection={connection}
-          cache={cache}
-          action="identify"
-          onOpen={(target) => {
-            open(target);
-            if (online) void refresh('passive');
-          }}
-          onClose={goBack}
-          onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
-          onOpenUpc={openUpc}
-          onAddUpc={online && canWrite ? (upc) => pushScreen({ kind: 'capture', upc }) : undefined}
-          onSearchInventory={cache ? () => openBrowse('all') : undefined}
-          onBlankTag={
-            canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined
-          }
-          onNfcDraft={async (url, signal) => {
-            const draft = await recoverNfcScreen(url);
-            if (!draft || signal?.aborted) return false;
-            pushScreen(draft);
-            return true;
-          }}
-          onAuthError={onSignOut}
-        />
+        <Suspense fallback={<ScreenLoading />}>
+          <LabelPanel
+            connection={connection}
+            cache={cache}
+            action="identify"
+            onOpen={(target) => {
+              open(target);
+              if (online) void refresh('passive');
+            }}
+            onClose={goBack}
+            onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}
+            onOpenUpc={openUpc}
+            onAddUpc={
+              online && canWrite ? (upc) => pushScreen({ kind: 'capture', upc }) : undefined
+            }
+            onSearchInventory={cache ? () => openBrowse('all') : undefined}
+            onBlankTag={
+              canWrite ? (blankTag) => pushScreen({ kind: 'capture', blankTag }) : undefined
+            }
+            onNfcDraft={async (url, signal) => {
+              const draft = await recoverNfcScreen(url);
+              if (!draft || signal?.aborted) return false;
+              pushScreen(draft);
+              return true;
+            }}
+            onAuthError={onSignOut}
+          />
+        </Suspense>
       )}
       {screen.kind === 'nfcTarget' && cache && (
         <NfcTargetPicker
@@ -2234,35 +2241,37 @@ export function Inventory({
         />
       )}
       {(screen.kind === 'find' || screen.kind === 'enroll') && (
-        <LabelPanel
-          connection={connection}
-          cache={cacheForLocation(screen.box.locationId)}
-          action={screen.kind}
-          box={screen.box}
-          online={online}
-          onOpen={open}
-          canEnroll={
-            authoritativeCache?.locations.some(
-              (location) =>
-                location.id === screen.box.locationId &&
-                location.role !== 'viewer' &&
-                (screen.box.kind !== 'place' ||
-                  (online && location.effectiveModules?.includes('labels'))),
-            ) === true
-          }
-          onClearFindTarget={() => setSavedFindTarget(undefined)}
-          onClose={() => {
-            const back = backStack.current.at(-1);
-            if (back?.kind === 'record' || back?.kind === 'nfcTarget') goBack();
-            else
-              open({
-                id: screen.box.id,
-                kind: screen.box.kind ?? 'thing',
-                locationId: screen.box.locationId,
-              });
-          }}
-          onAuthError={onSignOut}
-        />
+        <Suspense fallback={<ScreenLoading />}>
+          <LabelPanel
+            connection={connection}
+            cache={cacheForLocation(screen.box.locationId)}
+            action={screen.kind}
+            box={screen.box}
+            online={online}
+            onOpen={open}
+            canEnroll={
+              authoritativeCache?.locations.some(
+                (location) =>
+                  location.id === screen.box.locationId &&
+                  location.role !== 'viewer' &&
+                  (screen.box.kind !== 'place' ||
+                    (online && location.effectiveModules?.includes('labels'))),
+              ) === true
+            }
+            onClearFindTarget={() => setSavedFindTarget(undefined)}
+            onClose={() => {
+              const back = backStack.current.at(-1);
+              if (back?.kind === 'record' || back?.kind === 'nfcTarget') goBack();
+              else
+                open({
+                  id: screen.box.id,
+                  kind: screen.box.kind ?? 'thing',
+                  locationId: screen.box.locationId,
+                });
+            }}
+            onAuthError={onSignOut}
+          />
+        </Suspense>
       )}
       {screen.kind === 'labelSheets' && cache && (
         <LabelSheets
@@ -2480,23 +2489,27 @@ export function Inventory({
         </section>
       )}
       {screen.kind === 'history' && (
-        <HistoryScreen
-          connection={connection}
-          online={online}
-          onBack={goBack}
-          onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
-          onAuthError={onSignOut}
-        />
+        <Suspense fallback={<ScreenLoading />}>
+          <HistoryScreen
+            connection={connection}
+            online={online}
+            onBack={goBack}
+            onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
+            onAuthError={onSignOut}
+          />
+        </Suspense>
       )}
       {screen.kind === 'logs' && (
-        <LogsScreen
-          connection={connection}
-          online={online}
-          local={logEntries}
-          onBack={goBack}
-          onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
-          onAuthError={onSignOut}
-        />
+        <Suspense fallback={<ScreenLoading />}>
+          <LogsScreen
+            connection={connection}
+            online={online}
+            local={logEntries}
+            onBack={goBack}
+            onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
+            onAuthError={onSignOut}
+          />
+        </Suspense>
       )}
       {screen.kind === 'locationSettings' && authoritativeCache && (
         <LocationSettings
@@ -2634,6 +2647,14 @@ export function Inventory({
   );
 }
 
+function ScreenLoading() {
+  return (
+    <p role="status">
+      <Trans>Loading</Trans>
+    </p>
+  );
+}
+
 export function KeptPhone() {
   const { t } = useLingui();
   const adapters = usePlatform();
@@ -2712,13 +2733,7 @@ export function KeptPhone() {
   return (
     <main className="kept-phone">
       {connection ? (
-        <Suspense
-          fallback={
-            <p role="status">
-              <Trans>Loading</Trans>
-            </p>
-          }
-        >
+        <Suspense fallback={<ScreenLoading />}>
           <Inventory key={connection.id} connection={connection} onSignOut={signOut} />
         </Suspense>
       ) : (

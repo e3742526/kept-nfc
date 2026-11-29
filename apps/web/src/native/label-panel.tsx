@@ -35,6 +35,7 @@ import type { InventoryCache } from './inventory';
 import { LabelPdfControls } from './label-pdf-controls';
 import {
   describeTargetFromCache,
+  FIND_TARGET_KEY,
   inspectTagOwner,
   isTarget,
   labelUrl,
@@ -62,8 +63,6 @@ export type LabelBox = {
 
 /** A place that can be given an NFC tag from the picker: never Unplaced, never read-only. */
 export type TagPlace = { id: string; name: string; locationId: string };
-
-export const FIND_TARGET_KEY = 'findTarget';
 
 type ScanMode = 'qr' | 'qr-result' | 'nfc';
 

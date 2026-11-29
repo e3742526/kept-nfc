@@ -2727,7 +2727,7 @@ describe('KeptPhone mobile workflows', () => {
     });
     await user.click(scanTab);
     // Both at once: the camera opens and the NFC reader listens.
-    expect(screen.getByLabelText('Camera view')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Camera view')).toBeInTheDocument();
     await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(scanTag).toHaveBeenCalledTimes(1);
