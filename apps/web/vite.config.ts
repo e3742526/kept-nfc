@@ -287,6 +287,7 @@ const HOUSEHOLD_SHARED = [
   // Thermal rendering and its local print store are shared by the on-demand queue and editor.
   '/src/components/labels/thermal/document.ts',
   '/src/components/labels/thermal/jobs.ts',
+  '/src/components/labels/thermal/native.ts',
   '/src/components/labels/thermal/niimbot.ts',
   '/src/components/labels/thermal/store.ts',
   '/src/components/labels/thermal/workshop-icons.ts',

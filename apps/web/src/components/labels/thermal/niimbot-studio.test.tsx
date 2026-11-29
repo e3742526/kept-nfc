@@ -48,7 +48,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
     discover: vi.fn(async () => [device]),
     identify,
     print,
-    cancel: vi.fn(),
+    cancel: vi.fn().mockResolvedValue(undefined),
   } satisfies NiimbotOutput;
   const api = {
     address: vi.fn(async () => 'https://labels.example.org'),
