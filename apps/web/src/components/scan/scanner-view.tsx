@@ -14,7 +14,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import type { Detect, Detected } from '@/camera/label-recogniser';
-import { buzz, startScanLoop } from '@/camera/scanner';
+import { buzz, type FrameDecoder, startScanLoop } from '@/camera/scanner';
 import { type CameraEnv, type CameraProblem, cameraEnv, openCamera } from '@/camera/session';
 import type { Read } from './resolve';
 
@@ -35,6 +35,7 @@ const RETRYABLE: ReadonlySet<CameraProblem | 'no_scanner'> = new Set([
 
 export function ScannerView({
   detect,
+  decoder = null,
   paused,
   onRead,
   onProblem,
@@ -43,6 +44,8 @@ export function ScannerView({
   now = () => Date.now(),
 }: {
   detect: Detect | null;
+  /** Decodes off the main thread; `detect` takes over if it breaks. Keep it the same object. */
+  decoder?: FrameDecoder | null;
   paused: boolean;
   onRead: (read: Read) => void;
   /** The camera or the decoder can't be used: the screen leads with "Type the code". */
@@ -128,9 +131,9 @@ export function ScannerView({
           ...(first.sure !== undefined ? { sure: first.sure } : {}),
         });
       },
-      { onUnavailable: (e) => noScanner(e?.cause ?? e) },
+      { decoder, onUnavailable: (e) => noScanner(e?.cause ?? e) },
     );
-  }, [cam, detect, paused, now]);
+  }, [cam, detect, decoder, paused, now]);
 
   if (cam.state === 'problem') {
     const p = cam.problem;

@@ -3,6 +3,9 @@ import Foundation
 /// Limits decoders across visible previews, inference, and background replay.
 public actor PhotoWork {
     public static let shared = PhotoWork()
+    /// The WebView asks for every visible thumbnail at once: a full selection is 20, and the image
+    /// scheme admits 64 requests. A waiter holds no pixels, so the queue covers all of them.
+    static let queueLimit = 64
     private struct Waiter {
         let id: UUID
         let continuation: CheckedContinuation<Void, Error>
@@ -37,7 +40,7 @@ public actor PhotoWork {
             active += 1
             return
         }
-        guard waitingCount < 16 else { throw OutboxError.storage }
+        guard waitingCount < Self.queueLimit else { throw OutboxError.storage }
         try await withCheckedThrowingContinuation { continuation in
             let waiter = Waiter(id: id, continuation: continuation)
             if interactive { visible.append(waiter) } else { background.append(waiter) }
