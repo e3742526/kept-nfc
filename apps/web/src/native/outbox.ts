@@ -173,6 +173,21 @@ export async function ensureCaptureCompatible(
   adapters: PlatformAdapters = capacitorAdapters,
   version = NATIVE_CAPTURE_PAYLOAD_VERSION,
 ): Promise<CaptureCapabilities> {
+  return requireCaptureVersion(await readCaptureCapabilities(connection, adapters), version);
+}
+
+function requireCaptureVersion(
+  caps: CaptureCapabilities,
+  version = NATIVE_CAPTURE_PAYLOAD_VERSION,
+) {
+  if (!caps.capturePayloadVersions.includes(version)) throw new ReplayError('compatibility_hold');
+  return caps;
+}
+
+async function readCaptureCapabilities(
+  connection: Connection,
+  adapters: PlatformAdapters,
+): Promise<CaptureCapabilities> {
   let caps: unknown;
   try {
     caps = await adapters.transport.request<unknown>(connection, captureCapabilitiesPath);
@@ -212,12 +227,13 @@ export async function ensureCaptureCompatible(
     caps !== null &&
     (caps as CaptureCapabilities).contractVersion === NATIVE_CONTRACT_VERSION &&
     Array.isArray((caps as CaptureCapabilities).capturePayloadVersions) &&
-    (caps as CaptureCapabilities).capturePayloadVersions.includes(version) &&
     (caps as CaptureCapabilities).account === connection.account &&
     (caps as CaptureCapabilities).epoch === connection.epoch;
   if (!valid) throw new ReplayError('compatibility_hold');
   return caps as CaptureCapabilities;
 }
+
+type CheckCaptureCompatibility = (version?: number) => Promise<CaptureCapabilities>;
 
 /** True when a server response signals an older/incompatible server rather than bad data. */
 export function isCompatibilityFailure(error: unknown): boolean {
@@ -390,8 +406,8 @@ async function waitForPlace(connection: Connection, adapters: PlatformAdapters, 
   if (place?.id !== id) throw new ReplayError('target_missing');
 }
 
-async function ensurePlaceQueueCompatible(connection: Connection, adapters: PlatformAdapters) {
-  const caps = await ensureCaptureCompatible(connection, adapters);
+async function ensurePlaceQueueCompatible(checkCompatibility: CheckCaptureCompatibility) {
+  const caps = await checkCompatibility();
   if (caps.placeCreationPayloadVersion !== NATIVE_CREATE_AREA_PAYLOAD_VERSION) {
     throw new ReplayError('compatibility_hold');
   }
@@ -402,8 +418,9 @@ async function replayPlace(
   capture: Capture,
   fields: StoredFields,
   adapters: PlatformAdapters,
+  checkCompatibility: CheckCaptureCompatibility,
 ) {
-  await ensurePlaceQueueCompatible(connection, adapters);
+  await ensurePlaceQueueCompatible(checkCompatibility);
   const mine = await queueAndSend(connection, adapters, capture.id, [
     {
       clientVersion: KEPT_VERSION,
@@ -437,8 +454,9 @@ async function replayPlacePhoto(
   capture: Capture,
   fields: StoredFields,
   adapters: PlatformAdapters,
+  checkCompatibility: CheckCaptureCompatibility,
 ) {
-  await ensurePlaceQueueCompatible(connection, adapters);
+  await ensurePlaceQueueCompatible(checkCompatibility);
   const original = capture.files[0];
   const placeId = fields.placeId;
   if (!placeId || !original || capture.files.length !== 1) throw new ReplayError('validation');
@@ -510,13 +528,17 @@ export async function replayCapture(
   connection: Connection,
   capture: Capture,
   adapters: PlatformAdapters = capacitorAdapters,
+  checkCompatibility: CheckCaptureCompatibility = (version) =>
+    ensureCaptureCompatible(connection, adapters, version),
 ): Promise<void> {
   // Contract v1: negotiate before uploading files or submitting capture mutations.
   const fields = draftFields(capture);
   if (fields.review && !fields.review.accepted) return;
   if (fields.dependsOnPlace) await waitForPlace(connection, adapters, fields.dependsOnPlace);
-  if (fields.placeCreation) return replayPlace(connection, capture, fields, adapters);
-  if (fields.placePhoto) return replayPlacePhoto(connection, capture, fields, adapters);
+  if (fields.placeCreation)
+    return replayPlace(connection, capture, fields, adapters, checkCompatibility);
+  if (fields.placePhoto)
+    return replayPlacePhoto(connection, capture, fields, adapters, checkCompatibility);
   const reviewed = fields.review?.entries.filter((entry) => entry.include);
   if (reviewed && !reviewed.length) throw new ReplayError('validation');
   const required = fields.locationPhoto
@@ -528,7 +550,7 @@ export async function replayCapture(
         : fields.captureIntent
           ? NATIVE_INVENTORY_PAYLOAD_VERSION
           : NATIVE_CAPTURE_PAYLOAD_VERSION;
-  await ensureCaptureCompatible(connection, adapters, required);
+  await checkCompatibility(required);
   const verified = new Set(fields.review?.verified);
   const entries = reviewed ?? [
     {
@@ -788,6 +810,12 @@ export async function syncOutbox(
   // A new run may find the server updated: ops blocked by a refusal go again (D148).
   await new NativeSyncQueue(connection, adapters).unblock();
   const queue = await adapters.outbox.list(connection);
+  let capabilities: CaptureCapabilities | undefined;
+  const checkCompatibility: CheckCaptureCompatibility = async (version) => {
+    // Reuse an authorized response within this run. Each capture still checks its own version.
+    capabilities ??= await readCaptureCapabilities(connection, adapters);
+    return requireCaptureVersion(capabilities, version);
+  };
   let count = 0;
   for (const entry of queue) {
     const review = draftFields(entry.capture).review;
@@ -796,9 +824,10 @@ export async function syncOutbox(
       continue;
     }
     try {
-      await replayCapture(connection, entry.capture, adapters);
+      await replayCapture(connection, entry.capture, adapters, checkCompatibility);
       count++;
     } catch (error) {
+      capabilities = undefined;
       if (error instanceof ApiError && error.status === 0) throw error;
       if (isAuthRefusal(error) || isRestoreEpochMismatch(error)) throw error;
       const reason = classifyFailure(error);

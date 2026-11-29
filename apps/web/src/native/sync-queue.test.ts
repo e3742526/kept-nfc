@@ -42,7 +42,7 @@ function setup(send: (body: SyncOpsRequest) => unknown) {
   };
   const queue = new NativeSyncQueue(connection, adapters);
   const run = () => sendNativeQueue(queue, connection, adapters, isCompatibilityFailure);
-  return { queue, request, run, memory };
+  return { queue, request, run, memory, adapters };
 }
 
 const applied = (body: SyncOpsRequest) => ({
@@ -74,6 +74,28 @@ describe('the iPhone sync queue', () => {
     expect((await queue.entries()).map((e) => e.state)).toEqual(['applied', 'applied', 'applied']);
     expect(await run()).toBeNull();
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the surviving native selection without re-reading the whole queue', async () => {
+    const { queue, memory, adapters, request } = setup(applied);
+    const capture = newId();
+    const [removed, remaining] = await queue.enqueue(capture, [item('removed'), item('remaining')]);
+    if (!removed || !remaining) throw new Error('Expected two queued rows');
+    const list = vi.spyOn(memory.queue, 'list');
+    memory.queue.markSent = vi.fn(async (conn, seqs) => {
+      await memory.queue.unqueue(conn, [removed.idempotencyKey]);
+      await memory.queue.setState(conn, seqs, 'sent');
+      return memory.rowsOf(conn.id).filter((row) => seqs.includes(row.seq) && row.state === 'sent');
+    });
+    const nativeQueue = new NativeSyncQueue(connection, adapters);
+    await expect(
+      sendNativeQueue(nativeQueue, connection, adapters, isCompatibilityFailure),
+    ).resolves.toBeNull();
+    expect(memory.queue.markSent).toHaveBeenCalledWith(connection, [removed.seq, remaining.seq]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0]?.[2]?.body).toMatchObject({
+      ops: [{ idempotencyKey: remaining.idempotencyKey }],
+    });
   });
 
   it('resends a sent op unchanged when no answer came, and it stays sent meanwhile', async () => {

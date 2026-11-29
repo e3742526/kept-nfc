@@ -311,6 +311,69 @@ describe('inventory snapshot, path, and offline search', () => {
     expect(next.personal).toEqual({ id: 'personal', hide: true });
   });
 
+  it('reuses snapshot catalog hashes across pages and completed refreshes', async () => {
+    let savedCache: string | undefined;
+    const base = {
+      asOf: '2026-11-22T20:00:00Z',
+      locations: [],
+      changes: { places: [], things: [], codes: [], legacyCodes: [] },
+      removed: [],
+    };
+    const types = { hash: 'types-v1', items: [{ id: 'type-1', name: 'Tool' }] };
+    const tags = { hash: 'tags-v1', items: [{ id: 'tag-1', label: 'Repair' }] };
+    const changedTags = { hash: 'tags-v2', items: [] };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ ...base, types, tags, complete: false, nextCursor: 'second' })
+      .mockResolvedValueOnce({
+        ...base,
+        types: { hash: types.hash },
+        tags: changedTags,
+        complete: true,
+      })
+      .mockResolvedValueOnce({
+        ...base,
+        types: { hash: types.hash },
+        tags: { hash: changedTags.hash },
+        complete: false,
+        nextCursor: 'interrupted',
+      })
+      .mockRejectedValueOnce(new Error('Interrupted snapshot'));
+    const adapters: PlatformAdapters = {
+      ...capacitorAdapters,
+      transport: { ...capacitorAdapters.transport, request },
+      outbox: {
+        ...capacitorAdapters.outbox,
+        cached: async () => savedCache,
+        saveCache: vi.fn(async (_connection, data) => {
+          savedCache = data;
+        }),
+        getValue: async () => undefined,
+      },
+    };
+    const first = await loadInventory(connection, adapters);
+    expect(first).toMatchObject({
+      types: types.items,
+      typesHash: types.hash,
+      tags: changedTags.items,
+      tagsHash: changedTags.hash,
+    });
+    const completedCache = savedCache;
+    await expect(loadInventory(connection, adapters)).rejects.toThrow('Interrupted snapshot');
+    expect(savedCache).toBe(completedCache);
+    expect(adapters.outbox.saveCache).toHaveBeenCalledOnce();
+    expect(
+      request.mock.calls.map(([, path]) =>
+        Object.fromEntries(new URL(path, connection.origin).searchParams),
+      ),
+    ).toEqual([
+      { limit: '1000' },
+      { limit: '1000', cursor: 'second', typesHash: types.hash, tagsHash: tags.hash },
+      { limit: '1000', typesHash: types.hash, tagsHash: changedTags.hash },
+      { limit: '1000', cursor: 'interrupted', typesHash: types.hash, tagsHash: changedTags.hash },
+    ]);
+  });
+
   it('filters pending captures by destination box', () => {
     const entries = [
       {

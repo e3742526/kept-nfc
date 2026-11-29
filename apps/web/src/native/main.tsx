@@ -862,6 +862,7 @@ export function Inventory({
   const [online, setOnline] = useState(false);
   const [status, setStatus] = useState('');
   const running = useRef<Promise<void> | null>(null);
+  const queuedRefresh = useRef<{ includeFailed: boolean; done: Promise<void> } | null>(null);
   const mounted = useRef(true);
   const canLeaveCapture = useRef<() => Promise<boolean>>(null);
   const pendingCameraPhoto = useRef<PhotoInput | undefined>(undefined);
@@ -983,12 +984,18 @@ export function Inventory({
   }, []);
 
   const refreshPendingState = useCallback(async () => {
-    const [queue, outboxStats, done, heldEntries] = await Promise.all([
-      adapters.outbox.list(connection),
-      getOutboxStats(connection, adapters),
-      getCompletions(connection, adapters).catch(() => ({}) as Record<string, CompletionState>),
-      listHeldCaptures(connection, adapters).catch(() => [] as PendingCapture[]),
-    ]);
+    const [queue, outboxStats, done, heldEntries] = adapters.outbox.status
+      ? await adapters.outbox
+          .status(connection)
+          .then(
+            ({ pending, stats, completions, held }) => [pending, stats, completions, held] as const,
+          )
+      : await Promise.all([
+          adapters.outbox.list(connection),
+          getOutboxStats(connection, adapters),
+          getCompletions(connection, adapters).catch(() => ({}) as Record<string, CompletionState>),
+          listHeldCaptures(connection, adapters).catch(() => [] as PendingCapture[]),
+        ]);
     if (!mounted.current) return;
     setPending(queue);
     setStats(outboxStats);
@@ -1060,16 +1067,34 @@ export function Inventory({
   });
 
   const refresh = useCallback(
-    (includeFailed = false) => {
-      if (running.current) return running.current;
+    function refresh(trigger: 'passive' | 'changed' | 'retry' = 'changed'): Promise<void> {
+      const includeFailed = trigger === 'retry';
+      if (queuedRefresh.current) {
+        queuedRefresh.current.includeFailed ||= includeFailed;
+        return queuedRefresh.current.done;
+      }
+      if (running.current) {
+        if (trigger === 'passive') return running.current;
+        // A pass may have already read the queue or started its snapshot before the change.
+        const done = running.current.then(() => {
+          const retry = queuedRefresh.current?.includeFailed;
+          queuedRefresh.current = null;
+          if (mounted.current) return refresh(retry ? 'retry' : 'changed');
+        });
+        queuedRefresh.current = { includeFailed, done };
+        return done;
+      }
       const work = async () => {
         setWorking(true);
         try {
           await refreshPendingState();
+          if (!mounted.current) return;
           const me = await adapters.transport.request<Me>(connection, paths.me);
+          if (!mounted.current) return;
           setOnline(true);
           const count = await syncOutbox(connection, adapters, { includeFailed });
           await refreshPendingState();
+          if (!mounted.current) return;
           const personal =
             me.personalLocationId && typeof me.profile?.hidePersonal === 'boolean'
               ? { id: me.personalLocationId, hide: me.profile.hidePersonal }
@@ -1081,10 +1106,12 @@ export function Inventory({
         } catch (error) {
           if (!mounted.current) return;
           if (isAuthRefusal(error) || (error instanceof ApiError && error.status === 403)) {
+            mounted.current = false;
             onSignOut('expired');
             return;
           }
           if (isRestoreEpochMismatch(error)) {
+            mounted.current = false;
             onSignOut('restored');
             return;
           }
@@ -1123,7 +1150,7 @@ export function Inventory({
     mounted.current = true;
     void readInventory(connection, adapters)
       .then((stored) => {
-        if (stored && mounted.current) display(stored);
+        if (stored && mounted.current && !cacheRef.current) display(stored);
       })
       .catch(() => {});
     void adapters.outbox
@@ -1135,18 +1162,27 @@ export function Inventory({
     void readLastAddDestination(connection, adapters).then((saved) => {
       if (saved && mounted.current) setLastAdded((current) => current ?? saved);
     });
-    void refresh();
+    void refresh('passive');
+    let active = true;
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
     const now = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (!active || document.visibilityState !== 'visible' || scheduled || running.current) return;
+      scheduled = setTimeout(() => {
+        scheduled = undefined;
+        if (active && document.visibilityState === 'visible' && mounted.current)
+          void refresh('passive');
+      }, 150);
     };
     window.addEventListener('online', now);
     document.addEventListener('visibilitychange', now);
-    const appStateListener = adapters.lifecycle.onAppStateChange(({ active }) => {
-      if (active) void refresh();
+    const appStateListener = adapters.lifecycle.onAppStateChange((state) => {
+      active = state.active;
+      if (active) now();
     });
     const interval = setInterval(now, 45_000);
     return () => {
       mounted.current = false;
+      clearTimeout(scheduled);
       window.removeEventListener('online', now);
       document.removeEventListener('visibilitychange', now);
       void appStateListener.then((remove) => remove()).catch(() => {});
@@ -1435,7 +1471,7 @@ export function Inventory({
               variant="secondary"
               size="small"
               isPending={working}
-              onPress={() => void refresh(true)}
+              onPress={() => void refresh('retry')}
             >
               <Trans>Retry sync</Trans>
             </Button>
@@ -1866,7 +1902,7 @@ export function Inventory({
               onLabels={() => pushScreen({ kind: 'labelSheets' })}
               onReview={() => pushScreen({ kind: 'batches' })}
               onOpen={open}
-              onRetry={() => void refresh(true)}
+              onRetry={() => void refresh('retry')}
               onSettings={() => pushScreen({ kind: 'settings' })}
               findName={savedFindTarget?.name}
               onFind={() => savedFindTarget && pushScreen({ kind: 'find', box: savedFindTarget })}
@@ -2171,7 +2207,7 @@ export function Inventory({
           action="identify"
           onOpen={(target) => {
             open(target);
-            if (online) void refresh();
+            if (online) void refresh('passive');
           }}
           onClose={goBack}
           onProgram={canWrite ? () => pushScreen({ kind: 'nfcTarget' }) : undefined}

@@ -40,10 +40,15 @@ function toEntry(row: SyncOpRow): QueueEntry {
 }
 
 export class NativeSyncQueue implements SendStore {
+  readonly markSent?: SendStore['markSent'];
+
   constructor(
     private readonly connection: Connection,
     private readonly adapters: PlatformAdapters,
-  ) {}
+  ) {
+    const mark = this.rows.markSent?.bind(this.rows);
+    if (mark) this.markSent = async (seqs) => (await mark(this.connection, seqs)).map(toEntry);
+  }
 
   private get rows() {
     return this.adapters.outbox.syncQueue;
@@ -108,6 +113,7 @@ export class NativeSyncQueue implements SendStore {
 
   /** A new sync run may find the server updated: blocked ops become pending again. */
   async unblock(): Promise<void> {
+    if (this.rows.unblock) return this.rows.unblock(this.connection);
     const blocked = (await this.entries()).filter((e) => e.state === 'blocked').map((e) => e.seq);
     if (blocked.length) await this.setState(blocked, 'pending');
   }

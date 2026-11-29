@@ -53,6 +53,29 @@ final class OutboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testStatusKeepsPendingHeldAndCompletionScopes() throws {
+        let root = try scratch()
+        let pending = try preparedCapture(in: root)
+        let finished = try preparedCapture(in: root)
+        let store = try Outbox(root: root)
+        let current = "https://kept.example.com|account|later-epoch"
+        let unrelated = "https://kept.example.com|another-account|later-epoch"
+        try store.complete(context: context, id: finished.id)
+        try store.saveCache(context: context, contents: "é")
+
+        let status = try store.status(context: context)
+        XCTAssertEqual(status.pending.map(\.capture), [pending])
+        XCTAssertEqual(status.stats, StorageStats(pendingCount: 1, pendingBytes: 6, cacheBytes: 2))
+        XCTAssertEqual(status.completions, [finished.id: .synced])
+        XCTAssertTrue(status.held.isEmpty)
+
+        let later = try store.status(context: current)
+        XCTAssertTrue(later.pending.isEmpty)
+        XCTAssertTrue(later.completions.isEmpty)
+        XCTAssertEqual(later.held.map(\.capture), [pending])
+        XCTAssertTrue(try store.status(context: unrelated).held.isEmpty)
+    }
+
     func testPersistsOriginalAndQueueAcrossReopenAndScopesEveryRead() throws {
         let root = try scratch()
         let saved = try preparedCapture(in: root)
@@ -220,7 +243,7 @@ final class OutboxTests: XCTestCase {
         let root = try scratch()
         let old = try Outbox(root: root)
         let original = """
-            {"asOf":"old","personal":{"id":"home","hide":true},"types":[{"id":"type"}],
+            {"asOf":"old","personal":{"id":"home","hide":true},"types":[{"id":"type"}],"typesHash":"v1",
              "places":[{"id":"room"}],"things":[{"id":"item"}],"codes":[],"legacyCodes":[],
              "details":{"item":{"id":"item","notes":null,"attachments":[{"name":"Résumé.pdf"}]}}}
             """
@@ -231,7 +254,7 @@ final class OutboxTests: XCTestCase {
         let raw = try XCTUnwrap(reopened.inventoryRefreshCache(context: context))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? NSDictionary)
         let expected = """
-            {"personal":{"id":"home","hide":true},"types":[{"id":"type"}],"tags":null,
+            {"personal":{"id":"home","hide":true},"types":[{"id":"type"}],"typesHash":"v1","tags":null,"tagsHash":null,
              "details":{"item":{"id":"item","notes":null,"attachments":[{"name":"Résumé.pdf"}]}}}
             """
         XCTAssertEqual(fields, try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary)

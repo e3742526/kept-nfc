@@ -55,6 +55,13 @@ public struct StorageStats: Codable, Equatable {
     }
 }
 
+public struct OutboxStatus: Encodable {
+    public let pending: [OutboxEntry]
+    public let stats: StorageStats
+    public let completions: [String: CompletionState]
+    public let held: [OutboxEntry]
+}
+
 public enum OutboxError: LocalizedError, Equatable {
     case invalid, storage, storageFull, missing
 
@@ -485,7 +492,9 @@ public final class Outbox {
                 SELECT json_object(
                     'personal', json_extract(contents, '$.personal'),
                     'types', json_extract(contents, '$.types'),
+                    'typesHash', json_extract(contents, '$.typesHash'),
                     'tags', json_extract(contents, '$.tags'),
+                    'tagsHash', json_extract(contents, '$.tagsHash'),
                     'details', json_extract(contents, '$.details')
                 )
                 FROM cache WHERE context = ?
@@ -538,7 +547,21 @@ public final class Outbox {
     }
 
     public func stats(context: String) throws -> StorageStats {
+        try stats(context: context, entries: pending(context: context))
+    }
+
+    /// Read the UI's queue status together and derive its counters from the decoded entries.
+    public func status(context: String) throws -> OutboxStatus {
         let entries = try pending(context: context)
+        return OutboxStatus(
+            pending: entries,
+            stats: try stats(context: context, entries: entries),
+            completions: (try? completions(context: context)) ?? [:],
+            held: (try? heldEntries(current: context)) ?? []
+        )
+    }
+
+    private func stats(context: String, entries: [OutboxEntry]) throws -> StorageStats {
         let pendingBytes = entries.reduce(0) { sum, entry in
             sum + entry.capture.files.reduce(0) { $0 + $1.file.bytes }
         }

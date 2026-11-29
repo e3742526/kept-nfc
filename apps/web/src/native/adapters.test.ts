@@ -39,6 +39,31 @@ it('requests the inventory projection only for refresh reads', async () => {
   expect(native.outbox).toHaveBeenNthCalledWith(2, { context: connection.id, action: 'cached' });
 });
 
+it('reads pending state and marks outgoing rows through one bridge call each', async () => {
+  const status = {
+    pending: [],
+    stats: { pendingCount: 0, pendingBytes: 0, cacheBytes: 42 },
+    completions: { 'capture-1': 'synced' },
+    held: [],
+  };
+  const row = { seq: 2, capture: 'capture-2', idempotencyKey: 'key', state: 'sent', item: '{}' };
+  vi.mocked(native.outbox).mockClear();
+  vi.mocked(native.outbox)
+    .mockResolvedValueOnce({ data: JSON.stringify(status) })
+    .mockResolvedValueOnce({ rows: [row] })
+    .mockResolvedValueOnce({});
+  await expect(capacitorAdapters.outbox.status?.(connection)).resolves.toEqual(status);
+  await expect(capacitorAdapters.outbox.syncQueue.markSent?.(connection, [2])).resolves.toEqual([
+    row,
+  ]);
+  await capacitorAdapters.outbox.syncQueue.unblock?.(connection);
+  expect(vi.mocked(native.outbox).mock.calls).toEqual([
+    [{ context: connection.id, action: 'status' }],
+    [{ context: connection.id, action: 'queueMarkSent', seqs: '[2]' }],
+    [{ context: connection.id, action: 'queueUnblock' }],
+  ]);
+});
+
 it('parses the body of native photo details and propagates HTTP errors', async () => {
   const details = { name: { value: 'Winter Box', confidence: 0.9 } };
   vi.mocked(native.photoServerAI)

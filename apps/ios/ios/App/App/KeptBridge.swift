@@ -716,6 +716,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     @MainActor lazy var photoPicker = KeptPhotoPicker()
     @MainActor var selectingPhotos = false
     @MainActor private var visualUploads: [UUID: Task<(Data, HTTPURLResponse), Error>] = [:]
+    @MainActor private lazy var sessionTransfers = SessionTransfers()
     @MainActor private var nfc: KeptNFC?
     /// An inspect or write still looking up the label address, before the reader exists.
     @MainActor private var pendingScan: (token: UUID, call: CAPPluginCall)?
@@ -986,6 +987,9 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 case "list":
                     let queue = try store.pending(context: context)
                     return ["data": String(decoding: try JSONEncoder().encode(queue), as: UTF8.self)]
+                case "status":
+                    let status = try store.status(context: context)
+                    return ["data": String(decoding: try JSONEncoder().encode(status), as: UTF8.self)]
                 case "failed":
                     guard let id = call.getString("id"), let reason = call.getString("reason"), reason.count <= 100
                     else { throw KeptNativeError.invalidRequest }
@@ -1048,12 +1052,18 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                         context: context, capture: capture, ops: ops.map { ($0.idempotencyKey, $0.item) }
                     )
                     return ["data": String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)]
-                case "queueList", "queueListByCapture":
+                case "queueList", "queueListByCapture", "queueMarkSent":
                     let rows: [SyncOpRow]
-                    if call.getString("action") == "queueListByCapture" {
+                    switch call.getString("action") {
+                    case "queueListByCapture":
                         guard let capture = call.getString("capture") else { throw KeptNativeError.invalidRequest }
                         rows = try store.syncOps(context: context, capture: capture)
-                    } else {
+                    case "queueMarkSent":
+                        guard let raw = call.getString("seqs"), raw.utf8.count <= 4_096
+                        else { throw KeptNativeError.invalidRequest }
+                        let seqs = try JSONDecoder().decode([Int].self, from: Data(raw.utf8))
+                        rows = try store.markSyncOpsSent(context: context, seqs: seqs)
+                    default:
                         rows = try store.syncOps(context: context)
                     }
                     return ["rows": rows.map { row -> JSObject in
@@ -1064,6 +1074,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                         if let result = row.result { entry["result"] = result }
                         return entry
                     }]
+                case "queueUnblock":
+                    try store.unblockSyncOps(context: context)
                 case "queueSetState":
                     guard let raw = call.getString("seqs"), let state = call.getString("state"),
                           raw.utf8.count <= 4_096
@@ -1105,7 +1117,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func uploadOriginal(_ call: CAPPluginCall) {
-        run(call) {
+        runTransfer(call) {
             let connection = try self.requireConnection(call)
             guard let id = call.getString("id"), let file = call.getString("file"),
                   let location = call.getString("location"), UUID(uuidString: location) != nil
@@ -1117,6 +1129,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 }
                 return try store.original(context: connection.id, draft: id, file: file)
             }
+            try Task.checkCancellation()
             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
             let isPlacePhoto = stagedPhotoMime != nil || call.getBool("placePhoto") == true
             let fileClass = isPlacePhoto ? "photo" : (original.file.role == "photo" ? "evidence" : "document")
@@ -1128,10 +1141,12 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             request.setValue(original.sha256, forHTTPHeaderField: "X-Kept-Sha256")
             request.setValue(String(original.file.bytes), forHTTPHeaderField: "Content-Length")
             let (data, response) = try await KeptHTTP.send(request, original: url)
+            try Task.checkCancellation()
             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
             if (200..<300).contains(response.statusCode), original.file.role == "photo" {
                 // The original remains usable even if the server cannot accept its display.
                 try? await self.uploadPhotoDisplay(connection, original: url, response: data)
+                try Task.checkCancellation()
                 guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
             }
             call.resolve(["status": response.statusCode, "body": String(decoding: data, as: UTF8.self)])
@@ -1146,6 +1161,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         else { return }
         try await KeptPhotos.jpeg(original, interactive: false) { url, size in
             let hash = try await PhotoWork.shared.run(interactive: false) { try PhotoProcessor.sha256(url) }
+            try Task.checkCancellation()
             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
             let path = "/api/v1/files/\(file.id.uuidString.lowercased())/display"
             var request = try KeptHTTP.request(connection.origin, path: path, method: "PUT", connection: connection)
@@ -1287,7 +1303,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func openMedia(_ call: CAPPluginCall) {
-        run(call) {
+        runTransfer(call) {
             let connection = try self.requireConnection(call)
             let thing = call.getString("thing")
             if let thing, !thing.isEmpty, UUID(uuidString: thing) == nil {
@@ -1304,11 +1320,14 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data("{\"variant\":\"\(variant)\"}".utf8)
             let (data, response) = try await KeptHTTP.send(request)
+            try Task.checkCancellation()
+            guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
             struct Link: Decodable { let url: String }
             guard response.statusCode == 200 else { throw KeptNativeError.invalidRequest }
             let link = try JSONDecoder().decode(Link.self, from: data)
             let downloaded = try await KeptHTTP.downloadMedia(link.url, from: connection.origin)
             defer { try? FileManager.default.removeItem(at: downloaded) }
+            try Task.checkCancellation()
             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
 
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kept-preview-\(UUID())", isDirectory: true)
@@ -1430,6 +1449,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func cancelSessionWork() {
+        sessionTransfers.cancelAll()
         finishPendingScan(status: "cancelled")
         for task in visualUploads.values { task.cancel() }
         nfc?.cancel()
@@ -1740,6 +1760,17 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             catch let error as NiimbotError { call.reject("Bluetooth printer operation failed.", "niimbot_" + error.rawValue) }
             catch let error as URLError { call.reject("Could not connect to SheepKeep.", "network", error) }
             catch { call.reject(error.localizedDescription) }
+        }
+    }
+
+    private func runTransfer(_ call: CAPPluginCall, operation: @escaping @MainActor () async throws -> Void) {
+        run(call) {
+            do {
+                try await self.sessionTransfers.run(operation)
+            } catch is CancellationError {
+                // Match URLSession cancellation so replay leaves the capture eligible for retry.
+                throw URLError(.cancelled)
+            }
         }
     }
 }

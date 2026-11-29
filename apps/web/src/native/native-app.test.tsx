@@ -1142,6 +1142,93 @@ async function openWinterBox(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('KeptPhone mobile workflows', () => {
+  it('coalesces native activation, visibility and online events into one inventory refresh', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const request = vi.spyOn(env.adapters.transport, 'request');
+    env.renderApp();
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter(([, path]) => path.startsWith(capturePaths.syncSnapshot)),
+      ).toHaveLength(1),
+    );
+    vi.useFakeTimers();
+    try {
+      await act(async () => env.emitAppState(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('online'));
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      expect(request.mock.calls.filter(([, path]) => path === paths.me)).toHaveLength(2);
+      expect(
+        request.mock.calls.filter(([, path]) => path.startsWith(capturePaths.syncSnapshot)),
+      ).toHaveLength(2);
+      await act(async () => {
+        env.emitAppState(false);
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(45_000);
+      });
+      expect(request.mock.calls.filter(([, path]) => path === paths.me)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('replays a capture saved while an older inventory refresh is awaiting its snapshot', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    await loadInventory(connection, env.adapters);
+    const transport = env.adapters.transport.request;
+    const snapshotStarted = Promise.withResolvers<void>();
+    const finishSnapshot = Promise.withResolvers<void>();
+    let heldSnapshot = false;
+    env.adapters.transport.request = async <T,>(
+      context: Connection,
+      path: string,
+      options?: NativeRequestOptions,
+    ) => {
+      const response = await transport<T>(context, path, options);
+      if (!heldSnapshot && path.startsWith(capturePaths.syncSnapshot)) {
+        heldSnapshot = true;
+        snapshotStarted.resolve();
+        await finishSnapshot.promise;
+      }
+      return response;
+    };
+    const user = userEvent.setup();
+    env.renderApp();
+    try {
+      await snapshotStarted.promise;
+      await openAddFromHome(user);
+      await user.type(await screen.findByRole('textbox', { name: 'Description' }), 'New drill');
+      await saveNewItem(user);
+      await screen.findByText('Saved on device.');
+      const [pending] = await env.adapters.outbox.list(connection);
+      expect(pending).toBeDefined();
+      await act(async () => finishSnapshot.resolve());
+      await waitFor(() =>
+        expect(env.serverThings.get(pending?.capture.id ?? '')?.name).toBe('New drill'),
+      );
+      await waitFor(async () => expect(await env.adapters.outbox.list(connection)).toEqual([]));
+    } finally {
+      finishSnapshot.resolve();
+    }
+  });
+
   it('saves Lost and Found photos and notes offline without a code and syncs the record', async () => {
     const origin = 'https://kept.example.com';
     const connection = {
@@ -1472,8 +1559,8 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
 
     await openWinterBox(user);
-    await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
-    await user.click(screen.getByText('Thermal printing', { selector: 'summary' }));
+    await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
+    await user.click(await screen.findByText('Thermal printing', { selector: 'summary' }));
     await user.click(await screen.findByText('Advanced label tools', { selector: 'summary' }));
     const current = screen.getByRole('textbox', { name: 'Current label code or URL' });
     expect(current).toHaveValue('7KQ4MZ');
@@ -2905,7 +2992,7 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: 'Places' }));
-    await user.type(screen.getByRole('textbox', { name: 'Search places' }), 'adapters');
+    await user.type(await screen.findByRole('textbox', { name: 'Search places' }), 'adapters');
     expect(await screen.findByRole('button', { name: /^Electrical shelf/ })).toBeInTheDocument();
     expect(screen.queryByText(/Direct items/)).toBeNull();
     expect(liveReads).toHaveBeenCalled();

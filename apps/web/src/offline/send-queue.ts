@@ -24,6 +24,8 @@ export type SendStore = Pick<
   SyncStore,
   'entries' | 'unuploadedSeqs' | 'setState' | 'settle' | 'clearOutdated'
 > & {
+  /** Durably marks the selection and returns only its surviving sent entries, in queue order. */
+  markSent?(seqs: number[]): Promise<QueueEntry[]>;
   settleMany?(results: SyncOpResult[]): Promise<void>;
   addNotice(notice: Omit<SyncNotice, 'id' | 'at'>): Promise<void>;
 };
@@ -96,13 +98,15 @@ export async function sendQueue(
       const blocked = all.some((e) => e.state === 'blocked');
       return blocked ? (opts.blockedCode?.() ?? 'client_outdated') : null;
     }
-    await store.setState(
-      send.map((e) => e.seq),
-      'sent',
-    );
-    // Re-read: an op taken back ("Undo this batch", `unqueue`) before it was marked is gone.
-    const marked = new Set(send.map((e) => e.seq));
-    send = (await store.entries()).filter((e) => marked.has(e.seq) && e.state === 'sent');
+    const selected = send.map((e) => e.seq);
+    if (store.markSent) {
+      send = await store.markSent(selected);
+    } else {
+      await store.setState(selected, 'sent');
+      // An op taken back ("Undo this batch", `unqueue`) before marking is gone.
+      const marked = new Set(selected);
+      send = (await store.entries()).filter((e) => marked.has(e.seq) && e.state === 'sent');
+    }
     if (send.length === 0) continue;
     const seqs = send.map((e) => e.seq);
     let res: SyncOpsResponse;

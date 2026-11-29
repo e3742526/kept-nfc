@@ -34,7 +34,9 @@ export type InventoryCache = {
   personal?: { id: string; hide: boolean };
   locations: SnapLocation[];
   types: SnapType[];
+  typesHash?: string;
   tags?: SnapTag[];
+  tagsHash?: string;
   places: SnapPlace[];
   pendingPlaceIds?: string[];
   things: SnapThing[];
@@ -272,20 +274,40 @@ export async function loadInventory(
 ): Promise<InventoryCache> {
   const raw = await adapters.outbox.cached(connection, 'inventoryRefresh');
   const old = raw
-    ? (JSON.parse(raw) as Pick<InventoryCache, 'personal' | 'types' | 'tags' | 'details'>)
+    ? (JSON.parse(raw) as Pick<
+        InventoryCache,
+        'personal' | 'types' | 'typesHash' | 'tags' | 'tagsHash' | 'details'
+      >)
     : undefined;
   const places = new Map<string, SnapPlace>();
   const things = new Map<string, SnapThing>();
   const codes = new Map<string, SnapCode>();
   const legacyCodes = new Map<string, SnapLegacyCode>();
   const removedPlaces = new Set<string>();
+  let types = old?.types ?? [];
+  let tags = old?.tags ?? [];
+  let typesHash = Array.isArray(old?.types) ? (old.typesHash ?? undefined) : undefined;
+  let tagsHash = Array.isArray(old?.tags) ? (old.tagsHash ?? undefined) : undefined;
   let cursor: string | undefined;
 
   for (let round = 0; round < 200; round++) {
     const page: SnapshotPage = await adapters.transport.request(
       connection,
-      `${capturePaths.syncSnapshot}${qs({ cursor, limit: 1000 })}`,
+      `${capturePaths.syncSnapshot}${qs({ cursor, limit: 1000, typesHash, tagsHash })}`,
     );
+    // The server can send just the hash when it matches the list we already have.
+    if (page.types.items) {
+      types = page.types.items;
+      typesHash = page.types.hash;
+    } else if (page.types.hash !== typesHash) {
+      typesHash = undefined;
+    }
+    if (page.tags?.items) {
+      tags = page.tags.items;
+      tagsHash = page.tags.hash;
+    } else if (page.tags?.hash !== tagsHash) {
+      tagsHash = undefined;
+    }
     const visible = new Set(page.locations.map((location) => location.id));
     for (const place of page.changes.places) {
       if (place.deleted) {
@@ -330,8 +352,10 @@ export async function loadInventory(
         truncated: page.truncated === true,
         personal: (personal === undefined ? old?.personal : personal) ?? undefined,
         locations: page.locations,
-        types: page.types.items ?? old?.types ?? [],
-        tags: page.tags?.items ?? old?.tags ?? [],
+        types,
+        typesHash,
+        tags,
+        tagsHash,
         places: inScope(places.values()),
         things: inScope(things.values()),
         codes: inScope(codes.values()),

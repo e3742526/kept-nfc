@@ -55,6 +55,13 @@ export type PlatformTransport = {
   ): Promise<FileView>;
 };
 
+export type OutboxStatus = {
+  pending: PendingCapture[];
+  stats: StorageStats;
+  completions: Record<string, CompletionState>;
+  held: PendingCapture[];
+};
+
 export type PlatformOutbox = {
   stage(
     connection: Connection,
@@ -75,6 +82,7 @@ export type PlatformOutbox = {
   listHeld(connection: Connection): Promise<PendingCapture[]>;
   discardHeld(connection: Connection, heldContext: string, id: string): Promise<void>;
   stats(connection: Connection): Promise<StorageStats>;
+  status?(connection: Connection): Promise<OutboxStatus>;
   cached(connection: Connection, projection?: 'inventoryRefresh'): Promise<string | undefined>;
   saveCache(connection: Connection, data: string): Promise<void>;
   getValue(connection: Connection, key: string): Promise<string | undefined>;
@@ -93,6 +101,8 @@ export type PlatformSyncQueue = {
   ): Promise<SyncOpRow[]>;
   list(connection: Connection): Promise<SyncOpRow[]>;
   listByCapture?(connection: Connection, capture: string): Promise<SyncOpRow[]>;
+  markSent?(connection: Connection, seqs: number[]): Promise<SyncOpRow[]>;
+  unblock?(connection: Connection): Promise<void>;
   settleBatch?(
     connection: Connection,
     answers: { key: string; state: string; result: string }[],
@@ -467,6 +477,11 @@ export const capacitorAdapters: PlatformAdapters = {
       const { data } = await callOutbox(connection, 'list');
       return data ? (JSON.parse(data) as PendingCapture[]) : [];
     },
+    async status(connection) {
+      const { data } = await callOutbox(connection, 'status');
+      if (!data) throw new Error('Missing outbox status');
+      return JSON.parse(data) as OutboxStatus;
+    },
     async failed(connection, id, reason) {
       await callOutbox(connection, 'failed', { id, reason });
     },
@@ -533,6 +548,16 @@ export const capacitorAdapters: PlatformAdapters = {
       async listByCapture(connection, capture) {
         const { rows } = await callOutbox(connection, 'queueListByCapture', { capture });
         return rows ?? [];
+      },
+      async markSent(connection, seqs) {
+        const { rows } = await callOutbox(connection, 'queueMarkSent', {
+          seqs: JSON.stringify(seqs),
+        });
+        if (!rows) throw new Error('Missing marked sync operations');
+        return rows;
+      },
+      async unblock(connection) {
+        await callOutbox(connection, 'queueUnblock');
       },
       async settleBatch(connection, answers) {
         await callOutbox(connection, 'queueSettleBatch', { answers });

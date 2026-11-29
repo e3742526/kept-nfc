@@ -37,6 +37,50 @@ const connection: Connection = {
   epoch: 'epoch-1',
 };
 
+it('negotiates once per successful replay pass and checks each payload version', async () => {
+  const capabilities = vi.fn(() => ({
+    contractVersion: 1,
+    capturePayloadVersions: [2],
+    account: connection.account,
+    epoch: connection.epoch,
+  }));
+  const request = vi.fn(async (_conn: Connection, path: string, options?: NativeRequestOptions) => {
+    if (path !== capturePaths.syncOps) throw new Error(`Unexpected path ${path}`);
+    const { ops } = options?.body as {
+      ops: { clientId: string; idempotencyKey: string; payloadVersion: number }[];
+    };
+    return {
+      results: ops.map((op) => ({
+        clientId: op.clientId,
+        idempotencyKey: op.idempotencyKey,
+        outcome: 'applied',
+        entity: { type: 'thing', id: op.clientId },
+      })),
+    };
+  });
+  const { adapters, captures } = makeInMemoryAdapters({
+    capabilities,
+    request: request as PlatformAdapters['transport']['request'],
+  });
+  const locationId = newId();
+  await saveOnPhone(connection, { name: 'First', locationId }, [], adapters);
+  await saveOnPhone(connection, { name: 'Second', locationId }, [], adapters);
+  // A newer payload that the same reply does not authorize remains pending.
+  const held = await saveOnPhone(
+    connection,
+    { name: 'Unsupported', locationId, skipServerSuggestions: true },
+    [],
+    adapters,
+  );
+  expect(await syncOutbox(connection, adapters)).toBe(2);
+  expect(capabilities).toHaveBeenCalledTimes(1);
+  expect(captures.get(held)?.failure).toBe('compatibility_hold');
+  expect(request).toHaveBeenCalledTimes(2);
+  await saveOnPhone(connection, { name: 'Next pass', locationId }, [], adapters);
+  expect(await syncOutbox(connection, adapters)).toBe(1);
+  expect(capabilities).toHaveBeenCalledTimes(2);
+});
+
 it('preserves an offline replacement and its original when the cached version conflicts', async () => {
   const placeId = newId();
   const locationId = newId();

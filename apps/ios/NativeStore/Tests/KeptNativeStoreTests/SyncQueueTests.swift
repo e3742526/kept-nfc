@@ -63,6 +63,33 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertThrowsError(try store.enqueueSyncOps(context: context, capture: "not-a-uuid", ops: [("y", "{}")]))
     }
 
+    func testMarkSentReturnsOnlyLiveSelectedRowsInQueueOrder() throws {
+        let (store, root) = try outbox()
+        let rows = try store.enqueueSyncOps(context: context, capture: capture(), ops: [
+            ("first", #"{"frozen":true}"#), ("removed", "{}"), ("answered", "{}"),
+            ("blocked", "{}"), ("last", "{}"), ("unselected", "{}"),
+        ])
+        let otherContext = "https://kept.example.com|account|different-epoch"
+        let other = try store.enqueueSyncOps(context: otherContext, capture: capture(), ops: [("first", "{}")])[0]
+        _ = try store.unqueueSyncOps(context: context, idempotencyKeys: ["removed"])
+        try store.settleSyncOp(context: context, idempotencyKey: "answered", state: "applied", result: "{}")
+        try store.setSyncOpState(context: context, seqs: [rows[3].seq], state: "blocked")
+        try store.setSyncOpState(context: otherContext, seqs: [other.seq], state: "blocked")
+
+        let seqs = Array(rows.prefix(5).map(\.seq).reversed()) + [other.seq]
+        let sent = try store.markSyncOpsSent(context: context, seqs: seqs)
+        XCTAssertEqual(sent.map(\.idempotencyKey), ["first", "last"])
+        XCTAssertEqual(sent.map(\.state), ["sent", "sent"])
+        XCTAssertEqual(sent.first?.item, rows.first?.item)
+        XCTAssertEqual(try Outbox(root: root).markSyncOpsSent(context: context, seqs: seqs), sent)
+        XCTAssertThrowsError(try store.markSyncOpsSent(context: context, seqs: []))
+        XCTAssertThrowsError(try store.markSyncOpsSent(context: context, seqs: Array(repeating: rows[5].seq, count: 101)))
+
+        try store.unblockSyncOps(context: context)
+        XCTAssertEqual(try store.syncOps(context: context).map(\.state), ["sent", "applied", "pending", "sent", "pending"])
+        XCTAssertEqual(try store.syncOps(context: otherContext).first?.state, "blocked")
+    }
+
     func testAnswersAreFinalAndOnlyUnsentOpsAreTakenBack() throws {
         let (store, _) = try outbox()
         let id = capture()

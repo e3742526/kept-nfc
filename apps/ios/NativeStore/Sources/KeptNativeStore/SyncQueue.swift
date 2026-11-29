@@ -113,6 +113,27 @@ extension Outbox {
         )
     }
 
+    /// Marks and returns just the selected rows that can still go. A row taken back or
+    /// answered since selection can't be sent. The checkpoint commits before the bridge replies.
+    public func markSyncOpsSent(context: String, seqs: [Int]) throws -> [SyncOpRow] {
+        guard validContext(context), !seqs.isEmpty, seqs.count <= Self.syncBatchLimit
+        else { throw OutboxError.invalid }
+        let placeholders = Array(repeating: "?", count: seqs.count).joined(separator: ", ")
+        return try transaction {
+            try query("""
+                UPDATE sync_ops SET state = 'sent'
+                WHERE context = ? AND seq IN (\(placeholders)) AND state IN ('pending', 'sent')
+                RETURNING \(Self.syncColumns)
+                """, [context] + seqs.map(String.init), map: syncRow).sorted { $0.seq < $1.seq }
+        }
+    }
+
+    /// A later replay may find a server upgrade. Preserve every other row and its frozen item.
+    public func unblockSyncOps(context: String) throws {
+        guard validContext(context) else { throw OutboxError.invalid }
+        try sql("UPDATE sync_ops SET state = 'pending' WHERE context = ? AND state = 'blocked'", [context])
+    }
+
     /// Moves ops between the unanswered states. Answers go through `settleSyncOp`.
     public func setSyncOpState(context: String, seqs: [Int], state: String) throws {
         guard validContext(context), let next = SyncOpState(rawValue: state),
