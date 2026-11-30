@@ -1,9 +1,11 @@
 import {
   AMOUNT_STRING,
   builtinType,
+  CONDITIONS,
   type DeviceItemLookup,
   newId,
   normalize,
+  type SnapType,
   TAG_LIMITS,
 } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
@@ -41,8 +43,10 @@ import {
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { CreateRegistryResult, Page, Tag, TypeDetail } from '@/api/inventory/types';
 import { QueueLabelButton } from '@/components/labels/queue-label-button';
+import { useConditionLabels } from '@/components/things/labels';
 import { useTypeName } from '@/components/things/names';
 import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
 import { useConfirm } from '@/components/ui/confirm';
 import { inputClass } from '@/components/ui/field';
 import { Select, SelectItem } from '@/components/ui/select';
@@ -67,6 +71,7 @@ import {
   detailRowsFor,
   leadSuggestion,
   lookupRows,
+  suggestedPhotoType,
 } from './capture-details';
 import { CategoryPicker, equivalentCategory } from './category-picker';
 import { CustomFieldEditor, nativeCustomPatch } from './custom-fields';
@@ -82,6 +87,7 @@ import { type ItemLabel, ItemLabelPicker } from './item-label';
 import {
   destinationForNfcDraft,
   findNfcDraft,
+  type ItemDetailsDraft,
   type NfcCaptureDraft,
   updateNfcDraft,
 } from './nfc-capture-draft';
@@ -145,6 +151,7 @@ export function CaptureForm({
   leaveRef,
   onClose,
   onSave,
+  onFinish,
   onAdded,
   onReview,
   onOpen,
@@ -176,6 +183,7 @@ export function CaptureForm({
   leaveRef: Ref<() => Promise<boolean>>;
   onClose: () => void;
   onSave: () => void;
+  onFinish: () => void;
   /** An item was saved into this place or box (not photos or documents for a record). */
   onAdded?: (destination: Destination) => void;
   onReview?: (id: string) => void;
@@ -185,7 +193,8 @@ export function CaptureForm({
   /** Shown right under the header (the Add tab's Item | Box switch). */
   headerExtra?: ReactNode;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const conditions = useConditionLabels();
   const assistReasonId = useId();
   const adapters = usePlatform();
   const printQueue = useNativePrintQueue(connection);
@@ -207,13 +216,17 @@ export function CaptureForm({
   // Details open on arrival when a blank NFC tag scanned on the way here waits to be written.
   const [detailsOpen, setDetailsOpen] = useState(!!blankTag);
   const descriptionRef = useRef<HTMLDivElement>(null);
-  // Set by a save: once the form is enabled again, focus returns to the description.
+  // After saving and continuing, focus returns to the description once it is enabled again.
   const refocusDescription = useRef(false);
   const [tags, setTags] = useState<string[]>(initialNfcDraft?.tags ?? []);
   const [intent, setIntent] = useState<'record' | 'add'>(initialNfcDraft?.intent ?? 'record');
+  const draftDefaults = useRef({ intent, tags });
   const [batchId] = useState(newId);
   const [name, setName] = useState(initialNfcDraft?.name ?? initialName);
-  const [upc, setUpc] = useState(initialUpc);
+  const [upc, setUpc] = useState(initialNfcDraft?.scannedUpc ?? initialUpc);
+  const [itemDetails, setItemDetails] = useState<ItemDetailsDraft>(
+    () => initialNfcDraft?.itemDetails ?? (initialUpc ? { barcode: initialUpc } : {}),
+  );
   const [upcTagDecision, setUpcTagDecision] = useState<boolean>();
   const [typeId, setTypeId] = useState(initialNfcDraft?.typeId);
   const [typeDetail, setTypeDetail] = useState<TypeDetail>();
@@ -298,6 +311,8 @@ export function CaptureForm({
       destinationId: destination.id,
       name,
       note,
+      itemDetails,
+      scannedUpc: upc,
       quantity,
       tags,
       intent,
@@ -311,6 +326,7 @@ export function CaptureForm({
     customDraft,
     destination,
     intent,
+    itemDetails,
     label,
     name,
     nfcDraft,
@@ -319,6 +335,7 @@ export function CaptureForm({
     t,
     tags,
     typeId,
+    upc,
   ]);
   const previewUrlsRef = useRef<string[]>([]);
   const selectedAssets = useRef(new Map<string, NativePhoto>());
@@ -371,8 +388,21 @@ export function CaptureForm({
     // picker shelves a late reservation for the next item.
     if (busy) return false;
     if (nfcDraft) return true;
-    if (!name && !note && !quantity && !files.length && !tags.length && !label && !upc && !typeId)
-      return true;
+    const defaults = draftDefaults.current;
+    const categoriesChanged =
+      tags.length !== defaults.tags.length || tags.some((tag) => !defaults.tags.includes(tag));
+    const edited =
+      !!name.trim() ||
+      !!note.trim() ||
+      !!quantity ||
+      files.length > 0 ||
+      categoriesChanged ||
+      intent !== defaults.intent ||
+      !!label ||
+      !!upc ||
+      hasItemDetails ||
+      !!typeId;
+    if (!edited) return true;
     return confirm({
       title: t`Discard this draft?`,
       confirmLabel: t`Discard draft`,
@@ -395,8 +425,7 @@ export function CaptureForm({
     };
   }, [adapters, connection]);
 
-  // After a save the description is disabled until `busy` clears; focus it then, ready for the
-  // next item.
+  // The description is disabled until the save finishes.
   useEffect(() => {
     if (busy || !refocusDescription.current) return;
     refocusDescription.current = false;
@@ -405,12 +434,20 @@ export function CaptureForm({
 
   const quantityInvalid =
     quantity !== '' && (!AMOUNT_STRING.test(quantity) || Number(quantity) <= 0);
+  const hasItemDetails = Object.values(itemDetails).some((value) => value?.trim());
+  const manualUrl = itemDetails.manualUrl?.trim();
+  const invalidManualUrl =
+    !!manualUrl && (!/^https?:\/\/\S+$/i.test(manualUrl) || !URL.canParse(manualUrl));
 
   const canSave =
     destination &&
     (evidenceOnly
       ? files.length > 0
-      : !!name.trim() && !quantityInvalid && !invalidCustom.length && !customWaiting);
+      : !!name.trim() &&
+        !quantityInvalid &&
+        !invalidManualUrl &&
+        !invalidCustom.length &&
+        !customWaiting);
   // A label is claimed only in the location it was made for.
   const claimCode =
     !evidenceOnly && label && label.locationId === destination?.locationId ? label.code : undefined;
@@ -484,6 +521,8 @@ export function CaptureForm({
       verified: false,
       name,
       note,
+      itemDetails,
+      scannedUpc: upc,
       quantity,
       tags,
       intent,
@@ -520,6 +559,8 @@ export function CaptureForm({
     setDestination(target);
     setName(saved.name);
     setNote(saved.note);
+    setItemDetails(saved.itemDetails ?? {});
+    setUpc(saved.scannedUpc);
     setQuantity(saved.quantity);
     setTags(saved.tags);
     setIntent(saved.intent);
@@ -558,6 +599,12 @@ export function CaptureForm({
     return found.id;
   }
 
+  function changeType(next: string | undefined) {
+    if (next === typeId) return;
+    setTypeId(next);
+    setCustomDraft({});
+  }
+
   async function applyDetails(rows: readonly DetailRow[]) {
     if (busy) return;
     setBusy(true);
@@ -569,7 +616,10 @@ export function CaptureForm({
     const addedTags: string[] = [];
     for (const row of rows) {
       if (row.field === 'name') setName(row.value);
-      else if (row.field === 'quantity') setQuantity(row.value);
+      else if (row.field === 'type') {
+        changeType(row.typeId);
+        setDetailsOpen(true);
+      } else if (row.field === 'quantity') setQuantity(row.value);
       else if (row.field === 'custom') customUpdates[row.customKey] = row.value;
       else if (row.field === 'note') {
         const next = nextNote.trim() ? `${nextNote.trimEnd()}\n${row.value}` : row.value;
@@ -691,7 +741,17 @@ export function CaptureForm({
       if (!mounted.current) return;
       if (nfcDraft) {
         const originals = [...nfcDraft.originals, ...(await stageNfcFiles(nfcDraft.id, next))];
-        const updated = { ...nfcDraft, originals, name, note, quantity, tags, intent };
+        const updated = {
+          ...nfcDraft,
+          originals,
+          name,
+          note,
+          quantity,
+          tags,
+          intent,
+          itemDetails,
+          scannedUpc: upc,
+        };
         await updateNfcDraft(connection, adapters, nfcDraft.id, updated);
         setNfcDraft(updated);
       }
@@ -765,6 +825,7 @@ export function CaptureForm({
       !onReview ||
       nfcDraft ||
       upc ||
+      hasItemDetails ||
       typeId
     )
       return;
@@ -879,7 +940,7 @@ export function CaptureForm({
     setStatus(t`Saved on device.`);
   }
 
-  async function save() {
+  async function save(after: 'finish' | 'another') {
     if (busy || !canSave || !destination) return;
     setBusy(true);
     setStatus('');
@@ -905,7 +966,7 @@ export function CaptureForm({
           ...(firstPhoto ? { skipServerSuggestions: true } : {}),
           ...(note.trim() ? { note: note.trim() } : {}),
           ...(quantity ? { quantity } : {}),
-          ...(upc ? { barcode: upc } : {}),
+          ...(hasItemDetails ? { itemDetails } : {}),
           ...(typeId ? { typeId } : {}),
           ...(Object.keys(custom).length ? { custom } : {}),
           ...(claimCode ? { claimCode, ...nfcVerified } : {}),
@@ -925,20 +986,23 @@ export function CaptureForm({
       setNote('');
       setQuantity('');
       setUpc(undefined);
+      setItemDetails({});
       setUpcTagDecision(undefined);
       setTypeId(undefined);
       setCustomDraft({});
       // Action and categories stay for the next item: a bin is usually filled with similar things.
+      draftDefaults.current = { intent, tags };
       setFiles([]);
       if (nfcDraft && claimCode === nfcDraft.code) {
         void updateNfcDraft(connection, adapters, nfcDraft.id).catch(() => {});
         setNfcDraft(undefined);
       }
       clearLabel();
-      refocusDescription.current = isItem;
+      refocusDescription.current = after === 'another';
       setStatus(t`Saved on device.`);
       if (!evidenceOnly) added(destination);
-      onSave();
+      if (isItem && after === 'finish') onFinish();
+      else onSave();
     } catch (error) {
       setStatus(
         error instanceof StorageFullError
@@ -970,6 +1034,8 @@ export function CaptureForm({
   const showAssist = firstPhoto || (canLookUp && Boolean(name.trim() || upc));
   const photoLead = shownDetails ? leadSuggestion(shownDetails) : undefined;
   const lead = foundOnline?.name ? { ...photoLead, name: foundOnline.name } : photoLead;
+  const addTypeName = (type: SnapType) =>
+    typeName({ ...type, name: type.name === type.builtinKey ? null : type.name });
   const detailRows = lead
     ? detailRowsFor(
         lead,
@@ -978,6 +1044,17 @@ export function CaptureForm({
         online && !!captureLocation && captureLocation.role !== 'viewer',
       )
     : [];
+  if (photoLead && !typeId && cache) {
+    const suggestion = suggestedPhotoType(photoLead, cache.types);
+    if (suggestion) {
+      detailRows.push({
+        key: 'type',
+        field: 'type',
+        typeId: suggestion.id,
+        value: addTypeName(suggestion),
+      });
+    }
+  }
   if (foundOnline) {
     const nameRow = detailRows.find((row) => row.field === 'name');
     if (nameRow && foundOnline.name) nameRow.source = foundOnline.facts[0]?.source;
@@ -1080,7 +1157,7 @@ export function CaptureForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSave && !labelBusy) void save();
+          if (canSave && !labelBusy) void save('finish');
         }}
       >
         {isItem && upc && <p>{t`UPC: ${upc}`}</p>}
@@ -1124,6 +1201,7 @@ export function CaptureForm({
             onNew={(code, suggestedName) => {
               setScanningUpc(false);
               setUpc(code);
+              setItemDetails((current) => ({ ...current, barcode: code }));
               if (suggestedName && !name) setName(suggestedName);
             }}
           />
@@ -1267,6 +1345,7 @@ export function CaptureForm({
               onReview &&
               !nfcDraft &&
               !upc &&
+              !hasItemDetails &&
               !typeId
                 ? () => void reviewPhoto(shownDetails)
                 : undefined
@@ -1276,7 +1355,7 @@ export function CaptureForm({
         {isItem && firstPhoto && onReview && !shownDetails && (
           <Button
             variant="secondary"
-            isDisabled={busy || !destination || !!nfcDraft || !!upc || !!typeId}
+            isDisabled={busy || !destination || !!nfcDraft || !!upc || hasItemDetails || !!typeId}
             onPress={() => void reviewPhoto()}
           >
             <Trans>Review multiple items</Trans>
@@ -1481,7 +1560,7 @@ export function CaptureForm({
                   <Trans>Details</Trans>
                 </span>
                 <span className="text-small font-normal">
-                  <Trans>Action, category, quantity, notes and label</Trans>
+                  <Trans>Type, quantity, notes, and more</Trans>
                 </span>
               </span>
             </summary>
@@ -1512,25 +1591,23 @@ export function CaptureForm({
                 />
               )}
               {!!cache?.types.length && (
-                <Select
+                <Combobox
                   label={t`Type`}
+                  placeholder={t`Search types`}
+                  showsChoice
                   items={[
-                    { id: 'none', name: t`None` },
+                    { id: 'none', label: t`None` },
                     ...cache.types
                       .filter((entry) => !entry.isContainer)
-                      .map((entry) => ({ id: entry.id, name: typeName(entry) })),
+                      .map((entry) => ({ id: entry.id, label: addTypeName(entry) }))
+                      .sort((a, b) => a.label.localeCompare(b.label, i18n.locale)),
                   ]}
                   selectedKey={typeId ?? 'none'}
                   isDisabled={busy}
                   onSelectionChange={(key) => {
-                    const next = key && key !== 'none' ? String(key) : undefined;
-                    if (next === typeId) return;
-                    setTypeId(next);
-                    setCustomDraft({});
+                    if (key !== null) changeType(key === 'none' ? undefined : String(key));
                   }}
-                >
-                  {({ id, name }) => <SelectItem id={id}>{name}</SelectItem>}
-                </Select>
+                />
               )}
               <CustomFieldEditor
                 thing={customRecord}
@@ -1569,6 +1646,57 @@ export function CaptureForm({
                 </Label>
                 <TextArea className={inputClass} maxLength={500} rows={3} />
               </AriaTextField>
+              {(
+                [
+                  ['model', t`Model`, 120],
+                  ['serial', t`Serial number`, 100],
+                  ['barcode', t`Barcode`, 64],
+                  ['colour', t`Colour`, 60],
+                  ['manualUrl', t`Manual URL`, 2000],
+                ] as const
+              ).map(([key, label, maxLength]) => (
+                <TextField
+                  key={key}
+                  label={label}
+                  value={itemDetails[key] ?? ''}
+                  isDisabled={busy}
+                  isInvalid={key === 'manualUrl' && invalidManualUrl}
+                  errorMessage={
+                    key === 'manualUrl' && invalidManualUrl
+                      ? t`Enter a web address starting with https://.`
+                      : undefined
+                  }
+                  onChange={(value) => {
+                    setItemDetails((current) => ({ ...current, [key]: value }));
+                    if (key === 'barcode' && upc) {
+                      setUpc(undefined);
+                      setUpcTagDecision(undefined);
+                    }
+                  }}
+                  inputProps={{ maxLength, inputMode: key === 'manualUrl' ? 'url' : 'text' }}
+                />
+              ))}
+              <Select
+                label={t`Condition`}
+                selectedKey={itemDetails.condition ?? 'none'}
+                isDisabled={busy}
+                items={[
+                  { id: 'none', name: t`Unspecified` },
+                  ...CONDITIONS.map((id) => ({ id, name: conditions[id] })),
+                ]}
+                onSelectionChange={(key) =>
+                  setItemDetails((current) => ({
+                    ...current,
+                    condition: CONDITIONS.find((condition) => condition === key),
+                  }))
+                }
+              >
+                {(option) => (
+                  <SelectItem id={option.id} textValue={option.name}>
+                    {option.name}
+                  </SelectItem>
+                )}
+              </Select>
               {!upcTagDecision && labelPicker && (
                 <div className="grid gap-2">
                   <p className="m-0 text-small text-ink-2">
@@ -1589,13 +1717,24 @@ export function CaptureForm({
               onSelect={(list) => choose(list, 'photo')}
               onError={pickError}
               variant="secondary"
+              className="min-h-11"
               isDisabled={busy || labelBusy}
             >
               <Camera size={18} aria-hidden />
               <Trans>Add Picture</Trans>
             </PhotoTrigger>
             <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11"
+              isDisabled={!canSave || busy || labelBusy}
+              onPress={() => void save('another')}
+            >
+              <Trans>Save and add another</Trans>
+            </Button>
+            <Button
               type="submit"
+              className="col-span-2 min-h-11"
               aria-label={t`Save item`}
               isPending={busy}
               isDisabled={!canSave || labelBusy}

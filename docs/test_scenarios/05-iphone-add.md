@@ -22,11 +22,12 @@ been added yet. Add a synthetic photo to the Simulator Photos library. Use
    hint. Check that the destination is Unplaced or the default location.
 2. Tap **Change** and pick Cable box. Enter the first description, attach the
    photo with **Photos**, then open **Details**. Set **Action** to **Add
-   contents** and pick one category. Tap **Save item** once.
+   contents** and pick one category. Tap **Save and add another** once.
 3. Check that the status under the header says the item is saved, the form
    clears, focus returns to the description, and **Action** and the category
-   are still selected. Save the second item with its quantity, then check the
-   batch counts under the form.
+   are still selected. Check the batch counts under the form, then add the
+   second item with its quantity. Tap **Save** and verify that it returns to
+   Home without a discard prompt.
 4. Open TV unit from Browse without adding anything, then return to Home and
    choose **Add manually**. Terminate and relaunch the app and choose **Add
    with camera**, then cancel the camera or picker.
@@ -49,7 +50,8 @@ images. Quantities `0`, `-1`, `abc`, `1.2.3`, `1O` (letter O) and `2.5`.
 Descriptions of whitespace only, 300 characters, and
 `Playtest 🎄 décor زينة` with leading and trailing spaces.
 
-1. Tap **Save item** with an empty description, then with whitespace only.
+1. Check that **Save** and **Save and add another** are unavailable with an
+   empty description, then with whitespace only.
 2. Open **Details** and try each quantity with a valid description. Note
    which values are blocked while typing and which reach **Enter a quantity
    greater than zero.**
@@ -118,8 +120,8 @@ x5
    and Box switch. Reconnect, choose **Add box** and create the box with the
    contents above. Open it and compare each saved item with its line.
 2. Create a second box whose contents list has 51 lines. Count the saved items.
-3. Create a third box with **Create box and add items**. Add one item, then
-   use Back and check that it returns to that box.
+3. Create a third box with **Create box and add items**. Enter one item and
+   tap **Save**. Check that it returns to the new box.
 4. Optional: to test **Save contents**, stop the fixture just after the box is
    confirmed and before its contents sync.
 

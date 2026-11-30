@@ -2320,6 +2320,11 @@ export function Inventory({
           leaveRef={canLeaveCapture}
           onClose={goBack}
           onSave={savedLocally}
+          onFinish={() => {
+            goBack();
+            setStatus(t`Saved on device.`);
+            savedLocally();
+          }}
           onAdded={rememberAdded}
           onReview={(id) => pushScreen({ kind: 'photoReview', id })}
           onOpen={open}

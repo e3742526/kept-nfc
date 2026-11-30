@@ -1,4 +1,4 @@
-import { type DeviceItemLookup, normalize } from '@kept/shared';
+import { type DeviceItemLookup, normalize, type SnapType } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Check } from 'lucide-react';
@@ -23,6 +23,7 @@ export type DetailRow = {
   source?: string;
 } & (
   | { field: 'name' | 'quantity' | 'note' }
+  | { field: 'type'; typeId: string }
   | { field: 'category'; tag?: Category }
   | { field: 'custom'; customKey: string; label: string }
 );
@@ -41,6 +42,18 @@ export function leadSuggestion(items: readonly PhotoSuggestion[]): PhotoSuggesti
       !best || (item.evidence?.length ?? 0) > (best.evidence?.length ?? 0) ? item : best,
     undefined,
   );
+}
+
+// Read the photo proposal's name. Whole names keep key rings, key cutters and Allen keys out.
+export function suggestedPhotoType(item: PhotoSuggestion, types: readonly SnapType[]) {
+  const name = normalize(item.name).replace(/[.!]+$/u, '');
+  const physicalKey =
+    /^(?:(?:a )?(?:set|pair|bunch) of )?(?:(?:brass|metal|silver|gold|spare|house|door|front|back|car|vehicle|ignition|apartment|mailbox|locker|padlock|cabinet|safe|skeleton|smart|remote) )*keys?(?: fobs?)?$/u;
+  if (physicalKey.test(name) || /^مفتاح(?: (?:الباب|المنزل|السيارة|القفل))?$/u.test(name)) {
+    return types.find(
+      (type) => type.builtinKey === 'key' && !type.copiedFromId && !type.isContainer,
+    );
+  }
 }
 
 /**
@@ -167,6 +180,7 @@ export function DetailSuggestions({
   const selected = chosen.length;
   const labels = {
     name: t`Description`,
+    type: t`Type`,
     quantity: t`Quantity`,
     note: t`Notes`,
     category: t`Category`,
@@ -212,7 +226,7 @@ export function DetailSuggestions({
                             : row.field === 'custom'
                               ? row.label
                               : labels[row.field]}
-                        </span>
+                        </span>{' '}
                         <bdi className="break-words font-semibold">{row.value}</bdi>
                         {current && (
                           <span className="text-small text-ink-2">{t`Replaces: ${current}`}</span>

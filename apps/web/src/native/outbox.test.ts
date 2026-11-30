@@ -1248,6 +1248,54 @@ describe('a replay interrupted between its steps', () => {
     return { request, sent, things, tagged, ledger };
   }
 
+  it('retries an interrupted item details write with the original precondition', async () => {
+    const server = fakeServer('none');
+    const patch = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(0, 'offline', 'Lost the connection'))
+      .mockResolvedValueOnce({});
+    const read = vi.fn(async () => ({ rowVersion: 1, model: null }));
+    const { adapters, captures } = makeInMemoryAdapters({
+      request: (async (_conn: Connection, path: string, options?: NativeRequestOptions) => {
+        if (path === capturePaths.syncOps) return server.request(_conn, path, options);
+        return options?.method === 'PATCH' ? patch(options) : read();
+      }) as PlatformAdapters['transport']['request'],
+    });
+    const id = await saveOnPhone(
+      connection,
+      {
+        locationId: newId(),
+        name: 'Workshop radio',
+        itemDetails: { model: 'RX-50' },
+      },
+      [],
+      adapters,
+    );
+    const pending = () => {
+      const entry = captures.get(id);
+      if (!entry) throw new Error('Missing capture');
+      return entry.capture;
+    };
+    await expect(replayCapture(connection, pending(), adapters)).rejects.toMatchObject({
+      code: 'offline',
+    });
+    expect(draftFields(pending()).itemDetailsVersion).toBe(1);
+    await replayCapture(connection, pending(), adapters);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          ifMatch: 1,
+          idempotencyKey: `details:${id}`,
+          body: { model: 'RX-50' },
+        }),
+      ],
+      patch.mock.calls[0],
+    ]);
+    expect(server.sent).toHaveLength(1);
+    expect(await adapters.outbox.completions(connection)).toEqual({ [id]: 'synced' });
+  });
+
   it.each(steps)(
     'after the server finished the %s step, finishes once on the next run',
     async (step) => {

@@ -3829,10 +3829,6 @@ msgstr "Across"
 msgid "Action"
 msgstr "Action"
 
-#: src/native/capture-form.tsx
-msgid "Action, category, quantity, notes and label"
-msgstr "Action, category, quantity, notes and label"
-
 #: src/components/hints/hint-copy.ts
 #: src/components/search/palette.tsx
 #: src/components/things/action-menu.tsx
@@ -4929,6 +4925,10 @@ msgstr "Allow private addresses"
 #: src/components/private-address-link.tsx
 msgid "Allow private addresses in Admin → Settings"
 msgstr "Allow private addresses in Admin → Settings"
+
+#: src/native/browse.tsx
+msgid "Alphabetical"
+msgstr "Alphabetical"
 
 #: src/components/scan/claim-sheet.tsx
 msgid "Already claimed"
@@ -9783,13 +9783,25 @@ msgstr "date"
 msgid "Date"
 msgstr "Date"
 
+#: src/native/browse.tsx
+msgid "Date added"
+msgstr "Date added"
+
 #: src/components/display-prefs.tsx
 msgid "Date format"
 msgstr "Date format"
 
+#: src/native/browse.tsx
+msgid "Date modified"
+msgstr "Date modified"
+
 #: src/components/inbox/receipt-review.tsx
 msgid "Date on the receipt"
 msgstr "Date on the receipt"
+
+#: src/native/browse.tsx
+msgid "Date sorting needs a connection."
+msgstr "Date sorting needs a connection."
 
 #: src/components/vehicles/lubelogger-import.tsx
 msgid "Dates are written"
@@ -15868,10 +15880,6 @@ msgstr "Last known location"
 #: src/native/record.tsx
 msgid "Last logged location"
 msgstr "Last logged location"
-
-#: src/native/browse.tsx
-msgid "Last modified"
-msgstr "Last modified"
 
 #: src/components/ai/usage-page.tsx
 msgid "Last month"
@@ -24251,7 +24259,6 @@ msgstr "Recorded {name}"
 msgid "Recorded {name} in {destination}"
 msgstr "Recorded {name} in {destination}"
 
-#: src/native/browse.tsx
 #: src/native/record-history.tsx
 msgid "Recorded at"
 msgstr "Recorded at"
@@ -25725,6 +25732,10 @@ msgstr "Save a key first: SheepKeep then loads the provider's models to choose f
 msgid "Save a search with its filters, and open it again in one tap."
 msgstr "Save a search with its filters, and open it again in one tap."
 
+#: src/native/capture-form.tsx
+msgid "Save and add another"
+msgstr "Save and add another"
+
 #: src/components/ai/paste-key.tsx
 msgid "Save and test"
 msgstr "Save and test"
@@ -26554,6 +26565,7 @@ msgstr "Search tokens and apps"
 
 #: src/components/registries/type-tree.tsx
 #: src/components/things/pickers.tsx
+#: src/native/capture-form.tsx
 msgid "Search types"
 msgstr "Search types"
 
@@ -32559,6 +32571,10 @@ msgstr "type"
 #: src/routes/_app/types.$id.tsx
 msgid "Type"
 msgstr "Type"
+
+#: src/native/capture-form.tsx
+msgid "Type, quantity, notes, and more"
+msgstr "Type, quantity, notes, and more"
 
 #: src/components/lending/borrow-sheet.tsx
 msgid "Type (optional)"

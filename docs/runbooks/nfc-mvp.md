@@ -58,7 +58,8 @@ and Simulator checks on disposable inventory.
 Open or create a Box / Bin and choose **Add to this box**. A short description
 is enough to save. Notes, a quantity, photographs and PDFs are optional.
 Each selected file can be up to 25 MB, with up to 20 files per entry.
-Keep adding entries on the same screen to group them in a batch for that box.
+Tap **Save** to finish or **Save and add another** to keep adding entries to
+the same batch in that box.
 When Kept is reachable, open **Recent capture batches** for its saved entries
 and review items.
 

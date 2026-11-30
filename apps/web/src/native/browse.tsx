@@ -197,6 +197,7 @@ export function Browse({
   const [account, setAccount] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const resultsStatus = useRef<HTMLParagraphElement>(null);
+  const queryRevision = useRef(0);
   const rooms = useMemo(
     () => cache.places.filter((p) => p.kindKey === 'room' && !p.isUnplaced),
     [cache.places],
@@ -258,6 +259,7 @@ export function Browse({
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision refreshes the active query after a write.
   useEffect(() => {
+    queryRevision.current++;
     setPage(undefined);
     setError(undefined);
     if (!online) return;
@@ -478,6 +480,28 @@ export function Browse({
           <Trans>Clear all</Trans>
         </Button>
       </div>
+      <Select
+        label={t`Sort`}
+        className="w-fit min-w-48 max-w-full"
+        items={[
+          { id: 'recorded', name: t`Date added` },
+          { id: 'name', name: t`Alphabetical` },
+          { id: 'updated', name: t`Date modified` },
+          { id: 'location', name: t`Recorded location` },
+          { id: 'lastSeen', name: t`Last recorded activity` },
+        ]}
+        disabledKeys={useCache ? ['recorded', 'updated'] : []}
+        selectedKey={displayedSort}
+        onSelectionChange={(key) => {
+          if (key !== null) update({ sort: key as Sort });
+        }}
+      >
+        {(item) => (
+          <SelectItem id={item.id} textValue={item.name}>
+            {item.name}
+          </SelectItem>
+        )}
+      </Select>
       {advanced && (
         <div className="kept-card">
           <MultiFilter
@@ -515,24 +539,6 @@ export function Browse({
             items={options}
             selectedKey={f.state}
             onSelectionChange={(key) => update({ state: key as BrowseFilters['state'] })}
-          >
-            {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
-          </Select>
-          <Select
-            label={t`Sort`}
-            items={[
-              { id: 'name', name: t`Name` },
-              { id: 'location', name: t`Recorded location` },
-              ...(useCache
-                ? []
-                : [
-                    { id: 'recorded', name: t`Recorded at` },
-                    { id: 'updated', name: t`Last modified` },
-                  ]),
-              { id: 'lastSeen', name: t`Last recorded activity` },
-            ]}
-            selectedKey={displayedSort}
-            onSelectionChange={(key) => update({ sort: key as Sort })}
           >
             {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
           </Select>
@@ -665,7 +671,10 @@ export function Browse({
       )}
       {useCache && (
         <p className="m-0 text-small text-ink-2">
-          <Trans>Showing cached inventory</Trans>
+          <span>
+            <Trans>Showing cached inventory</Trans>
+          </span>{' '}
+          <Trans>Date sorting needs a connection.</Trans>
           {cache.truncated && (
             <>
               {' '}
@@ -845,6 +854,7 @@ export function Browse({
           variant="secondary"
           onPress={() => {
             const requested = page;
+            const revision = queryRevision.current;
             void transport
               .request<BrowsePage>(
                 connection,
@@ -864,7 +874,9 @@ export function Browse({
                     : previous,
                 ),
               )
-              .catch(setError);
+              .catch((failed: unknown) => {
+                if (queryRevision.current === revision) setError(failed);
+              });
           }}
         >
           <Trans>Load more</Trans>

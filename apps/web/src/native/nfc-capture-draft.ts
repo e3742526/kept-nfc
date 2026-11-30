@@ -1,3 +1,4 @@
+import { CONDITIONS } from '@kept/shared';
 import { z } from 'zod';
 import type { PlatformAdapters } from './adapters';
 import type { Connection } from './bridge';
@@ -5,6 +6,16 @@ import { resolveDestination } from './destination';
 import type { InventoryCache } from './inventory';
 
 const key = 'nfcItemDrafts';
+const itemDetailsSchema = z.object({
+  model: z.string().optional(),
+  serial: z.string().optional(),
+  barcode: z.string().optional(),
+  colour: z.string().optional(),
+  condition: z.enum(CONDITIONS).optional(),
+  manualUrl: z.string().optional(),
+});
+export type ItemDetailsDraft = z.infer<typeof itemDetailsSchema>;
+
 const draftSchema = z.object({
   id: z.uuid(),
   code: z.string(),
@@ -14,6 +25,8 @@ const draftSchema = z.object({
   verified: z.boolean(),
   name: z.string(),
   note: z.string(),
+  itemDetails: itemDetailsSchema.optional(),
+  scannedUpc: z.string().optional(),
   quantity: z.string(),
   tags: z.array(z.string()),
   intent: z.enum(['record', 'add']),

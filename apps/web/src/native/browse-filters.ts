@@ -30,6 +30,6 @@ export const browseDefaults: BrowseFilters = {
   untagged: false,
   state: 'all',
   mode: 'all',
-  sort: 'name',
+  sort: 'recorded',
   grid: false,
 };

@@ -477,7 +477,7 @@
 /* Item capture keeps its actions above the navigation and its content clear of both. */
 html:has(.kept-capture-actions) {
   --kept-capture-tabbar-height: calc(3.5rem + 1px + max(0.5rem, env(safe-area-inset-bottom)));
-  --kept-capture-bottom-space: calc(var(--kept-capture-tabbar-height) + 5rem);
+  --kept-capture-bottom-space: calc(var(--kept-capture-tabbar-height) + 7.5rem);
   scroll-padding-block-end: var(--kept-capture-bottom-space);
 }
 

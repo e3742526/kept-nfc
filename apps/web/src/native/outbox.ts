@@ -15,7 +15,13 @@ import {
 import { capturePaths } from '@/api/capture/paths';
 import { ApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
-import type { AttachmentView, BuiltinPlaceKind, Page, PlaceView } from '@/api/inventory/types';
+import type {
+  AttachmentView,
+  BuiltinPlaceKind,
+  Page,
+  PlaceView,
+  ThingView,
+} from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import { capForUpload } from '@/camera/image';
 import { LOCAL_INVALID_REQUEST } from '@/offline/send-queue';
@@ -29,6 +35,7 @@ import type {
   StorageStats,
 } from './bridge';
 import { measureImage } from './image-performance';
+import type { ItemDetailsDraft } from './nfc-capture-draft';
 import { forgetPlacePhotos } from './place-photo-cache';
 import { rememberDestination } from './recent-destinations';
 import { NativeSyncQueue, sendNativeQueue } from './sync-queue';
@@ -84,6 +91,7 @@ export type DraftFields = {
   quantity?: string;
   batchId?: string;
   barcode?: string;
+  itemDetails?: ItemDetailsDraft;
   typeId?: string;
   custom?: Record<string, unknown>;
   review?: PhotoReviewDraft;
@@ -98,6 +106,7 @@ export type DraftFields = {
 type StoredFields = DraftFields & {
   version: number;
   attemptId?: string;
+  itemDetailsVersion?: number;
   uploadIds?: Record<string, string>;
 };
 
@@ -527,6 +536,43 @@ async function replayPlacePhoto(
   await adapters.outbox.complete(connection, capture.id);
 }
 
+async function applyItemDetails(
+  connection: Connection,
+  adapters: PlatformAdapters,
+  capture: Capture,
+  fields: StoredFields,
+) {
+  const details = fields.itemDetails;
+  if (!details) return;
+  const keys = ['model', 'colour', 'condition', 'manualUrl'] as const;
+  const entries = keys.flatMap((key) => {
+    const value = details[key]?.trim();
+    return value ? [[key, value] as const] : [];
+  });
+  if (!entries.length) return;
+  const path = inventoryPaths.thing(capture.id);
+  let rowVersion = fields.itemDetailsVersion;
+  if (rowVersion === undefined) {
+    const current = await adapters.transport.request<ThingView>(connection, path);
+    if (entries.every(([key, value]) => current[key] === value)) return;
+    if (entries.some(([key, value]) => current[key] && current[key] !== value))
+      throw new ReplayError('precondition_failed');
+    // Retry the same versioned request if the phone loses the response after the write.
+    rowVersion = current.rowVersion;
+    await adapters.outbox.retarget(
+      connection,
+      capture.id,
+      JSON.stringify({ ...fields, itemDetailsVersion: rowVersion }),
+    );
+  }
+  await adapters.transport.request(connection, path, {
+    method: 'PATCH',
+    ifMatch: rowVersion,
+    idempotencyKey: `details:${capture.id}`,
+    body: Object.fromEntries(entries),
+  });
+}
+
 export async function replayCapture(
   connection: Connection,
   capture: Capture,
@@ -544,9 +590,11 @@ export async function replayCapture(
     return replayPlacePhoto(connection, capture, fields, adapters, checkCompatibility);
   const reviewed = fields.review?.entries.filter((entry) => entry.include);
   if (reviewed && !reviewed.length) throw new ReplayError('validation');
+  const barcode = fields.itemDetails?.barcode?.trim() || fields.barcode;
+  const serial = fields.itemDetails?.serial?.trim();
   const required = fields.locationPhoto
     ? NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION
-    : fields.barcode || fields.custom
+    : barcode || fields.custom
       ? NATIVE_ADD_ITEM_PAYLOAD_VERSION
       : fields.skipServerSuggestions
         ? NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION
@@ -643,7 +691,8 @@ export async function replayCapture(
             name: entry.name,
             note: ('note' in entry ? entry.note : fields.note)?.trim() || undefined,
             quantity: entry.quantity || undefined,
-            ...(!reviewed && fields.barcode ? { barcode: fields.barcode } : {}),
+            ...(!reviewed && barcode ? { barcode } : {}),
+            ...(!reviewed && serial ? { serial } : {}),
             ...(!reviewed && fields.typeId ? { typeId: fields.typeId } : {}),
             ...(!reviewed && fields.custom ? { custom: fields.custom } : {}),
             claimCode: entry.claimCode,
@@ -677,6 +726,8 @@ export async function replayCapture(
       continue;
     }
     try {
+      if (!reviewed && !entry.existing)
+        await applyItemDetails(connection, adapters, capture, fields);
       if (entry.claimCode && entry.claimNfcVerified && !labelTaken) {
         await registerWrittenTag(connection, adapters, fields.locationId, entry.claimCode);
       }
