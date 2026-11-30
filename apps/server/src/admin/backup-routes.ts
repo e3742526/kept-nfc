@@ -236,6 +236,10 @@ export async function backupRoutes(app: KeptApp, deps: InventoryDeps): Promise<v
         await requireRecoveryKitAck(pools.system);
         const overlay = backupEnvOverlay(rawEnv);
         const saved = await withScope(pools.app, requireScope(req), async (tx, client) => {
+          // The settings row may not exist yet, so a row lock alone cannot guard the first save.
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            'kept:backup-settings',
+          ]);
           const { stored, version } = await readStoredBackupSettings(client);
           checkVersion({ rowVersion: version }, expected, ['target', 'password', 'time', 'keep']);
           const { next, audit } = applyBackupSettings(stored, input.data, overlay, keys.current);

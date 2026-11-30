@@ -203,7 +203,7 @@ describe('DexieStore', () => {
           nextCursor: 'cursor-2',
         }),
       ),
-    ).rejects.toThrow('disk');
+    ).rejects.toMatchObject({ message: expect.stringContaining('disk') });
     spy.mockRestore();
     expect((await s.thing(DRILL))?.name).toBe('Bosch drill');
     expect(await s.cursor()).toBe('cursor-1');

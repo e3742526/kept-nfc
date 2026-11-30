@@ -5,11 +5,11 @@ import { z } from 'zod';
 //
 //   base64url(JSON CursorState) + "." + base64url(HMAC-SHA256(that first part))
 //
-// signed with a key derived from KEPT_AUTH_SECRET by HKDF (salt `kept-sync`, info
+// signed with an epoch-specific key derived from KEPT_AUTH_SECRET (HKDF salt `kept-sync`, info
 // `sync-cursor`), the sibling of the signed-file-URL key (storage/signed-url.ts). A phone can't
 // forge a watermark to read what row-level security would show it anyway: this is defence in
 // depth, not the access check. A cursor that doesn't verify is a 400 `validation`; so is one
-// signed before KEPT_AUTH_SECRET changed, and the phone starts again from a full pass.
+// signed before a restore or before KEPT_AUTH_SECRET changed, and the phone starts again in full.
 //
 // The state, and why it isn't the plan's `{since, passXmin, after, locs}` word for word:
 // - `w` holds one watermark per location, from the last complete pass. A location the person
@@ -78,6 +78,11 @@ const PART = /^[A-Za-z0-9_-]+$/;
 /** HKDF-SHA256(authSecret, salt `kept-sync`, info `sync-cursor`), 32 bytes. */
 export function syncCursorKey(authSecret: Buffer): Buffer {
   return Buffer.from(hkdfSync('sha256', authSecret, 'kept-sync', 'sync-cursor', 32));
+}
+
+/** Bind snapshot watermarks to the database that issued them. A restore rotates the epoch. */
+export function snapshotCursorKey(key: Buffer, epoch: string): Buffer {
+  return createHmac('sha256', key).update('snapshot-epoch:').update(epoch).digest();
 }
 
 const mac = (key: Buffer, payload: string) => createHmac('sha256', key).update(payload).digest();

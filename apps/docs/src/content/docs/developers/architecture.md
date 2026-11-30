@@ -60,6 +60,10 @@ Where this page and the code disagree, the code is right; please open an issue.
 <path class="kd-edge" d="M455 198L520 243" marker-end="url(#d-run-a)"/>
 <path class="kd-edge" d="M455 208L520 300" marker-end="url(#d-run-a)"/>
 <path class="kd-edge kd-dashed" d="M455 262L520 80" marker-end="url(#d-run-a)"/>
+<rect class="kd-box" x="20" y="241" width="160" height="60" rx="6"/>
+<text class="kd-t" x="100" y="267" text-anchor="middle">iPhone app</text>
+<text class="kd-t2" x="100" y="285" text-anchor="middle">Capacitor and SQLite</text>
+<path class="kd-edge" d="M180 251L225 116" marker-end="url(#d-run-a)"/>
 </svg>
 <figcaption>One image in three roles: the web serves people and MCP clients, the worker runs jobs, and the one-shot commands migrate and administer the database as its owner.</figcaption>
 </figure>
@@ -79,6 +83,11 @@ The startup order is in
 [`apps/server/src/main.ts`](https://github.com/keptinventory/kept/blob/main/apps/server/src/main.ts):
 the release guard, pg-boss, file storage, the AI layer, then either the job registry, the HTTP
 app, or both.
+
+The iPhone app uses the same inventory API as the browser. Its Capacitor bridge provides
+the camera and NFC controls, and SQLite holds the offline inventory and capture outbox.
+The optional local visual encoder serves photo search. Paperless-ngx is an optional
+paperwork integration.
 
 ## One request, start to finish
 

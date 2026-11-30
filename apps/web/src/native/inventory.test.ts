@@ -1,3 +1,4 @@
+import { legacyCodeKey } from '@kept/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type { Connection } from './bridge';
@@ -383,7 +384,9 @@ describe('inventory snapshot, path, and offline search', () => {
       tagsHash: changedTags.hash,
     });
     const completedCache = savedCache;
-    await expect(loadInventory(connection, adapters)).rejects.toThrow('Interrupted snapshot');
+    await expect(loadInventory(connection, adapters)).rejects.toMatchObject({
+      message: expect.stringContaining('Interrupted snapshot'),
+    });
     expect(savedCache).toBe(completedCache);
     expect(adapters.outbox.saveCache).toHaveBeenCalledOnce();
     expect(
@@ -396,6 +399,45 @@ describe('inventory snapshot, path, and offline search', () => {
       { limit: '1000', typesHash: types.hash, tagsHash: changedTags.hash },
       { limit: '1000', cursor: 'interrupted', typesHash: types.hash, tagsHash: changedTags.hash },
     ]);
+  });
+
+  it('keeps a moved row and removes a legacy code by its snapshot key', async () => {
+    const oldLocation = 'loc-old';
+    const currentLocation = 'loc-current';
+    const thing = { id: 't-moved', locationId: currentLocation, name: 'Drill' };
+    const goneCode = {
+      locationId: oldLocation,
+      source: 'own',
+      sourceCollection: '',
+      code: 'LABEL',
+      thingId: 'old-thing',
+      placeId: null,
+    };
+    const keptCode = { ...goneCode, locationId: currentLocation, thingId: thing.id };
+    const request = vi.fn().mockResolvedValue({
+      asOf: '2026-11-22T20:00:00Z',
+      locations: [{ id: oldLocation }, { id: currentLocation }],
+      types: { hash: 'types-v1', items: [] },
+      changes: { places: [], things: [thing], codes: [], legacyCodes: [goneCode, keptCode] },
+      removed: [
+        { locationId: oldLocation, entityType: 'thing', entityId: thing.id },
+        { locationId: oldLocation, entityType: 'legacy_code', entityId: legacyCodeKey(goneCode) },
+      ],
+      complete: true,
+    });
+    const adapters: PlatformAdapters = {
+      ...capacitorAdapters,
+      transport: { ...capacitorAdapters.transport, request },
+      outbox: {
+        ...capacitorAdapters.outbox,
+        cached: async () => undefined,
+        saveCache: vi.fn(),
+        getValue: async () => undefined,
+      },
+    };
+    const next = await loadInventory(connection, adapters);
+    expect(next.things).toEqual([thing]);
+    expect(next.legacyCodes).toEqual([keptCode]);
   });
 
   it('filters pending captures by destination box', () => {

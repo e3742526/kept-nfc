@@ -42,7 +42,17 @@ export type SendOptions = {
   onAnswered?: () => void;
 };
 
-const errStatus = (e: unknown) => (e instanceof ApiError ? e.status : undefined);
+export const LOCAL_INVALID_REQUEST = 'local_invalid_request';
+
+function isRequestSchemaRefusal(error: unknown): boolean {
+  // Fastify names the rejected fields. A generic 400 gives no information about the op.
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.code === 'validation' &&
+    /^Check body(?:\.|,)/.test(error.hint ?? '')
+  );
+}
 const outdatedCode = (e: unknown): OutdatedCode | null =>
   e instanceof ApiError && (e.code === 'client_outdated' || e.code === 'server_outdated')
     ? e.code
@@ -121,7 +131,7 @@ export async function sendQueue(
         opts.onBlocked?.(outdated);
         return outdated;
       }
-      if (errStatus(e) === 400) {
+      if (isRequestSchemaRefusal(e)) {
         // The batch didn't parse. Find the one op that doesn't, by sending one at a time.
         if (send.length > 1) {
           await store.setState(seqs, 'pending');
@@ -129,7 +139,7 @@ export async function sendQueue(
           continue;
         }
         const [only] = send;
-        if (only) await store.settle(localDrop(only, 'invalid'));
+        if (only) await store.settle(localDrop(only, LOCAL_INVALID_REQUEST));
         continue;
       }
       // No answer (offline, 5xx, a dropped connection): the server may have applied them, so

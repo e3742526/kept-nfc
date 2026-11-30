@@ -25,6 +25,8 @@ export type TestAppOptions = {
   authOriginCheck?: boolean;
   /** The key personal tokens are HMAC'd with; random when omitted. */
   tokenKey?: Buffer;
+  /** The key used to sign snapshot cursors across fixture app instances. */
+  syncKey?: Buffer;
   onScope?: Parameters<typeof buildApp>[0]['onScope'];
   onUserCreated?: AuthDeps['onUserCreated'];
   jobs?: Parameters<typeof buildApp>[0]['jobs'];
@@ -111,6 +113,7 @@ export async function testApp(db: TestDb, opts: TestAppOptions = {}): Promise<Te
     pools: db.pools as Pools,
     auth,
     ...(opts.nativeAppleKeys ? { nativeAppleKeys: opts.nativeAppleKeys } : {}),
+    ...(opts.syncKey ? { syncKey: opts.syncKey } : {}),
     mailer: {
       send: async (m) => {
         mail.push(m);

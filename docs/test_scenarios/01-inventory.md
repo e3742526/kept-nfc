@@ -62,23 +62,21 @@ after the transient Undo message disappears.
 **Goal and category.** Change a setting, navigate with the keyboard, and check
 it after closing the browser tab.
 
-**Preconditions and inputs.** Seeded owner, English interface, 375 px viewport.
-The default web build offers English only and hides the language picker. For
-the language steps, start a second fixture from a build made with
-`VITE_UI_LOCALES=en,ar corepack pnpm --filter @kept/web build`.
+**Preconditions and inputs.** Seeded owner, standard SheepKeep web build,
+375 px viewport, and a disposable browser profile with Arabic as its preferred
+language.
 
-1. On the default build, open Settings and confirm there is no language
-   picker. Set the browser language to Arabic, reload, and check that the
-   interface stays in English and left to right.
-2. On the `en,ar` build, change the language to Arabic in Settings. Observe the
-   direction and the time it takes to apply. Inspect navigation at phone width.
-3. Close the tab and open the same origin in the same browser profile. Check the
-   language again. Use Tab and Escape on a menu or sheet and inspect focus.
-4. Change back to English, return home, and verify that ordinary search and
-   browser history still open usable screens.
+1. Open Settings. Verify that the interface is English and left to right and
+   that Settings has no language picker.
+2. Under Theme, record the current choice and select a different one. Close the
+   tab and reopen Settings on the same origin in the same browser profile.
+   Verify that the selected theme is still applied.
+3. Use Tab to reach an inventory record's Actions button. Open the menu with
+   Enter, close it with Escape, and check where focus lands.
+4. Restore the original theme preference. Return home, find a known item in
+   search, and use the browser Back button to check navigation history.
 
-**Expected and observe.** A build offering one language never shows a
-partly translated or right-to-left interface. Where Arabic is offered, the
-language and direction agree and survive reload. Keyboard focus stays visible
-and returns to the control that opened a menu. Settings changes preserve
-inventory.
+**Expected and observe.** The interface remains English and left to right,
+and the theme survives closing and reopening the tab. Keyboard focus stays
+visible and returns to the control that opened the menu. Search and browser
+history remain usable, and changing a preference preserves inventory.

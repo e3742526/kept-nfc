@@ -25,6 +25,7 @@ import { resolvedFields } from './fields.js';
 import { moveBackForUndo } from './move.js';
 import { auditRelocations, ORPHAN_RETURNING, type Orphan, relocationOf } from './relocate.js';
 import { holdsThings, requireRole } from './service.js';
+import { forceTouchThings } from './touch.js';
 
 // The undo handlers of things (D58, D124, D150; T27 decision), registered with audit/undo.ts.
 //
@@ -112,6 +113,7 @@ async function writeFields(
        SELECT $1, $2, x FROM unnest($3::uuid[]) AS x ON CONFLICT (thing_id, tag_id) DO NOTHING`,
       [locationId, thingId, tags],
     );
+    if (sets.length === 0) await forceTouchThings(args.client, [thingId]);
   }
 }
 

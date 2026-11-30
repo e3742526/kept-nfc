@@ -14,6 +14,7 @@ import type { SyncStatus } from './sync-engine';
 
 const open = vi.hoisted(() => ({
   pending: [] as unknown[],
+  notices: [] as { hasLocalFiles?: boolean }[],
   orphans: [] as Orphan[],
   wipeOffline: vi.fn(async (_userId: string | null) => {}),
   lockOffline: vi.fn(async () => {}),
@@ -40,7 +41,11 @@ vi.mock('./open', () => {
     get userId() {
       return open.userId;
     },
-    store: { pending: async () => open.pending, setMeta: open.setMeta },
+    store: {
+      pending: async () => open.pending,
+      notices: async () => open.notices,
+      setMeta: open.setMeta,
+    },
     engine: { getStatus: () => status, subscribe: () => () => {} },
   } as unknown as Offline;
   open.loadOffline.mockImplementation(async () => offline);
@@ -59,6 +64,7 @@ vi.mock('./open', () => {
 
 beforeEach(() => {
   open.pending = [];
+  open.notices = [];
   open.orphans = [];
   open.shell = null;
   open.userId = 'me';
@@ -66,6 +72,16 @@ beforeEach(() => {
 });
 
 describe('sign-out with unsynced captures', () => {
+  it('asks before signing out when a refused capture still has files', async () => {
+    open.notices = [{ hasLocalFiles: true }];
+    const { user } = await renderApp('/more');
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      "1 capture hasn't synced. Signing out deletes it.",
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(open.wipeOffline).not.toHaveBeenCalled();
+  });
   it('asks first; staying signed in keeps everything', async () => {
     open.pending = [{}, {}];
     const { user, mock } = await renderApp('/more');

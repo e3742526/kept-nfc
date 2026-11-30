@@ -254,6 +254,66 @@ describe('the sync engine', () => {
     expect(await store.notices()).toEqual([]);
   });
 
+  it.each([403, 404, 409, 413])(
+    'keeps every original when an upload answers %i',
+    async (status) => {
+      const engine = engineFor();
+      const photos = await Promise.all(
+        ['first original', 'second original'].map((bytes) =>
+          localBlob(new Blob([bytes], { type: 'image/jpeg' }), 'original'),
+        ),
+      );
+      await engine.enqueue(
+        capture({ files: photos.map(({ id }) => ({ fileId: id, role: 'photo' })) }),
+        photos,
+      );
+      mock.on(
+        'PUT',
+        inventoryPaths.file(':id'),
+        () => new MockReply(status, { error: 'Upload refused.' }),
+      );
+      await engine.run();
+      const [entry] = await store.entries();
+      if (!entry) throw new Error('No queued capture');
+      expect(opsCalls()).toEqual([]);
+      expect((await store.blobsOf(entry.seq)).map(({ id }) => id).sort()).toEqual(
+        photos.map(({ id }) => id).sort(),
+      );
+      const [notice] = await store.notices();
+      if (!notice) throw new Error('No recovery notice');
+      expect(notice.hasLocalFiles).toBe(true);
+      await engine.dismissNotice(notice.id);
+      expect(await engine.noticeFiles(notice.id)).toHaveLength(2);
+      await engine.dismissNotice(notice.id, true);
+      expect(await store.blobsOf(entry.seq)).toEqual([]);
+      expect(await store.notices()).toEqual([]);
+    },
+  );
+
+  it('keeps an uploaded original after a generic sync-ops 400 and replays the same key', async () => {
+    const engine = engineFor();
+    const photo = await localBlob(
+      new Blob(['not yet attached'], { type: 'image/jpeg' }),
+      'original',
+    );
+    const item = capture({ files: [{ fileId: photo.id, role: 'photo' }] });
+    await engine.enqueue(item, [photo]);
+    const fetch = mock.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith(capturePaths.syncOps)
+        ? Response.json({ error: 'Bad request' }, { status: 400 })
+        : fetch(input, init),
+    );
+    await engine.run();
+    const [entry] = await store.entries();
+    expect(entry?.state).toBe('sent');
+    expect(await store.blobsOf(entry?.seq ?? -1)).toMatchObject([{ id: photo.id, uploaded: true }]);
+    vi.stubGlobal('fetch', fetch);
+    await engine.run();
+    expect(sentKeys()).toEqual([item.idempotencyKey]);
+    expect(await store.blobsOf(entry?.seq ?? -1)).toEqual([]);
+  });
+
   it('a parent dropped on the phone drops its child without sending it (parent_dropped)', async () => {
     const engine = engineFor();
     const photo = await localBlob(new Blob(['p']), 'original');

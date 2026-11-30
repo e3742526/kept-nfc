@@ -761,6 +761,14 @@ export const legacyCodeKey = (
   c: Pick<SnapLegacyCode, 'locationId' | 'source' | 'sourceCollection' | 'code'>,
 ) => `${c.locationId}:${c.source}:${c.sourceCollection}:${c.code}`;
 
+/** A tombstone only removes the copy in the location it names. */
+export function removedFromLocation(
+  row: { locationId: string } | undefined,
+  removal: SnapRemoved,
+): boolean {
+  return row?.locationId === removal.locationId;
+}
+
 /**
  * Something that left a location (tombstones, D156): purged, merged away, converted, or
  * moved to another location. It says "not in `locationId` any more", so the phone removes it only

@@ -6,6 +6,7 @@ import {
   undoConflict,
 } from '../audit/undo.js';
 import { conflict } from '../http/errors.js';
+import { forceTouchThings } from '../things/touch.js';
 import { lastChangedBy, reindexUses } from './account.js';
 
 // Undo of a tag's rename or recolour (`tag.update`), merge (`tag.merge`) and delete
@@ -52,17 +53,6 @@ async function recreate(args: AccountUndoArgs, id: string, image: Image): Promis
     'INSERT INTO public.tags (id, owner_account_id, name, colour) VALUES ($1, $2, $3, $4)',
     [id, args.event.ownerAccountId, image.name, image.colour],
   );
-}
-
-/** Things whose tags changed are touched, so their row version moves and phones resync them. */
-async function touch(args: AccountUndoArgs, thingIds: readonly string[]): Promise<void> {
-  if (thingIds.length === 0) return;
-  await args.client.query(`SELECT set_config('kept.touch', 'force', true)`);
-  await args.client.query(
-    'UPDATE public.things SET updated_at = now() WHERE id = ANY ($1::uuid[])',
-    [thingIds],
-  );
-  await args.client.query(`SELECT set_config('kept.touch', '', true)`);
 }
 
 async function undoTagUpdate(args: AccountUndoArgs): Promise<void> {
@@ -132,7 +122,7 @@ async function undoTagMerge(args: AccountUndoArgs): Promise<void> {
       [into, added],
     );
   }
-  await touch(args, restored);
+  await forceTouchThings(args.client, restored);
   await args.audit({
     action: 'tag.merge',
     entity: { type: 'tag', id },

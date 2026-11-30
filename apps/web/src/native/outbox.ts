@@ -18,6 +18,7 @@ import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { AttachmentView, BuiltinPlaceKind, Page, PlaceView } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import { capForUpload } from '@/camera/image';
+import { LOCAL_INVALID_REQUEST } from '@/offline/send-queue';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type {
   Capture,
@@ -117,8 +118,10 @@ export const ACTION_REQUIRED_FAILURES = new Set([
   'validation',
   'payload_too_large',
   'checksum_mismatch',
+  'tag_not_registered',
   // The server couldn't parse the op (the shared sender drops just that one, D35).
   'invalid',
+  LOCAL_INVALID_REQUEST,
   // Older/rolled-back server that cannot accept this capture shape. Held, never
   // retried in a loop and never fixed by stripping fields such as reviewSuggestions.
   'compatibility_hold',
@@ -792,6 +795,7 @@ async function registerWrittenTag(
       isRestoreEpochMismatch(error)
     )
       throw error;
+    throw new ReplayError('tag_not_registered');
   }
 }
 
@@ -853,7 +857,9 @@ export async function retryCapture(
   if (review && !review.accepted) return false;
   try {
     await adapters.outbox.clearFailure(connection, id);
-    await new NativeSyncQueue(connection, adapters).unblock();
+    const syncQueue = new NativeSyncQueue(connection, adapters);
+    await syncQueue.unblock();
+    await syncQueue.retryLocalRefusals(id);
     await replayCapture(connection, entry.capture, adapters);
     return true;
   } catch (error) {

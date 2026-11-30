@@ -6,7 +6,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Offline } from '@/offline/open';
 import { OfflineContext } from '@/offline/provider';
@@ -14,6 +14,7 @@ import type { SyncNotice } from '@/offline/store';
 import type { SyncStatus as Status } from '@/offline/sync-engine';
 import { expectLogicalOnly, renderUI } from '@/test/render';
 import { SyncStatus } from './sync-status';
+import { ConfirmProvider } from './ui/confirm';
 
 const base: Status = {
   phase: 'idle',
@@ -53,8 +54,10 @@ async function showRouted(status: Status, dismissNotice = vi.fn(async (_id: numb
   const root = createRootRoute({
     component: () => (
       <OfflineContext.Provider value={withStatus(status, dismissNotice)}>
-        <SyncStatus />
-        <Outlet />
+        <ConfirmProvider>
+          <SyncStatus />
+          <Outlet />
+        </ConfirmProvider>
       </OfflineContext.Provider>
     ),
   });
@@ -165,5 +168,22 @@ describe('the sync status line', () => {
       await user.click(button);
     }
     expect(dismissNotice.mock.calls).toEqual([[8], [9]]);
+  });
+
+  it('only discards retained files after confirmation', async () => {
+    const { user, dismissNotice } = await showRouted({
+      ...base,
+      notices: [{ id: 10, at: '2026-09-29T10:00:00.000Z', kind: 'dropped', hasLocalFiles: true }],
+    });
+    expect(await screen.findByRole('button', { name: 'Recover files' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Discard files' }));
+    const first = await screen.findByRole('alertdialog');
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }));
+    expect(dismissNotice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard files' }));
+    const second = await screen.findByRole('alertdialog');
+    await user.click(within(second).getByRole('button', { name: 'Discard files' }));
+    expect(dismissNotice).toHaveBeenCalledWith(10, true);
   });
 });

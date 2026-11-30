@@ -142,12 +142,15 @@ extension Outbox {
         else { throw OutboxError.invalid }
         try transaction {
             for seq in seqs {
-                // An answered op stays answered: its result is the server's.
+                // Only a local schema refusal may be reopened. A server answer stays frozen.
                 try sql("""
-                    UPDATE sync_ops SET state = ?
+                    UPDATE sync_ops SET state = ?, result = NULL
                     WHERE context = ? AND seq = CAST(? AS INTEGER)
-                      AND state NOT IN ('applied', 'needs_review', 'dropped')
-                    """, [next.rawValue, context, String(seq)])
+                      AND (state NOT IN ('applied', 'needs_review', 'dropped')
+                        OR (? = 'pending' AND state = 'dropped'
+                          AND CASE WHEN json_valid(result)
+                            THEN json_extract(result, '$.reason') = 'local_invalid_request' ELSE 0 END))
+                    """, [next.rawValue, context, String(seq), next.rawValue])
             }
         }
     }

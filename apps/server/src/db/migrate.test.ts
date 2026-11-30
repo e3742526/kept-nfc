@@ -247,6 +247,8 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   'kept.guard_claim_transition()': OWNER_ONLY,
   'kept.guard_warranty_quantity()': OWNER_ONLY,
   'kept.touch_thing_state()': OWNER_ONLY,
+  'kept.touch_snapshot_borrower()': OWNER_ONLY,
+  'kept.touch_snapshot_holders()': OWNER_ONLY,
   'kept.service_record_changeable(uuid)': APP_ONLY,
   // Migration 0053: the schedule anchor, module state in SQL and the agenda's twins.
   'kept.schedule_base()': OWNER_ONLY,

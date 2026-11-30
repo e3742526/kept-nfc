@@ -51,6 +51,7 @@ import {
 } from './fields.js';
 import { conversionLosses } from './losses.js';
 import { isAll, tagGroupSql, tagMatchSql } from './tag-sql.js';
+import { forceTouchThings } from './touch.js';
 import {
   type CreateBody,
   checkCustom,
@@ -731,11 +732,7 @@ export async function writeThingUpdate(
     // Tags live in thing_tags, so a tags-only PATCH would leave the thing's row_version where it
     // was and a client's If-Match stale-proof against it (security review #24): touch the row.
     // kept.touch = 'force' makes kept.touch_row() count this bookkeeping-only write (0031).
-    if (sets.length === 0) {
-      await client.query(`SELECT set_config('kept.touch', 'force', true)`);
-      await client.query('UPDATE public.things SET updated_at = now() WHERE id = $1', [id]);
-      await client.query(`SELECT set_config('kept.touch', '', true)`);
-    }
+    if (sets.length === 0) await forceTouchThings(client, [id]);
   }
 
   const after = (await readImage(client, id)) as ThingImage;
@@ -848,14 +845,7 @@ export async function writeThingUpdates(ctx: Ctx, updates: readonly BatchUpdate[
     }
     // Tags-only rows touch the thing so its row version moves (security review #24, setTags()).
     const tagsOnly = tagged.filter((u) => columnsOf(u.body).length === 0).map((u) => u.thing.id);
-    if (tagsOnly.length > 0) {
-      await client.query(`SELECT set_config('kept.touch', 'force', true)`);
-      await client.query(
-        'UPDATE public.things SET updated_at = now() WHERE id = ANY ($1::uuid[])',
-        [tagsOnly],
-      );
-      await client.query(`SELECT set_config('kept.touch', '', true)`);
-    }
+    await forceTouchThings(client, tagsOnly);
   }
 
   const after = await readImages(client, ids);

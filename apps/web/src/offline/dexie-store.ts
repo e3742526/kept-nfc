@@ -15,6 +15,7 @@ import {
   KEPT_VERSION,
   PAYLOAD_VERSION,
   type QueueItem,
+  removedFromLocation,
   type SnapRemoved,
   type SnapshotPage,
   type SnapTag,
@@ -40,6 +41,7 @@ import {
   type CodeHit,
   codesKey,
   codeTouched,
+  filesAccepted,
   type LegacyHit,
   type LegacySource,
   type LocalBlob,
@@ -129,7 +131,7 @@ export class DexieStore implements SyncStore {
             rows: SnapRemoved[],
           ) => {
             const held = await table.bulkGet(rows.map((r) => r.entityId));
-            return rows.filter((r, i) => held[i]?.locationId === r.locationId);
+            return rows.filter((r, i) => removedFromLocation(held[i], r));
           };
           const things = await heldThere(db.things, gone('thing'));
           const places = await heldThere(db.places, gone('place'));
@@ -525,8 +527,8 @@ export class DexieStore implements SyncStore {
       const entry = await db.queue.where('idempotencyKey').equals(result.idempotencyKey).first();
       if (entry?.seq === undefined) return;
       await db.queue.update(entry.seq, { state, result, settledAt: Date.now() });
-      // Answered either way: the files are on the server (a drop's restore re-uses them).
-      await db.blobs.where('queueSeq').equals(entry.seq).delete();
+      const files = db.blobs.where('queueSeq').equals(entry.seq);
+      if (filesAccepted(result)) await files.delete();
       if (result.outcome === 'applied') {
         if (entry.op === 'create_thing' && result.entity?.shortCode) {
           const list = ((await db.meta.get('printPending'))?.value as string[] | undefined) ?? [];
@@ -540,6 +542,7 @@ export class DexieStore implements SyncStore {
         kind: result.outcome === 'dropped' ? 'dropped' : 'needs_review',
         idempotencyKey: result.idempotencyKey,
         result,
+        ...((await files.count()) > 0 ? { hasLocalFiles: true } : {}),
       });
     });
   }
@@ -557,10 +560,18 @@ export class DexieStore implements SyncStore {
     });
   }
 
-  async dismissNotice(id: number) {
+  async noticeFiles(id: number): Promise<LocalBlob[]> {
+    const notice = await this.db.notices.get(id);
+    if (!notice?.hasLocalFiles || !notice.idempotencyKey) return [];
+    const entry = await this.db.queue.where('idempotencyKey').equals(notice.idempotencyKey).first();
+    return entry?.seq === undefined ? [] : this.blobsOf(entry.seq);
+  }
+
+  async dismissNotice(id: number, discardFiles = false) {
     const db = this.db;
-    await db.transaction('rw', db.notices, db.queue, async () => {
+    await db.transaction('rw', [db.notices, db.queue, db.blobs], async () => {
       const n = await db.notices.get(id);
+      if (n?.hasLocalFiles && !discardFiles) return;
       await db.notices.delete(id);
       if (!n?.idempotencyKey) return;
       // The person has seen the answer: the entry leaves "needs attention".
@@ -574,6 +585,7 @@ export class DexieStore implements SyncStore {
             (e) => UNANSWERED.has(e.state) && (e.dependsOn ?? []).includes(entry.idempotencyKey),
           )
           .first());
+      await db.blobs.where('queueSeq').equals(entry.seq).delete();
       if (dependent) await db.queue.update(entry.seq, { noticeDismissed: true });
       else await db.queue.delete(entry.seq);
     });

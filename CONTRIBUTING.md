@@ -89,6 +89,7 @@ Then Settings → Diagnostics → "Run the checks" → "Copy report" says what t
 |---|---|
 | `apps/server` | Fastify 5, Drizzle and Postgres 18: the HTTP API, `/mcp`, the worker's jobs and the `kept` CLI (`src/cli`). Migrations in `migrations/`, schema in `src/db/schema/`. |
 | `apps/web` | React 19, Vite, TanStack Router and Query, React Aria, Lingui, Tailwind v4: the app and its service worker. Routes in `src/routes/`, catalogues in `src/locales/<lang>/messages.po`, Playwright tests in `e2e/`. |
+| `apps/ios` | The Capacitor iPhone app and its Swift bridge for NFC, camera, and the SQLite outbox and inventory cache. Shared native UI and sync code live in `apps/web/src/native/`. |
 | `apps/docs` | The documentation site (Starlight): install, admin and developer pages, the generated configuration and API references. `pnpm docs:dev` serves it. |
 | `packages/shared` | Types, schemas and constants the server and the web app share. |
 | `packages/mcp` | The tool contracts the assistant and MCP share (`src/tools.ts`). |

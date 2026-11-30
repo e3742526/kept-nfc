@@ -8,11 +8,12 @@ import {
   SYNC_LIMITS,
 } from '@kept/shared';
 import { z } from 'zod';
+import { nativeSyncEpoch } from '../auth/native.js';
 import type { KeptApp } from '../http/app.js';
 import { invalid } from '../http/errors.js';
 import type { InventoryDeps } from '../http/routes.js';
 import { scopedRead } from '../http/write.js';
-import { FIRST_SYNC, signCursor, verifyCursor } from './cursor.js';
+import { FIRST_SYNC, signCursor, snapshotCursorKey, verifyCursor } from './cursor.js';
 import { syncOpsRoutes } from './ops.js';
 import { snapshotPage } from './snapshot.js';
 
@@ -23,7 +24,7 @@ import { snapshotPage } from './snapshot.js';
 // Every member role, viewers included: they browse offline too. Without a cursor it starts a
 // full pass; each page's `nextCursor` goes back as `cursor` until a page says `complete`, and the
 // last one is kept for the next sync, which then gets only what changed. A cursor that doesn't
-// verify (forged, garbled, or signed before KEPT_AUTH_SECRET changed) is a 400 `validation`:
+// verify (forged, garbled, or issued before a restore or authentication secret change) is a 400 `validation`:
 // the phone drops it and its copy, and pulls a full pass again.
 
 const Iso = z.string();
@@ -204,12 +205,13 @@ export async function syncRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
     },
     async (req) => {
       const { cursor, limit, typesHash, tagsHash } = req.query;
-      const state = cursor === undefined ? FIRST_SYNC : verifyCursor(key, cursor);
+      const cursorKey = snapshotCursorKey(key, await nativeSyncEpoch(pools.auth));
+      const state = cursor === undefined ? FIRST_SYNC : verifyCursor(cursorKey, cursor);
       if (!state) throw invalid('The sync cursor is not valid; sync again from the start.');
       const { page, next } = await scopedRead(pools, req, (_tx, client) =>
         snapshotPage(client, state, { limit, typesHash, tagsHash }),
       );
-      return { ...page, nextCursor: signCursor(key, next) };
+      return { ...page, nextCursor: signCursor(cursorKey, next) };
     },
   );
 

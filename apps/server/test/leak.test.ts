@@ -365,6 +365,8 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   // (0051) The thing's state bump: things.state_version has no grant. Nobody calls it. And
   // the service-lines policies' check, invoker.
   'kept.touch_thing_state()': { roles: NOBODY, definer: true },
+  'kept.touch_snapshot_borrower()': { roles: NOBODY, definer: true },
+  'kept.touch_snapshot_holders()': { roles: NOBODY, definer: true },
   'kept.service_record_changeable(uuid)': { roles: APP, definer: false },
   // (0053) The schedule anchor: kept up by triggers past the column grants; nobody calls
   // them. Module state, a meter's latest reading and a schedule's next due point: invoker, for

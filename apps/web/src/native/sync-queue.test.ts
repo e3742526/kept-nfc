@@ -146,20 +146,31 @@ describe('the iPhone sync queue', () => {
   });
 
   it('drops only the op the server cannot parse, and sends the rest', async () => {
+    let bad = true;
     const { queue, run } = setup((body) => {
-      if (body.ops.some((op) => op.idempotencyKey === 'broken-op'))
-        throw new ApiError(400, 'validation', 'Bad op');
+      if (bad && body.ops.some((op) => op.idempotencyKey === 'broken-op'))
+        throw new ApiError(400, 'validation', 'Bad op', { hint: 'Check body.ops.0.' });
       return applied(body);
     });
-    await queue.enqueue(newId(), [item('good-op-1'), item('broken-op'), item('good-op-2')]);
+    const capture = newId();
+    await queue.enqueue(capture, [item('good-op-1'), item('broken-op'), item('good-op-2')]);
     expect(await run()).toBeNull();
     const states = Object.fromEntries((await queue.entries()).map((e) => [e.idempotencyKey, e]));
     expect(states['good-op-1']?.state).toBe('applied');
     expect(states['broken-op']).toMatchObject({
       state: 'dropped',
-      result: { outcome: 'dropped', reason: 'invalid' },
+      result: { outcome: 'dropped', reason: 'local_invalid_request' },
     });
     expect(states['good-op-2']?.state).toBe('applied');
+    bad = false;
+    await queue.retryLocalRefusals(capture);
+    expect((await queue.entries()).map(({ state }) => state)).toEqual([
+      'applied',
+      'pending',
+      'applied',
+    ]);
+    await expect(run()).resolves.toBeNull();
+    expect((await queue.entries()).every(({ state }) => state === 'applied')).toBe(true);
   });
 
   it('puts unanswered ops back after a partial answer and sends them again', async () => {

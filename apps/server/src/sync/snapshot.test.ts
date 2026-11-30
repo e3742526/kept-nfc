@@ -5,6 +5,7 @@ import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
 import { call, join, type Person, peopleApp, person } from '../../test/people.js';
 import { insertLocation, ownerTx } from '../../test/tenancy.js';
+import { resetNativeSyncEpoch } from '../auth/native.js';
 import { withScope } from '../db/scope.js';
 import { type CursorState, FIRST_SYNC, signCursor, syncCursorKey } from './cursor.js';
 import { snapshotPage } from './snapshot.js';
@@ -841,6 +842,130 @@ describe('the cap', () => {
   });
 });
 
+describe('snapshot changes from related rows', () => {
+  async function afterCurrentWrites(): Promise<CursorState> {
+    return { v: 1, w: { [home.id]: await markNow() }, p: null };
+  }
+
+  async function syncedThing(state: CursorState, id: string) {
+    const { pages } = await directPull(ibrahim, state);
+    return allOf(pages, 'things').find((row) => row.id === id);
+  }
+
+  async function version(id: string): Promise<number> {
+    const [row] = await own<{ row_version: number }>(
+      'SELECT row_version FROM public.things WHERE id = $1',
+      [id],
+    );
+    if (!row) throw new Error('A fixture thing is missing');
+    return row.row_version;
+  }
+
+  it('resends a kit after its parts change', async () => {
+    const [type] = await own<{ id: string }>(
+      "SELECT id FROM public.types WHERE builtin_key = 'box_bin'",
+    );
+    await own('UPDATE public.things SET type_id = $2 WHERE id = $1', [box, type?.id]);
+    const url = `/api/v1/things/${box}/kit`;
+    const made = await call(t, url, {
+      as: ibrahim,
+      method: 'POST',
+      body: { parts: [{ thingId: screws }] },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const state = await afterCurrentWrites();
+    const before = await version(box);
+    const [kit] = await own<{ row_version: number }>(
+      'SELECT row_version FROM public.kits WHERE thing_id = $1',
+      [box],
+    );
+    const edited = await call(t, url, {
+      as: ibrahim,
+      method: 'PUT',
+      headers: { 'if-match': String(kit?.row_version) },
+      body: { parts: [{ thingId: screws }, { thingId: drill }] },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(await version(box)).toBe(before + 1);
+    expect((await syncedThing(state, box))?.kitParts).toEqual([drill, screws].sort());
+  });
+
+  it('resends a tags-only undo and refuses edits using the old version', async () => {
+    const [tag] = await own<{ id: string }>(
+      'INSERT INTO public.tags (owner_account_id, name) VALUES ($1, $2) RETURNING id',
+      [await accountOf(ibrahim), 'Snapshot tag'],
+    );
+    const url = `/api/v1/things/${drill}`;
+    const tagged = await call(t, url, {
+      as: ibrahim,
+      method: 'PATCH',
+      body: { tagIds: [tag?.id] },
+      headers: { 'if-match': String(await version(drill)) },
+    });
+    expect(tagged.statusCode, tagged.body).toBe(200);
+    const auditId = tagged.headers['x-kept-audit-event'];
+    expect(typeof auditId).toBe('string');
+    const state = await afterCurrentWrites();
+    const before = await version(drill);
+
+    const undo = await call(t, `/api/v1/audit/${auditId}/undo`, {
+      as: ibrahim,
+      method: 'POST',
+      body: {},
+    });
+    expect(undo.statusCode, undo.body).toBe(200);
+    expect(await version(drill)).toBe(before + 1);
+    const resent = await syncedThing(state, drill);
+    expect(resent?.id).toBe(drill);
+    expect(resent?.tagIds ?? []).toEqual([]);
+    const stale = await call(t, url, {
+      as: ibrahim,
+      method: 'PATCH',
+      body: { name: 'Stale name' },
+      headers: { 'if-match': String(before) },
+    });
+    expect(stale.statusCode).toBe(412);
+  });
+
+  it('resends a lent thing when its borrower is renamed', async () => {
+    const [borrower] = await own<{ id: string }>(
+      'INSERT INTO public.people (owner_account_id, display_name) VALUES ($1, $2) RETURNING id',
+      [await accountOf(ibrahim), 'Old name'],
+    );
+    await own(
+      `INSERT INTO public.loans (location_id, thing_id, person_id, direction, started_at, created_by)
+       VALUES ($1, $2, $3, 'out', now(), $4)`,
+      [home.id, drill, borrower?.id, ibrahim.userId],
+    );
+    const state = await afterCurrentWrites();
+    await own('UPDATE public.people SET display_name = $2 WHERE id = $1', [
+      borrower?.id,
+      'New name',
+    ]);
+    expect((await syncedThing(state, drill))?.loan?.personName).toBe('New name');
+  });
+
+  it('resends a plain holder when it gains or loses its last child', async () => {
+    const holder = await thing(home, 'Plain holder');
+    const before = await afterCurrentWrites();
+    const into = await call(t, '/api/v1/things/move', {
+      as: ibrahim,
+      method: 'POST',
+      body: { thingIds: [drill], to: { containerId: holder } },
+    });
+    expect(into.statusCode, into.body).toBe(200);
+    expect((await syncedThing(before, holder))?.isContainer).toBe(true);
+    const after = await afterCurrentWrites();
+    const out = await call(t, '/api/v1/things/move', {
+      as: ibrahim,
+      method: 'POST',
+      body: { thingIds: [drill], to: { placeId: home.unplacedId } },
+    });
+    expect(out.statusCode, out.body).toBe(200);
+    expect((await syncedThing(after, holder))?.isContainer).toBe(false);
+  });
+});
+
 describe('the cursor', () => {
   it('is refused when it has been tampered with, garbled or signed with another key', async () => {
     const first = await page(louis, { limit: 2 });
@@ -862,6 +987,23 @@ describe('the cursor', () => {
       expect(res.json()).toMatchObject({ code: 'validation' });
     }
     expect((await page(louis, { cursor: first.nextCursor })).locations.length).toBe(2);
+  });
+
+  it('rejects a pre-restore cursor while a fresh snapshot still works', async () => {
+    const before = await page(louis, { limit: 2 });
+    await resetNativeSyncEpoch(t.app.pools.auth);
+    const stale = await call(
+      t,
+      `/api/v1/sync/snapshot?cursor=${encodeURIComponent(before.nextCursor)}`,
+      {
+        as: louis,
+      },
+    );
+    expect(stale.statusCode).toBe(400);
+    expect(stale.json()).toMatchObject({ code: 'validation' });
+    const fresh = await page(louis, { limit: 2 });
+    expect(fresh.nextCursor).not.toBe(before.nextCursor);
+    expect((await page(louis, { cursor: fresh.nextCursor })).locations).toHaveLength(2);
   });
 
   it('needs a session', async () => {

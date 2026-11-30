@@ -219,7 +219,9 @@ The response includes a `next` cursor when there is another batch. Supply that v
 as `after` in the following request. Let the queue drain, then check coverage. Inspect
 failed sources and check encoder availability before starting a retry pass. After recovery into an empty
 database, confirm the original files and run the same backfill against the restored
-locations. Restore resets the derived index and native epoch after backup verification.
+locations. Restore resets the derived index and the sync epoch after backup verification.
+Web clients reject the old cursor and rebuild their inventory snapshot while retaining their
+offline queue. The iPhone app requires a fresh native session against the restored database.
 The runbook for [local encoder and quality qualification](../mvp1/visual-retrieval-plan.md)
 describes the current acceptance limits.
 

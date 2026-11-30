@@ -3,7 +3,8 @@
  *
  * - **A 401** (the session ended): the cached inventory goes at once (the snapshot, thumbnails,
  *   the tray, notices, shares, and answered ops, since all of it may show other people's
- *   things), but **the person's own unanswered ops and their files stay**, locked. The database
+ *   things). The person's unanswered ops and all retained capture files stay locked, with
+ *   generic recovery notices for the refused files. The database
  *   file itself is never deleted on this path. Nothing opens it until someone signs in:
  *   - the same person: the store opens as before and the engine sends the queue;
  *   - someone else: `orphans()` finds it, the frame says how many captures and photos it holds,
@@ -46,7 +47,17 @@ export async function clearCache(db: KeptDb): Promise<void> {
     const answered = await db.queue.filter((e) => !UNANSWERED.has(e.state)).toArray();
     for (const e of answered) {
       if (e.seq === undefined) continue;
-      await db.blobs.where('queueSeq').equals(e.seq).delete();
+      if ((await db.blobs.where('queueSeq').equals(e.seq).count()) > 0) {
+        // Keep the owner's files without keeping the server's conflict details behind a 401.
+        await db.queue.update(e.seq, { result: undefined });
+        await db.notices.add({
+          at: new Date().toISOString(),
+          kind: e.state === 'needs_review' ? 'needs_review' : 'dropped',
+          idempotencyKey: e.idempotencyKey,
+          hasLocalFiles: true,
+        });
+        continue;
+      }
       await db.queue.delete(e.seq);
     }
   });
@@ -109,11 +120,15 @@ export async function orphans(
   for (const id of ids) {
     const db = new KeptDb(id, options);
     try {
-      const pending = (await db.queue.toArray()).filter((entry) => UNANSWERED.has(entry.state));
-      const pendingSeqs = new Set(pending.map((entry) => entry.seq));
-      const photos = await db.blobs
-        .filter((blob) => blob.kind === 'original' && pendingSeqs.has(blob.queueSeq))
-        .count();
+      const withFiles = new Set<number>();
+      let photos = 0;
+      await db.blobs.each((blob) => {
+        withFiles.add(blob.queueSeq);
+        if (blob.kind === 'original') photos += 1;
+      });
+      const pending = (await db.queue.toArray()).filter(
+        (entry) => UNANSWERED.has(entry.state) || withFiles.has(entry.seq ?? -1),
+      );
       const captures = pending.filter((entry) => entry.op === 'create_thing').length;
       out.push({ userId: id, captures, photos, others: pending.length - captures });
     } finally {

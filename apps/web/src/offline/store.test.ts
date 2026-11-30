@@ -40,7 +40,7 @@ describe('MemoryStore helpers (the mock stand-in for the sync engine)', () => {
 
   it('a dropped op needs attention and leaves a notice', async () => {
     const s = new MemoryStore();
-    await s.enqueue(op, []);
+    await s.enqueue(op, [{ id: 'f1', kind: 'original', blob: new Blob(['x']), sha256: 'ab' }]);
     s.settle({
       clientId: id,
       idempotencyKey: op.idempotencyKey,
@@ -52,7 +52,16 @@ describe('MemoryStore helpers (the mock stand-in for the sync engine)', () => {
     expect((await s.notices())[0]).toMatchObject({
       kind: 'dropped',
       idempotencyKey: op.idempotencyKey,
+      hasLocalFiles: true,
     });
+    const [notice] = await s.notices();
+    if (!notice) throw new Error('No recovery notice');
+    await s.dismissNotice(notice.id);
+    expect(s.pendingBlobs()).toHaveLength(1);
+    expect(await s.notices()).toHaveLength(1);
+    await s.dismissNotice(notice.id, true);
+    expect(s.pendingBlobs()).toEqual([]);
+    expect(await s.notices()).toEqual([]);
   });
 
   it('terms are normalised, with Arabic prefixes stripped', () => {

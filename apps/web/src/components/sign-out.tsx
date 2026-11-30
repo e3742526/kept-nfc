@@ -11,12 +11,16 @@ import { useConfirm } from '@/components/ui/confirm';
 import { currentOffline, wipeOffline } from '@/offline/open';
 import { TRY } from '@/try/flag';
 
-/** Ops on this phone the server hasn't answered: captures, moves, readings (D36). */
+/** Unanswered changes and refused changes whose files signing out would delete (D36). */
 async function unsyncedCount(): Promise<number> {
   const offline = await currentOffline().catch(() => null);
   if (!offline) return 0;
   try {
-    return (await offline.store.pending()).length;
+    const [pending, notices] = await Promise.all([
+      offline.store.pending(),
+      offline.store.notices(),
+    ]);
+    return pending.length + notices.filter((notice) => notice.hasLocalFiles).length;
   } catch {
     return 0;
   }
@@ -43,7 +47,7 @@ export function useSignOut() {
           one: "# capture hasn't synced. Signing out deletes it.",
           other: "# captures haven't synced. Signing out deletes them.",
         }),
-        body: t`Stay signed in and open SheepKeep with a connection to finish syncing first.`,
+        body: t`Stay signed in to finish syncing or recover any files still on this device first.`,
         confirmLabel: t`Sign out anyway`,
         destructive: true,
       }))

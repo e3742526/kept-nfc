@@ -15,6 +15,7 @@ import type { Scope, Tx } from '../db/scope.js';
 import { checkVersion } from '../http/conventions.js';
 import { AppError, conflict, invalid, notFound } from '../http/errors.js';
 import { liveThing, requireRole, writableThing } from '../things/service.js';
+import { forceTouchThings } from '../things/touch.js';
 
 // Kits (1.14, #170): a container with a parts list, what *should* be in it, so that moving a part
 // out, lending the kit or losing a part never makes the box forget it.
@@ -119,7 +120,7 @@ async function kitRow(
 
 /** Bumps the kit's thing row (its change id): the snapshot carries a kit's parts. */
 async function touchKit(client: pg.ClientBase, kitId: string): Promise<void> {
-  await client.query('UPDATE public.things SET updated_at = now() WHERE id = $1', [kitId]);
+  await forceTouchThings(client, [kitId]);
 }
 
 /** GET /api/v1/things/:id/kit: the kit and where each part is now; null when it isn't one. */

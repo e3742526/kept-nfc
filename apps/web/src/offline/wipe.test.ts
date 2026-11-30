@@ -78,6 +78,31 @@ async function filled(store: DexieStore) {
 }
 
 describe('a 401 and the next sign-in', () => {
+  it('preserves refused originals while discarding server conflict details', async () => {
+    const store = makeDexieStore();
+    const photo = {
+      id: newId(),
+      kind: 'original' as const,
+      blob: new Blob(['jpeg']),
+      sha256: 'ab',
+    };
+    const item = capture(photo.id);
+    await store.enqueue(item, [photo]);
+    await store.settle({
+      clientId: item.clientId,
+      idempotencyKey: item.idempotencyKey,
+      outcome: 'dropped',
+      reason: 'target_trashed',
+      notice: { name: 'Bosch drill', by: { displayName: 'Alfred' }, action: 'trashed' },
+    });
+    await store.wipeCache();
+    expect(await store.entries()).toMatchObject([{ state: 'dropped' }]);
+    expect((await store.entries())[0]?.result).toBeUndefined();
+    const [notice] = await store.notices();
+    expect(notice?.result).toBeUndefined();
+    expect(notice?.hasLocalFiles).toBe(true);
+    expect(await store.noticeFiles(notice?.id ?? -1)).toMatchObject([{ id: photo.id }]);
+  });
   it('a 401 on a store this tab never opened clears the cache and keeps the unsent queue', async () => {
     const idb = fakeIdb();
     const a = newId();

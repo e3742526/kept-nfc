@@ -233,6 +233,11 @@ export async function writeSettings(
 ): Promise<SettingsView> {
   const { role } = await requireMembership(c.client, locationId);
   requireCan(role, 'location.settings');
+  // The settings row may not exist yet. Serialize its first save as well as edits.
+  await c.client.query(
+    "SELECT pg_advisory_xact_lock(hashtext('kept.own_code_settings'), hashtext($1))",
+    [locationId],
+  );
   const before = await settingsRow(c.client, locationId);
   checkVersion({ rowVersion: before?.row_version ?? 0 }, expected, ['numbering', 'rule']);
 

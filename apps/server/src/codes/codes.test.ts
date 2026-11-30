@@ -318,6 +318,21 @@ describe('numbering and the format rule', () => {
     expect(events.at(-1)?.diff).toMatchObject({ prefix: { after: 'HOME-' } });
   });
 
+  it('accepts only one concurrent first save with If-Match 0', async () => {
+    const loc = await createLocation(t, db, ibrahim, 'household', 'Concurrent settings');
+    const write = (prefix: string) =>
+      call(t, `/api/v1/locations/${loc.id}/own-codes`, {
+        as: ibrahim,
+        method: 'PUT',
+        body: { numbering: { enabled: false, prefix, pad: 4 }, rule: null },
+        headers: { 'if-match': '0' },
+      });
+    const results = await Promise.all([write('LEFT-'), write('RIGHT-')]);
+    expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 412]);
+    const winner = results.find(({ statusCode }) => statusCode === 200);
+    expect(ok(await settings(ibrahim, loc))).toEqual(winner?.json());
+  });
+
   it('numbers new things gap-free under 20 parallel creates, and never reuses a deleted number', async () => {
     ok(
       await setSettings(ibrahim, garage, {

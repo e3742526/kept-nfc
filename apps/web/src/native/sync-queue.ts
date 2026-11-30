@@ -23,7 +23,7 @@ import {
 } from '@kept/shared';
 import { capturePaths } from '@/api/capture/paths';
 import { ApiError } from '@/api/client';
-import { type SendStore, sendQueue } from '@/offline/send-queue';
+import { LOCAL_INVALID_REQUEST, type SendStore, sendQueue } from '@/offline/send-queue';
 import type { QueueEntry, QueueState } from '@/offline/store';
 import type { PlatformAdapters } from './adapters';
 import type { Connection, SyncOpRow } from './bridge';
@@ -116,6 +116,19 @@ export class NativeSyncQueue implements SendStore {
     if (this.rows.unblock) return this.rows.unblock(this.connection);
     const blocked = (await this.entries()).filter((e) => e.state === 'blocked').map((e) => e.seq);
     if (blocked.length) await this.setState(blocked, 'pending');
+  }
+
+  /** A manual Retry can replay a schema refusal that never entered the server's ledger. */
+  async retryLocalRefusals(capture: string): Promise<void> {
+    const entries = await this.ofCapture(capture);
+    await this.setState(
+      [...entries.values()]
+        .filter(
+          (entry) => entry.state === 'dropped' && entry.result?.reason === LOCAL_INVALID_REQUEST,
+        )
+        .map((entry) => entry.seq),
+      'pending',
+    );
   }
 
   /** Takes back ops the server has never seen. */

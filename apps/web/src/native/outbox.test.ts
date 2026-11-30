@@ -818,10 +818,12 @@ describe('native outbox staging and replay', () => {
     type SentOp = { clientId: string; idempotencyKey: string; payload: Record<string, unknown> };
     const tagBodies: unknown[] = [];
     let tagsOffline = true;
+    let tagRefused = false;
     let answer: 'applied' | 'needs_review' = 'applied';
     const request = vi.fn().mockImplementation(async (_conn, path, options) => {
       if (path === capturePaths.labelTags) {
         if (tagsOffline) throw new ApiError(0, 'offline', 'Offline');
+        if (tagRefused) throw new ApiError(403, 'forbidden', 'Tag registration refused');
         tagBodies.push((options as { body: unknown }).body);
         return { configured: true };
       }
@@ -858,7 +860,9 @@ describe('native outbox staging and replay', () => {
     } as const;
 
     const first = await saveOnPhone(connection, fields, [], adapters);
-    await expect(syncOutbox(connection, adapters)).rejects.toThrow('Offline');
+    await expect(syncOutbox(connection, adapters)).rejects.toMatchObject({
+      message: expect.stringContaining('Offline'),
+    });
     expect(captures.has(first)).toBe(true);
     tagsOffline = false;
     await syncOutbox(connection, adapters);
@@ -871,6 +875,17 @@ describe('native outbox staging and replay', () => {
     await syncOutbox(connection, adapters);
     expect(completionStates.get(second)).toBe('synced');
     expect(tagBodies).toHaveLength(1);
+
+    answer = 'applied';
+    tagRefused = true;
+    const third = await saveOnPhone(connection, { ...fields, name: 'Hammer' }, [], adapters);
+    await syncOutbox(connection, adapters);
+    expect(captures.get(third)?.failure).toBe('tag_not_registered');
+    expect(completionStates.has(third)).toBe(false);
+    tagRefused = false;
+    expect(await retryCapture(connection, third, adapters)).toBe(true);
+    expect(completionStates.get(third)).toBe('synced');
+    expect(tagBodies).toHaveLength(2);
   });
 
   it('retries only the unfinished review work after a record-version conflict', async () => {

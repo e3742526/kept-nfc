@@ -1450,6 +1450,13 @@
       "when": 1795981736920,
       "tag": "0206_key_unlocks_link",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1795991377391,
+      "tag": "0207_snapshot_related_changes",
+      "breakpoints": true
     }
   ]
 }

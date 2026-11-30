@@ -210,8 +210,12 @@ export class SyncEngine {
   getStatus = (): SyncStatus => this.status;
 
   /** The person has read a notice (the status line's ×): it goes, and so does its answered op. */
-  async dismissNotice(id: number): Promise<void> {
-    await this.store.dismissNotice(id);
+  noticeFiles(id: number): Promise<LocalBlob[]> {
+    return this.store.noticeFiles(id);
+  }
+
+  async dismissNotice(id: number, discardFiles = false): Promise<void> {
+    await this.store.dismissNotice(id, discardFiles);
     await this.refresh();
   }
 

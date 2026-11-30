@@ -35328,3 +35328,24 @@ msgstr "Zoom in"
 #: src/map/map-view.tsx
 msgid "Zoom out"
 msgstr "Zoom out"
+
+msgid "Discard the files on this device?"
+msgstr "Discard the files on this device?"
+
+msgid "Save a copy first if you want to keep them."
+msgstr "Save a copy first if you want to keep them."
+
+msgid "Discard files"
+msgstr "Discard files"
+
+msgid "Files are still on this device."
+msgstr "Files are still on this device."
+
+msgid "Recover files"
+msgstr "Recover files"
+
+msgid "The item synced, but its NFC tag was not registered. Retry to register it."
+msgstr "The item synced, but its NFC tag was not registered. Retry to register it."
+
+msgid "Stay signed in to finish syncing or recover any files still on this device first."
+msgstr "Stay signed in to finish syncing or recover any files still on this device first."

@@ -132,8 +132,11 @@ async function requireManager(client: pg.ClientBase, locationId: string): Promis
 
 /** A hook the caller may manage, by id: 404 for one they can't see, 403 for one they see only as
  * a member. kept_app's policy hides other people's hooks, so the location comes from the row. */
-async function hookOf(client: pg.ClientBase, id: string): Promise<DbRow> {
-  const { rows } = await client.query<DbRow>(`${SELECT_ROWS} WHERE w.id = $1`, [id]);
+async function hookOf(client: pg.ClientBase, id: string, lock = false): Promise<DbRow> {
+  const { rows } = await client.query<DbRow>(
+    `${SELECT_ROWS} WHERE w.id = $1${lock ? ' FOR UPDATE OF w' : ''}`,
+    [id],
+  );
   const row = rows[0];
   if (!row) throw notFound();
   await requireManager(client, row.location_id);
@@ -272,7 +275,7 @@ export async function updateWebhook(
   body: { url?: string | undefined; events?: readonly string[] | undefined; active?: boolean },
   allowPrivate: boolean,
 ): Promise<WebhookRow> {
-  const before = await hookOf(ctx.client, id);
+  const before = await hookOf(ctx.client, id, true);
   checkVersion({ rowVersion: before.row_version }, expected, Object.keys(body));
   const url = body.url === undefined ? before.url : await checkWebhookUrl(body.url, allowPrivate);
   const events = body.events === undefined ? before.events : eventsOf(body.events);

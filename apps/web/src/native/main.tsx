@@ -1175,6 +1175,8 @@ export function Inventory({
           return t`An attached file exceeds the server upload limit.`;
         case 'checksum_mismatch':
           return t`An uploaded file did not match its saved checksum. Retry or review the capture.`;
+        case 'tag_not_registered':
+          return t`The item synced, but its NFC tag was not registered. Retry to register it.`;
         case 'attachments_unconfirmed':
           return fields.attachToThingId
             ? t`Could not sync this capture automatically. Retry or review it.`

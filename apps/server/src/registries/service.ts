@@ -4,6 +4,7 @@ import { undoableUntil } from '../audit/undo.js';
 import { assertClientId, checkVersion, pageOf, paginate } from '../http/conventions.js';
 import { AppError, invalid, notFound } from '../http/errors.js';
 import { requireCan, requireMembership } from '../locations/access.js';
+import { forceTouchThings } from '../things/touch.js';
 import {
   auditRegistry,
   lastChangedBy,
@@ -461,14 +462,11 @@ export async function mergeItem(
     [ENTITY[kind], id, targetId],
   );
   const repointed = rows[0]?.n ?? 0;
-  if (tagged && tagged.length > 0) {
-    // Their tags changed: touch them, so their row version moves and phones resync them.
-    await client.query(`SELECT set_config('kept.touch', 'force', true)`);
-    await client.query('UPDATE public.things SET updated_at = now() WHERE id = ANY ($1::uuid[])', [
+  if (tagged)
+    await forceTouchThings(
+      client,
       tagged.map((r) => r.thing_id),
-    ]);
-    await client.query(`SELECT set_config('kept.touch', '', true)`);
-  }
+    );
   await auditRegistry(ctx.tx, {
     accountId: from.owner_account_id,
     userId: ctx.userId,

@@ -1,5 +1,7 @@
 import {
+  legacyCodeKey,
   newId,
+  removedFromLocation,
   type SnapCode,
   type SnapLegacyCode,
   type SnapLocation,
@@ -364,22 +366,32 @@ export async function loadInventory(
     }
     for (const code of page.changes.codes) codes.set(code.code, code);
     for (const code of page.changes.legacyCodes) {
-      legacyCodes.set(
-        `${code.locationId}:${code.source}:${code.sourceCollection}:${code.code}`,
-        code,
-      );
+      legacyCodes.set(legacyCodeKey(code), code);
     }
     for (const row of page.removed) {
-      if (row.entityType === 'thing') things.delete(row.entityId);
-      if (row.entityType === 'place') {
+      if (row.entityType === 'thing' && removedFromLocation(things.get(row.entityId), row))
+        things.delete(row.entityId);
+      if (
+        row.entityType === 'place' &&
+        (!places.has(row.entityId) || removedFromLocation(places.get(row.entityId), row))
+      ) {
         places.delete(row.entityId);
         removedPlaces.add(row.entityId);
       }
-      if (row.entityType === 'code') codes.delete(row.entityId);
-      if (row.entityType === 'legacy_code') {
+      if (row.entityType === 'code' && removedFromLocation(codes.get(row.entityId), row))
+        codes.delete(row.entityId);
+      if (row.entityType === 'legacy_code') legacyCodes.delete(row.entityId);
+      if (row.entityType === 'thing' || row.entityType === 'place') {
+        const points = (code: SnapLegacyCode | SnapCode) =>
+          removedFromLocation(code, row) &&
+          (row.entityType === 'thing'
+            ? code.thingId === row.entityId
+            : code.placeId === row.entityId);
+        for (const [key, code] of codes) {
+          if (points(code)) codes.delete(key);
+        }
         for (const [key, code] of legacyCodes) {
-          if (code.locationId === row.locationId && code.code === row.entityId)
-            legacyCodes.delete(key);
+          if (points(code)) legacyCodes.delete(key);
         }
       }
     }

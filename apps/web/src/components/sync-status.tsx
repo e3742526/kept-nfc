@@ -22,6 +22,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { AlertIcon, InfoIcon, XIcon } from '@/components/icons';
 import { Pill, type PillTone } from '@/components/page';
+import { originalName } from '@/components/things/original-file';
+import { useConfirm } from '@/components/ui/confirm';
+import { toast } from '@/components/ui/toast';
+import { downloadsWork, saveFile, shareFiles } from '@/lib/files';
 import { formatLocale, usePrefs } from '@/lib/prefs';
 import { asOfTime } from '@/offline/as-of';
 import { useOffline, useSyncStatus } from '@/offline/provider';
@@ -30,8 +34,87 @@ import type { SyncNotice } from '@/offline/store';
 /** Notices spelled out one by one; more than this and the rest are counted. */
 const SHOWN_NOTICES = 3;
 
+function RecoveryActions({
+  notice,
+  dismiss,
+}: {
+  notice: SyncNotice;
+  dismiss: () => Promise<void>;
+}) {
+  const { t } = useLingui();
+  const offline = useOffline();
+  const confirm = useConfirm();
+  const [files, setFiles] = useState<File[]>([]);
+  const download = downloadsWork();
+  const recover = async () => {
+    try {
+      const originals = (await offline?.engine.noticeFiles(notice.id)) ?? [];
+      setFiles(
+        originals
+          .filter((file) => file.kind === 'original')
+          .map(
+            ({ id, blob }, index) =>
+              new File([blob], originalName(id, blob.type, `file-${index + 1}`), {
+                type: blob.type,
+              }),
+          ),
+      );
+    } catch {
+      toast({ title: t`Couldn't get the file ready. Try again.`, tone: 'danger' });
+    }
+  };
+  const discard = async () => {
+    if (
+      await confirm({
+        title: t`Discard the files on this device?`,
+        body: t`Save a copy first if you want to keep them.`,
+        confirmLabel: t`Discard files`,
+        destructive: true,
+      })
+    )
+      await dismiss();
+  };
+  const link = 'font-semibold underline underline-offset-2';
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Trans>Files are still on this device.</Trans>
+      {files.length === 0 ? (
+        <AriaButton className={link} onPress={() => void recover()}>
+          <Trans>Recover files</Trans>
+        </AriaButton>
+      ) : (
+        files.map((file) => (
+          <AriaButton
+            key={file.name}
+            className={link}
+            onPress={() => {
+              if (download) saveFile(file);
+              else
+                void shareFiles([file]).then((result) => {
+                  if (result === 'refused')
+                    toast({ title: t`Couldn't share the file. Try again.`, tone: 'danger' });
+                });
+            }}
+          >
+            {file.name}
+          </AriaButton>
+        ))
+      )}
+      <AriaButton className={link} onPress={() => void discard()}>
+        <Trans>Discard files</Trans>
+      </AriaButton>
+    </span>
+  );
+}
+
 /** "A change couldn't apply: the drill was trashed by Alfred" (D35). */
-function ChangeNotice({ notice, onDismiss }: { notice: SyncNotice; onDismiss: () => void }) {
+function ChangeNotice({
+  notice,
+  onDismiss,
+}: {
+  notice: SyncNotice;
+  onDismiss: (discardFiles?: boolean) => Promise<void>;
+}) {
   const { t } = useLingui();
   const n = notice.result?.notice;
   const name = n?.name;
@@ -69,13 +152,17 @@ function ChangeNotice({ notice, onDismiss }: { notice: SyncNotice; onDismiss: ()
           </Link>
         )}
       </span>
-      <AriaButton
-        aria-label={t`Dismiss`}
-        onPress={onDismiss}
-        className="-me-1 grid size-7 shrink-0 place-items-center rounded-full outline-none hover:bg-sunken data-focus-visible:outline-2 data-focus-visible:outline-info [&_svg]:size-3.5"
-      >
-        <XIcon aria-hidden="true" />
-      </AriaButton>
+      {notice.hasLocalFiles ? (
+        <RecoveryActions notice={notice} dismiss={() => onDismiss(true)} />
+      ) : (
+        <AriaButton
+          aria-label={t`Dismiss`}
+          onPress={() => void onDismiss()}
+          className="-me-1 grid size-7 shrink-0 place-items-center rounded-full outline-none hover:bg-sunken data-focus-visible:outline-2 data-focus-visible:outline-info [&_svg]:size-3.5"
+        >
+          <XIcon aria-hidden="true" />
+        </AriaButton>
+      )}
     </Pill>
   );
 }
@@ -95,6 +182,7 @@ export function SyncStatus() {
   const offline = useOffline();
   const { locale, digits } = usePrefs();
   const [announcement, setAnnouncement] = useState('');
+  const [showAllNotices, setShowAllNotices] = useState(false);
   const lastWaiting = useRef<number | null>(null);
 
   const waiting = status ? status.counts.waiting + status.counts.uploading : 0;
@@ -137,16 +225,20 @@ export function SyncStatus() {
       });
     else if (waiting > 0 && appleMobile())
       lines.push({ key: 'open', tone: 'info', text: t`Open to finish syncing (${waiting})` });
-    notices.push(...status.notices.slice(0, SHOWN_NOTICES));
+    notices.push(...(showAllNotices ? status.notices : status.notices.slice(0, SHOWN_NOTICES)));
     const remaining = status.notices.length - notices.length;
     if (remaining > 0)
       lines.push({
         key: 'attention',
         tone: 'warn',
-        text: plural(remaining, {
-          one: '# more sync notice',
-          other: '# more sync notices',
-        }),
+        text: (
+          <AriaButton
+            className="underline underline-offset-2"
+            onPress={() => setShowAllNotices(true)}
+          >
+            {plural(remaining, { one: '# more sync notice', other: '# more sync notices' })}
+          </AriaButton>
+        ),
       });
     if (status.truncated)
       lines.push({
@@ -172,7 +264,10 @@ export function SyncStatus() {
             <ChangeNotice
               key={n.id}
               notice={n}
-              onDismiss={() => void offline?.engine.dismissNotice(n.id)}
+              onDismiss={async (discardFiles) => {
+                if (discardFiles) await offline?.engine.dismissNotice(n.id, true);
+                else await offline?.engine.dismissNotice(n.id);
+              }}
             />
           ))}
           {lines.map((l) => (

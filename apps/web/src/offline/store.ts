@@ -20,6 +20,7 @@ import {
   normalize,
   PAYLOAD_VERSION,
   type QueueItem,
+  removedFromLocation,
   type SnapCode,
   type SnapLegacyCode,
   type SnapLocation,
@@ -76,16 +77,23 @@ export type SyncNotice = {
   kind: 'dropped' | 'needs_review' | 'outdated' | 'scan_pending';
   idempotencyKey?: string;
   result?: SyncOpResult;
+  hasLocalFiles?: boolean;
   /** `scan_pending`: the code read offline that wasn't on this phone. */
   code?: string;
 };
 
 /** What a code is on this phone, from the snapshot's codes. */
+export function filesAccepted(result: SyncOpResult): boolean {
+  // Some reviews (for example, a duplicate UPC) never saved the capture or its files.
+  return (
+    result.outcome === 'applied' || (result.outcome === 'needs_review' && !!result.inboxItemId)
+  );
+}
+
 /**
  * Files shared into Kept from another app (D140): the service worker receives the
  * share target's POST and hands it to the page, which keeps it here until the person chooses
- * RECEIPT or THING on the capture screen's "Shared into Kept" sheet (or discards it). Kept in the
- * signed-in person's store because the service worker can't know whose store to open.
+ * RECEIPT or THING on the capture screen's "Shared into Kept" sheet (or discards it).
  */
 export type SharedFile = { name: string; type: string; blob: Blob };
 export type SharedInto = {
@@ -253,7 +261,7 @@ export class MemoryStore implements OfflineStore {
     // A tombstone says "no longer in that location" (SnapRemoved): a row now held in another
     // location stays, and what pointed at it in that location goes with it.
     const heldThere = (m: Map<string, { locationId: string }>, r: SnapRemoved) =>
-      m.get(r.entityId)?.locationId === r.locationId;
+      removedFromLocation(m.get(r.entityId), r);
     for (const r of page.removed) {
       if (r.entityType === 'thing' || r.entityType === 'place') {
         const rows = r.entityType === 'thing' ? this.things : this.places;
@@ -435,11 +443,13 @@ export class MemoryStore implements OfflineStore {
     const id = Math.max(0, ...this.noticeList.map((n) => n.id)) + 1;
     this.noticeList.push({ ...notice, id, at: new Date().toISOString() });
   }
-  async dismissNotice(id: number) {
+  async dismissNotice(id: number, discardFiles = false) {
     const notice = this.noticeList.find((n) => n.id === id);
+    if (notice?.hasLocalFiles && !discardFiles) return;
     this.noticeList = this.noticeList.filter((n) => n.id !== id);
     const entry = this.queue.find((e) => e.idempotencyKey === notice?.idempotencyKey);
     if (entry && (entry.state === 'dropped' || entry.state === 'needs_review')) {
+      this.blobs = this.blobs.filter((b) => b.queueSeq !== entry.seq);
       const dependent =
         entry.state === 'dropped' &&
         this.queue.some(
@@ -480,19 +490,20 @@ export class MemoryStore implements OfflineStore {
     if (!entry) return;
     entry.state = state;
     entry.result = result;
+    if (filesAccepted(result)) this.blobs = this.blobs.filter((b) => b.queueSeq !== entry.seq);
     if (result.outcome === 'applied') {
-      this.blobs = this.blobs.filter((b) => b.queueSeq !== entry.seq);
       if (entry.op === 'create_thing' && result.entity?.shortCode) {
         const t = this.things.get(result.entity.id);
         if (t) t.shortCode = result.entity.shortCode;
       }
     } else {
       this.noticeList.push({
-        id: this.noticeList.length + 1,
+        id: Math.max(0, ...this.noticeList.map((n) => n.id)) + 1,
         at: new Date().toISOString(),
         kind: result.outcome === 'dropped' ? 'dropped' : 'needs_review',
         idempotencyKey: result.idempotencyKey,
         result,
+        ...(this.blobs.some((b) => b.queueSeq === entry.seq) ? { hasLocalFiles: true } : {}),
       });
     }
   }

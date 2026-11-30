@@ -215,6 +215,7 @@ beforeAll(async () => {
   files = await testFiles();
   t = await peopleApp(db, {
     nativeAppleKeys,
+    syncKey: Buffer.alloc(32, 7),
     files: { ...files, blobs: r2Drill?.source ?? files.blobs },
   });
   ibrahim = await person(t, db, 'ibrahim');
@@ -833,6 +834,9 @@ it('restores the NFC inventory capture with its QR URL and byte-identical origin
     typeId: await builtinType(db, 'box_bin'),
   });
   const { account, epoch, cookie } = await connectNativeApple(t, ibrahim);
+  const beforeRestore = await call(t, '/api/v1/sync/snapshot', { as: ibrahim });
+  expect(beforeRestore.statusCode).toBe(200);
+  const cursor = beforeRestore.json<{ nextCursor: string }>().nextCursor;
   expect(account).toBe(ibrahim.userId);
   const native = { cookie };
   const headers = { 'x-kept-native-account': account, 'x-kept-native-epoch': epoch };
@@ -1130,6 +1134,7 @@ it('restores the NFC inventory capture with its QR URL and byte-identical origin
     const recovered = await testApp(restoredDb, {
       publicUrl: t.publicUrl,
       nativeAppleKeys,
+      syncKey: Buffer.alloc(32, 7),
       visualProvider,
       files: { ...restored, blobs: restoredBlobs },
     });
@@ -1138,6 +1143,18 @@ it('restores the NFC inventory capture with its QR URL and byte-identical origin
     expect(renewed.account).toBe(account);
     expect(renewed.epoch).not.toBe(epoch);
     const currentHeaders = { ...headers, 'x-kept-native-epoch': renewed.epoch };
+    const staleSnapshot = await call(
+      recovered,
+      `/api/v1/sync/snapshot?cursor=${encodeURIComponent(cursor)}`,
+      { as: renewed, headers: currentHeaders },
+    );
+    expect(staleSnapshot.statusCode).toBe(400);
+    expect(staleSnapshot.json()).toMatchObject({ code: 'validation' });
+    const freshSnapshot = await call(recovered, '/api/v1/sync/snapshot', {
+      as: renewed,
+      headers: currentHeaders,
+    });
+    expect(freshSnapshot.statusCode).toBe(200);
     const visualStatus = `/api/v1/visual-search/status?locationIds=${garage.id}`;
     const restoredVisual = await call(recovered, visualStatus, {
       as: renewed,

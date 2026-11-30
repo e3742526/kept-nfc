@@ -22,20 +22,22 @@ export interface SyncStore extends OfflineStore {
   /** A payload upgraded to this build's version before sending (D148). */
   setPayload(seq: number, payload: unknown, payloadVersion: number): Promise<void>;
   /**
-   * Records the server's answer: the state, the result, the files freed, a notice when the
+   * Records the answer: the state, the result, frees files once secured by the server,
+   * records a notice when the
    * person needs to know (D35), and an allocated short ID for "Print pending labels (N)".
    */
   settle(result: SyncOpResult, state?: QueueState): Promise<void>;
   addNotice(notice: Omit<SyncNotice, 'id' | 'at'>): Promise<void>;
-  /** The person saw it: the notice goes, and a dropped or reviewed entry leaves the queue. */
-  dismissNotice(id: number): Promise<void>;
+  /** A recovery notice with local files requires explicit discard. */
+  noticeFiles(id: number): Promise<LocalBlob[]>;
+  dismissNotice(id: number, discardFiles?: boolean): Promise<void>;
   /** A build or server that accepts the queue again: "Update SheepKeep to finish syncing" goes. */
   clearOutdated(): Promise<void>;
   /** Applied entries answered before a complete snapshot pass started are in the snapshot now. */
   pruneApplied(passStartedAt: number): Promise<void>;
   meta(key: MetaKey): Promise<unknown>;
   setMeta(key: MetaKey, value: unknown): Promise<void>;
-  /** A 401 (D210): the cache goes, the unanswered queue and its files stay, locked. */
+  /** A 401 (D210): the cache goes. Unanswered ops and retained originals stay locked. */
   wipeCache(): Promise<void>;
   /**
    * A cursor the server no longer verifies (a 400: its auth secret changed): the snapshot's

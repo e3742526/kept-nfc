@@ -126,6 +126,22 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(try store.syncOps(context: context), [])
     }
 
+    func testOnlyALocalSchemaRefusalCanBeReopened() throws {
+        let (store, _) = try outbox()
+        let rows = try store.enqueueSyncOps(
+            context: context, capture: capture(), ops: [("local", "{}"), ("server", "{}")]
+        )
+        try store.settleSyncOp(context: context, idempotencyKey: "local", state: "dropped",
+                               result: #"{"outcome":"dropped","reason":"local_invalid_request"}"#)
+        try store.settleSyncOp(context: context, idempotencyKey: "server", state: "dropped",
+                               result: #"{"outcome":"dropped","reason":"invalid"}"#)
+        try store.setSyncOpState(context: context, seqs: rows.map(\.seq), state: "pending")
+        let retried = try store.syncOps(context: context)
+        XCTAssertEqual(retried.map(\.state), ["pending", "dropped"])
+        XCTAssertNil(retried[0].result)
+        XCTAssertNotNil(retried[1].result)
+    }
+
     func testQueueSurvivesReopeningAndFinishingACaptureRemovesItsOps() throws {
         let (store, root) = try outbox()
         let kept = capture()
