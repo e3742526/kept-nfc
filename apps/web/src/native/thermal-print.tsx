@@ -1,14 +1,45 @@
-import { DevicePhotoProposals } from '@kept/shared';
+import { DevicePhotoProposals, type PrinterProfile } from '@kept/shared';
 import { useLingui } from '@lingui/react/macro';
-import { useMemo } from 'react';
+import { liveQuery } from 'dexie';
+import { useEffect, useMemo, useState } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import type { LabelBatch, LabelCellContent } from '@/api/capture/types';
 import type { PrintApi } from '@/components/labels/thermal/api';
+import { isNiimbotStock } from '@/components/labels/thermal/niimbot';
 import type { NativeThermalOutput } from '@/components/labels/thermal/output';
+import { printStore } from '@/components/labels/thermal/store';
 import { type ThermalSource, ThermalStudio } from '@/components/labels/thermal/studio';
 import { suggestWorkshopIcon } from '@/components/labels/thermal/workshop-icons';
 import { usePlatform } from './adapters';
 import type { Connection } from './bridge';
+
+export function usePreferredNiimbot(owner: string, enabled: boolean) {
+  const [preferred, setPreferred] = useState<{
+    owner: string;
+    profile?: PrinterProfile | undefined;
+  }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const subscription = liveQuery(() => printStore.preferences.get(owner)).subscribe({
+      next(row) {
+        const profile = row?.profiles.find(
+          (item) =>
+            item.id === row.profileId && item.adapter === 'niimbot-b1-pro' && item.bluetoothId,
+        );
+        const stock = row?.stock;
+        setPreferred({
+          owner,
+          profile: profile && stock && isNiimbotStock(stock) ? { ...profile, stock } : profile,
+        });
+      },
+      error() {
+        setPreferred({ owner });
+      },
+    });
+    return () => subscription.unsubscribe();
+  }, [owner, enabled]);
+  return enabled ? (preferred?.owner === owner ? preferred.profile : null) : undefined;
+}
 
 export function NativeThermalPrint({
   connection,
@@ -83,6 +114,7 @@ export function NativeThermalPrint({
       api={api}
       nativeOutput={output}
       bluetooth={bluetooth}
+      simplifyBluetooth
       cachedLabel={cachedLabel}
       canManageLabels={canManageLabels}
       batch={batch}

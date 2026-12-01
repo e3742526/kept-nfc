@@ -1481,7 +1481,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(await within(row).findByText('Drawer')).toBeVisible();
   });
 
-  it('remembers the printer from Settings and uses it in thermal printing', async () => {
+  it('opens thermal printing for the remembered B1 Pro and prints with one tap', async () => {
     const origin = 'https://printer-settings.example.com';
     const connection = {
       id: `${origin}|ibrahim|epoch-1`,
@@ -1490,11 +1490,26 @@ describe('KeptPhone mobile workflows', () => {
       epoch: 'epoch-1',
     };
     const env = createFakeEnvironment({ initialConnection: connection });
+    const request = env.adapters.transport.request;
+    vi.spyOn(env.adapters.transport, 'request').mockImplementation(
+      async (connection, path, options) => {
+        if (path === capturePaths.labelAddress) return { url: origin };
+        if (path === capturePaths.labelBatches && options?.method === 'POST') {
+          throw new ApiError(0, 'offline', 'Offline');
+        }
+        return request(connection, path, options);
+      },
+    );
     const device = { id: 'AF2DC5CC-74C0-4422-82C6-318913F41441', name: 'B1 Pro Garage' };
+    const workshop = { id: 'AE0466CF-5B45-4F78-804B-7FD318618DA1', name: 'B1 Pro Workshop' };
+    const print = vi
+      .fn()
+      .mockResolvedValueOnce({ state: 'uncertain', completed: 0 })
+      .mockResolvedValue({ state: 'completed', completed: 1 });
     const niimbot = vi.fn(() => ({
-      discover: vi.fn(async () => [device]),
+      discover: vi.fn(async () => [device, workshop]),
       identify: vi.fn(async () => ({ modelId: 4097 })),
-      print: vi.fn(),
+      print,
       cancel: vi.fn(),
     }));
     env.adapters.niimbot = niimbot;
@@ -1512,9 +1527,49 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
-    await user.click(await screen.findByRole('button', { name: 'Thermal printing' }));
-    const printer = await screen.findByRole('button', { name: /Printer profile$/ });
-    await waitFor(() => expect(printer).toHaveTextContent(device.name));
+    expect(await screen.findByText(device.name)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Physical stock$/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Label mode$/ })).toBeVisible();
+    expect(screen.getByText('More label options').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByRole('button', { name: 'Prepare labels' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Physical stock$/ }));
+    await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
+    await user.click(screen.getByRole('button', { name: /Label mode$/ }));
+    await user.click(await screen.findByRole('option', { name: 'Preprinted category' }));
+    await user.type(screen.getByRole('textbox', { name: 'Category name' }), 'Tools');
+    expect(print).not.toHaveBeenCalled();
+    const send = await screen.findByRole('button', { name: 'Print on B1 Pro' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await waitFor(() =>
+      expect(print).toHaveBeenCalledExactlyOnceWith(
+        device.id,
+        expect.objectContaining({
+          width: 576,
+          height: 300,
+          copies: 1,
+          pages: [expect.any(Object)],
+        }),
+        expect.any(Function),
+      ),
+    );
+    expect(await screen.findByText(/Print completion is uncertain/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Print on B1 Pro' }));
+    const retry = await screen.findByRole('alertdialog', { name: 'Print these labels again?' });
+    await user.click(within(retry).getByRole('button', { name: 'Print' }));
+    expect(await screen.findByText(/The printer reports completion/)).toBeVisible();
+    expect(print).toHaveBeenCalledTimes(2);
+    expect(print.mock.calls[1]?.[1]).toEqual(print.mock.calls[0]?.[1]);
+    await user.click(screen.getByRole('button', { name: 'Office sheets and other stock' }));
+    expect(await screen.findByRole('button', { name: 'Create blank labels' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Printer settings' }));
+    const settings = await screen.findByRole('dialog', { name: 'Printer settings' });
+    await user.click(within(settings).getByRole('button', { name: 'Find nearby printers' }));
+    await user.click(await within(settings).findByRole('button', { name: workshop.name }));
+    await waitFor(() => expect(settings).not.toBeInTheDocument());
+    expect(await screen.findByText(workshop.name)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Create blank labels' })).not.toBeInTheDocument();
+    expect(print).toHaveBeenCalledTimes(2);
   });
 
   it('queues a scanned NFC label from Print label sheets and ignores a scan after leaving', async () => {

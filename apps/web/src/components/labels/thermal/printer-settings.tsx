@@ -17,7 +17,15 @@ import { ThermalSettings } from './settings';
 import { printStore } from './store';
 
 /** Printer settings share the same account-scoped profiles as the label editor. */
-export function PrinterSettingsPanel({ owner, output }: { owner: string; output?: NiimbotOutput }) {
+export function PrinterSettingsPanel({
+  owner,
+  output,
+  onSelect,
+}: {
+  owner: string;
+  output?: NiimbotOutput;
+  onSelect?: (profile: PrinterProfile) => void;
+}) {
   const { t } = useLingui();
   const errorText = useErrorText();
   const errorTextRef = useRef(errorText);
@@ -77,6 +85,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
       });
       choose(next);
       setSystemSelected(!next.id);
+      onSelect?.(next);
     } catch (err) {
       setError(errorText(err));
     }
@@ -125,6 +134,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
             if (selected) {
               choose(selected);
               setSystemSelected(false);
+              onSelect?.(selected);
             } else if (profile.id && !next.some((item) => item.id === profile.id)) {
               choose(defaultPrinterProfile());
             }

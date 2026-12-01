@@ -31,7 +31,7 @@ import {
 import { useNfcStatusText } from './nfc-status';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { useNativePrintQueue } from './print-queue';
-import { NativeThermalPrint } from './thermal-print';
+import { NativeThermalPrint, usePreferredNiimbot } from './thermal-print';
 
 const counts = [8, 12, 24];
 
@@ -60,7 +60,10 @@ export function LabelSheets({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [batches, setBatches] = useState<LabelBatch[]>([]);
-  const [thermal, setThermal] = useState(false);
+  const [thermalOverride, setThermal] = useState<boolean>();
+  const preferredPrinter = usePreferredNiimbot(connection.id, !!bluetooth);
+  const thermal = thermalOverride ?? !!preferredPrinter;
+  const loadingPrinter = preferredPrinter === null && thermalOverride === undefined;
   const [reprint, setReprint] = useState<LabelBatch>();
 
   useEffect(() => {
@@ -192,49 +195,39 @@ export function LabelSheets({
     }
   }
 
+  const printQueue = (
+    <PrintQueue
+      heading="h3"
+      request={queue}
+      scanLabel={{ read: scanQueueTarget, disabled: !online }}
+      supportsThermalPrinting={!!bluetooth}
+      preferredThermalStock={preferredPrinter?.stock}
+      locationName={(id) => cache.locations.find((entry) => entry.id === id)?.name}
+      openBatch={async (id) => {
+        const batch = await adapters.transport.request<LabelBatch>(
+          connection,
+          capturePaths.labelBatch(id),
+        );
+        if (usesThermalLabelEditor(batch.stock, Boolean(batch.thermal))) {
+          setLocation(batch.locationId);
+          setReprint(batch);
+          setThermal(true);
+        } else await share(batch);
+      }}
+      confirmPrinted={(id) =>
+        adapters.transport.request(connection, capturePaths.labelBatchPrinted(id), {
+          method: 'POST',
+        })
+      }
+    />
+  );
+
   return (
     <section className="grid gap-4">
       <ScreenHeader
         title={<Trans>Print label sheets</Trans>}
         onBack={onClose}
         icon={<Tags size={18} aria-hidden />}
-      />
-      <PrintQueue
-        heading="h3"
-        request={queue}
-        scanLabel={{ read: scanQueueTarget, disabled: !online }}
-        printerSettings={
-          bluetooth &&
-          !thermal && (
-            <DialogTrigger>
-              <Button variant="secondary">
-                <Trans>Printer settings</Trans>
-              </Button>
-              <Modal>
-                <Dialog title={<Trans>Printer settings</Trans>}>
-                  <PrinterSettingsPanel owner={connection.id} output={bluetooth} />
-                </Dialog>
-              </Modal>
-            </DialogTrigger>
-          )
-        }
-        locationName={(id) => cache.locations.find((entry) => entry.id === id)?.name}
-        openBatch={async (id) => {
-          const batch = await adapters.transport.request<LabelBatch>(
-            connection,
-            capturePaths.labelBatch(id),
-          );
-          if (usesThermalLabelEditor(batch.stock, Boolean(batch.thermal))) {
-            setLocation(batch.locationId);
-            setReprint(batch);
-            setThermal(true);
-          } else await share(batch);
-        }}
-        confirmPrinted={(id) =>
-          adapters.transport.request(connection, capturePaths.labelBatchPrinted(id), {
-            method: 'POST',
-          })
-        }
       />
       <div className="kept-card">
         <LocationPicker
@@ -247,51 +240,95 @@ export function LabelSheets({
           }}
           disabled={busy}
         />
-        <Button
-          variant="secondary"
-          onPress={() => {
-            setThermal((value) => !value);
-            setReprint(undefined);
-          }}
-        >
-          {thermal ? <Trans>Office sheets and other stock</Trans> : <Trans>Thermal printing</Trans>}
-        </Button>
-        {thermal ? (
-          location && (
-            <NativeThermalPrint
-              key={reprint?.id ?? location}
-              connection={connection}
-              locationId={location}
-              batch={reprint}
-              canManageLabels
-            />
-          )
+        {loadingPrinter ? (
+          <p role="status">
+            <Trans>Loading printer settings…</Trans>
+          </p>
         ) : (
           <>
-            <TemplateLibrary stock={`letter_writable_${count}`} options={DEFAULT_THERMAL_OPTIONS} />
-            <Select
-              label={t`Labels per US Letter sheet`}
-              items={counts.map((value) => ({ id: value }))}
-              selectedKey={count}
-              onSelectionChange={(key) => {
-                if (key != null) setCount(Number(key));
-                setId(newId());
-              }}
-              isDisabled={busy}
-            >
-              {(option) => <SelectItem id={option.id}>{String(option.id)}</SelectItem>}
-            </Select>
+            {!thermal && bluetooth && (
+              <DialogTrigger>
+                <Button variant="secondary">
+                  <Trans>Printer settings</Trans>
+                </Button>
+                <Modal>
+                  <Dialog title={<Trans>Printer settings</Trans>}>
+                    <PrinterSettingsPanel
+                      owner={connection.id}
+                      output={bluetooth}
+                      onSelect={(printer) => {
+                        if (printer.adapter === 'niimbot-b1-pro') setThermal(true);
+                      }}
+                    />
+                  </Dialog>
+                </Modal>
+              </DialogTrigger>
+            )}
             <Button
-              isDisabled={!location || !adapters.media.shareLabelSheet}
-              isPending={busy}
-              onPress={() => void share()}
+              variant="secondary"
+              onPress={() => {
+                setThermal(!thermal);
+                setReprint(undefined);
+              }}
             >
-              <Printer size={18} aria-hidden />
-              <Trans>Create blank labels</Trans>
+              {thermal ? (
+                <Trans>Office sheets and other stock</Trans>
+              ) : (
+                <Trans>Thermal printing</Trans>
+              )}
             </Button>
+            {thermal ? (
+              location && (
+                <NativeThermalPrint
+                  key={reprint?.id ?? location}
+                  connection={connection}
+                  locationId={location}
+                  batch={reprint}
+                  canManageLabels
+                />
+              )
+            ) : (
+              <>
+                <TemplateLibrary
+                  stock={`letter_writable_${count}`}
+                  options={DEFAULT_THERMAL_OPTIONS}
+                />
+                <Select
+                  label={t`Labels per US Letter sheet`}
+                  items={counts.map((value) => ({ id: value }))}
+                  selectedKey={count}
+                  onSelectionChange={(key) => {
+                    if (key != null) setCount(Number(key));
+                    setId(newId());
+                  }}
+                  isDisabled={busy}
+                >
+                  {(option) => <SelectItem id={option.id}>{String(option.id)}</SelectItem>}
+                </Select>
+                <Button
+                  isDisabled={!location || !adapters.media.shareLabelSheet}
+                  isPending={busy}
+                  onPress={() => void share()}
+                >
+                  <Printer size={18} aria-hidden />
+                  <Trans>Create blank labels</Trans>
+                </Button>
+              </>
+            )}
           </>
         )}
       </div>
+      {!loadingPrinter &&
+        (thermal && preferredPrinter ? (
+          <details className="kept-details">
+            <summary>
+              <Trans>Print queue</Trans>
+            </summary>
+            {printQueue}
+          </details>
+        ) : (
+          printQueue
+        ))}
       {batches.length > 0 && (
         <ul className="grid gap-2">
           {batches

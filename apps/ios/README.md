@@ -37,27 +37,26 @@ label type and layout.
 
 ## NIIMBOT B1 Pro printing
 
-Open **Thermal printing** from a record’s **QR and NFC label** screen or from
-**Print label sheets**. Use **Select printer** on a prepared job or **Printer
-settings** in the editor. Choose a saved printer, or tap **Find nearby
-printers** and select the discovered B1 Pro. SheepKeep connects and verifies
-its model before saving it as your preferred printer. Switching printers on a
-prepared job keeps the same label identifiers and redraws the preview for the
-selected printer. **Check printer status** reconnects briefly and reports the
-battery, lid, paper, or roll information the printer supplies. After a status
-check or a completed job, the app keeps the connection for 20 seconds, so the
-next job starts without reconnecting. While a job runs, the print screen shows
-how many labels the printer reports as printed.
+Open **Printer settings** from **Print label sheets** or **More → Settings**.
+Choose a saved printer, or tap **Find nearby printers** and select the B1 Pro.
+SheepKeep verifies its model before saving it as the preferred printer. With
+a B1 Pro selected, **Print label sheets** and a record’s **QR and NFC label**
+screen open directly to thermal printing.
 
-Load genuine NIIMBOT gap stock, starting with **50 × 20 mm**. You can also select
-40 × 20, 30 × 20, 40 × 30, 50 × 30, and 50 × 50 mm, or **2 × 1 in**
-(**50.8 × 25.4 mm** in metric settings). Choose **Prepare
-calibration print** for a QR sample and alignment ticks, or **Prepare labels**
-for inventory output. **Print on B1 Pro** accepts a range of up to 40 pages and
-up to 20 copies per label. Open **Printer settings** from the print screen or
-from **More → Settings** to adjust calibration and save printer profiles.
-Choose **System print dialog** to use AirPrint. **Export PDF** is available
-independently of the selected printer.
+Load matching NIIMBOT gap stock and choose the stock and label type.
+**Print on B1 Pro** prepares and sends the labels in one tap. Batches over
+40 pages open a prepared job so you can choose a page range. Once a job is
+prepared, use **Pages and copies** to adjust the range or copies. **More label
+options** contains layout settings and **Prepare calibration print**. To
+change the printer or export the PDF for a prepared job, open **More print
+options**. **Office sheets and other stock** opens the AirPrint/share workflow
+for office sheets.
+
+Supported stock includes **50 × 20 mm**, 40 × 20, 30 × 20, 40 × 30, 50 × 30,
+50 × 50 mm, and **2 × 1 in** (**50.8 × 25.4 mm** in metric settings).
+**Check printer status** reconnects and shows the battery, lid, paper, or roll
+information the printer supplies. SheepKeep keeps a healthy connection for
+20 seconds after a status check or completed job.
 
 After a signed-in phone has cached the permanent label address, it can prepare
 numbered batches and print them offline. Cached record labels with a known QR

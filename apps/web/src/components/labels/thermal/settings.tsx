@@ -74,6 +74,8 @@ export function PrintNumber({
 
 export function ThermalSettings({
   printerSettings,
+  simple = false,
+  advanced,
   unselectedPrinter,
   mode = 'editor',
   stock,
@@ -90,6 +92,8 @@ export function ThermalSettings({
   suggestIcon,
 }: {
   printerSettings?: ReactNode;
+  simple?: boolean;
+  advanced?: ReactNode;
   unselectedPrinter?: boolean;
   mode?: 'editor' | 'printer';
   stock: string;
@@ -150,50 +154,43 @@ export function ThermalSettings({
     ['showBarcode', t`Print the product barcode on large labels`],
   ] as const;
 
-  return (
-    <div className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid content-start gap-2">
-          <Choices
-            label={t`Printer profile`}
-            value={unselectedPrinter ? null : profile.id || 'system'}
-            items={[
-              { id: 'system', name: t`System print dialog` },
-              ...profiles.map((item) => ({ id: item.id, name: item.name })),
-            ]}
-            change={selectProfile}
-          />
-          {printerSettings}
-        </div>
-        <Choices
-          label={t`Physical stock`}
-          value={stock}
-          items={availableStocks.map((item) => ({
-            id: item.key,
-            name:
-              item.key === COMPACT_THERMAL_STOCK
-                ? t`Compact Thermal — 50 × 20 mm`
-                : item.key === MICRO_THERMAL_STOCK
-                  ? t`Micro Thermal 1.2 × 0.8 in`
-                  : stockText(item).title,
-          }))}
-          change={setStock}
-        />
-        {stock === 'thermal_4x6in' && !niimbot && (
-          <Choices label={t`Label layout`} value={layout} items={layoutItems} change={setLayout} />
-        )}
-        {mode === 'editor' && (
-          <PrintNumber
-            label={t`Handwriting lines`}
-            value={Math.min(maxLines, options.handwriting)}
-            min={0}
-            max={maxLines}
-            change={(handwriting) =>
-              setOptions({ ...options, handwriting: Math.min(maxLines, handwriting ?? 0) })
-            }
-          />
-        )}
-      </div>
+  const handwritingControl = (
+    <PrintNumber
+      label={t`Handwriting lines`}
+      value={Math.min(maxLines, options.handwriting)}
+      min={0}
+      max={maxLines}
+      change={(handwriting) =>
+        setOptions({ ...options, handwriting: Math.min(maxLines, handwriting ?? 0) })
+      }
+    />
+  );
+  const templateChoice = (
+    <Choices
+      label={t`Label template`}
+      value={options.template ?? 'standard'}
+      items={[
+        { id: 'standard', name: t`Standard inventory label` },
+        { id: 'drawer', name: t`Small-parts drawer` },
+      ]}
+      change={(template) =>
+        setOptions({ ...options, template: template === 'drawer' ? template : undefined })
+      }
+    />
+  );
+  const variantChoice = (
+    <Choices
+      label={compact ? t`Compact label content` : t`Micro label content`}
+      value={options.variant ?? 'standard'}
+      items={[
+        { id: 'standard', name: t`Item name and tag indicators` },
+        { id: 'identity', name: t`Identification only` },
+      ]}
+      change={(variant) => setOptions({ ...options, variant })}
+    />
+  );
+  const editorOptions = (
+    <>
       <TemplateLibrary
         stock={stock}
         options={options}
@@ -201,17 +198,7 @@ export function ThermalSettings({
       />
       {mode === 'editor' && supportsDrawer && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Choices
-            label={t`Label template`}
-            value={options.template ?? 'standard'}
-            items={[
-              { id: 'standard', name: t`Standard inventory label` },
-              { id: 'drawer', name: t`Small-parts drawer` },
-            ]}
-            change={(template) =>
-              setOptions({ ...options, template: template === 'drawer' ? template : undefined })
-            }
-          />
+          {!simple && templateChoice}{' '}
           {drawer && (
             <>
               <Choices<WorkshopIcon | 'auto' | 'none'>
@@ -249,17 +236,7 @@ export function ThermalSettings({
       )}
       {mode === 'editor' && (compact || micro || drawer) && (
         <div className="grid gap-3 sm:grid-cols-2">
-          {!drawer && (
-            <Choices
-              label={compact ? t`Compact label content` : t`Micro label content`}
-              value={options.variant ?? 'standard'}
-              items={[
-                { id: 'standard', name: t`Item name and tag indicators` },
-                { id: 'identity', name: t`Identification only` },
-              ]}
-              change={(variant) => setOptions({ ...options, variant })}
-            />
-          )}
+          {!simple && !drawer && variantChoice}
           <Choices
             label={t`QR destination`}
             value={options.payload ?? 'url'}
@@ -323,6 +300,65 @@ export function ThermalSettings({
               ))}
           </div>
         </details>
+      )}
+    </>
+  );
+
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid content-start gap-2">
+          {simple ? (
+            <span className="font-semibold">
+              <bdi>{profile.name}</bdi>
+            </span>
+          ) : (
+            <Choices
+              label={t`Printer profile`}
+              value={unselectedPrinter ? null : profile.id || 'system'}
+              items={[
+                { id: 'system', name: t`System print dialog` },
+                ...profiles.map((item) => ({ id: item.id, name: item.name })),
+              ]}
+              change={selectProfile}
+            />
+          )}
+          {printerSettings}
+        </div>
+        <Choices
+          label={t`Physical stock`}
+          value={stock}
+          items={availableStocks.map((item) => ({
+            id: item.key,
+            name:
+              item.key === COMPACT_THERMAL_STOCK
+                ? t`Compact Thermal — 50 × 20 mm`
+                : item.key === MICRO_THERMAL_STOCK
+                  ? t`Micro Thermal 1.2 × 0.8 in`
+                  : stockText(item).title,
+          }))}
+          change={setStock}
+        />
+        {stock === 'thermal_4x6in' && !niimbot && (
+          <Choices label={t`Label layout`} value={layout} items={layoutItems} change={setLayout} />
+        )}
+        {simple && supportsDrawer && templateChoice}
+        {simple && (compact || micro) && !drawer && variantChoice}
+        {mode === 'editor' && !simple && handwritingControl}
+      </div>
+      {simple ? (
+        <details className="rounded-lg border border-line p-3">
+          <summary className="cursor-pointer font-semibold">
+            <Trans>More label options</Trans>
+          </summary>
+          <div className="mt-3 grid gap-3">
+            {handwritingControl}
+            {editorOptions}
+            {advanced}
+          </div>
+        </details>
+      ) : (
+        editorOptions
       )}
       {mode === 'printer' && (
         <>

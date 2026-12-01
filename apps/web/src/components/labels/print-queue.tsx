@@ -36,6 +36,8 @@ export function PrintQueue({
   locationName,
   heading: Heading = 'h2',
   printerSettings,
+  supportsThermalPrinting = false,
+  preferredThermalStock,
   scanLabel,
 }: {
   request?: PrintQueueRequest;
@@ -44,6 +46,8 @@ export function PrintQueue({
   locationName: (id: string) => string | undefined;
   heading?: 'h2' | 'h3';
   printerSettings?: ReactNode;
+  supportsThermalPrinting?: boolean;
+  preferredThermalStock?: string | undefined;
   scanLabel?: {
     read: (signal: AbortSignal) => Promise<QueueTarget | string | undefined>;
     disabled?: boolean;
@@ -58,10 +62,19 @@ export function PrintQueue({
   const activeScan = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
   const queueVersion = useRef(0);
-  const [stock, setStock] = useState('letter_writable_12');
+  const [chosenStock, setStock] = useState<string>();
   const [template, setTemplate] = useState<LabelPrintSettings['template']>('standard');
   const [variant, setVariant] = useState<LabelPrintSettings['variant']>('standard');
-  const [printer, setPrinter] = useState<'office' | 'thermal'>('office');
+  const [chosenPrinter, setPrinter] = useState<'office' | 'thermal'>();
+  const allowThermal = supportsThermalPrinting || !!printerSettings;
+  const printer = chosenPrinter ?? (allowThermal && preferredThermalStock ? 'thermal' : 'office');
+  const defaultThermalStock =
+    preferredThermalStock &&
+    isNiimbotStock(preferredThermalStock) &&
+    usesThermalLabelEditor(preferredThermalStock)
+      ? preferredThermalStock
+      : COMPACT_THERMAL_STOCK;
+  const stock = chosenStock ?? (printer === 'thermal' ? defaultThermalStock : 'letter_writable_12');
   const stockText = useStockText();
   const allowDrawer = supportsDrawerTemplate(stock);
   const showLabelType =
@@ -78,7 +91,7 @@ export function PrintQueue({
         : null,
   };
   const stocks = LABEL_STOCKS.filter((entry) =>
-    printerSettings
+    allowThermal
       ? printer === 'office'
         ? entry.key.startsWith('letter_writable_')
         : isNiimbotStock(entry.key) && usesThermalLabelEditor(entry.key)
@@ -212,7 +225,7 @@ export function PrintQueue({
         )}
       </div>
       {scanNotice && <p role="status">{scanNotice}</p>}
-      {printerSettings && (
+      {allowThermal && (
         <>
           <Select
             label={t`Printer`}
@@ -224,7 +237,7 @@ export function PrintQueue({
             onSelectionChange={(value) => {
               if (value !== 'office' && value !== 'thermal') return;
               setPrinter(value);
-              setStock(value === 'thermal' ? COMPACT_THERMAL_STOCK : 'letter_writable_12');
+              setStock(undefined);
             }}
           >
             {({ id, label }) => <SelectItem id={id}>{label}</SelectItem>}

@@ -105,6 +105,7 @@ export function ThermalStudio({
   api,
   nativeOutput,
   bluetooth,
+  simplifyBluetooth = false,
   canManageLabels,
   cachedLabel,
   batch,
@@ -117,6 +118,7 @@ export function ThermalStudio({
   api: PrintApi;
   nativeOutput?: NativeThermalOutput | undefined;
   bluetooth?: NiimbotOutput | undefined;
+  simplifyBluetooth?: boolean;
   canManageLabels?: boolean | undefined;
   cachedLabel?: LabelCellContent | undefined;
   batch?: LabelBatch | undefined;
@@ -168,6 +170,7 @@ export function ThermalStudio({
   const destinationChosen = !bluetooth || !!profile.id || systemSelected;
   const bluetoothSelected = profile.adapter === 'niimbot-b1-pro';
   const bluetoothId = bluetoothSelected ? profile.bluetoothId : undefined;
+  const simple = simplifyBluetooth && !!bluetooth && !!bluetoothId;
   const selectedDocument = selected?.layoutError ? undefined : selected?.doc;
   const bluetoothReady = !!(
     bluetooth &&
@@ -424,19 +427,22 @@ export function ThermalStudio({
     const key = receiptKey(prepared);
     const latest = bluetooth && key ? await printStore.receipts.get([owner, key]) : undefined;
     setPdf(null);
-    setSelected({
+    const target: PreparedJob = {
       ...prepared,
       stock: physicalStock,
       queue: profile.queue?.trim(),
       render,
       printerId: profile.id,
-    });
-    setAttempt(observedAttempt(latest?.state));
+    };
+    const previousAttempt = observedAttempt(latest?.state);
+    setSelected(target);
+    setAttempt(previousAttempt);
     setOutputNotRecorded(false);
     setConfirmed(false);
     setReported(undefined);
     setFirstPage(1);
     setLastPage(Math.min(prepared.doc.pages.length, NIIMBOT_PAGE_LIMIT));
+    return { target, previousAttempt };
   };
 
   async function run(task: () => Promise<void>) {
@@ -586,16 +592,14 @@ export function ThermalStudio({
       const doc = render(stock, layout, profile);
       if (online) job = await syncPrintManifest(job, api);
       setJobs((old) => old.map((row) => (row.id === job.id ? job : row)));
-      await show({ kind: 'local', doc, job }, render);
-      return;
+      return show({ kind: 'local', doc, job }, render);
     }
     if (offlineLabel) {
       const render = labelRenderer(batchLabels({ labels: [offlineLabel] }), encode);
-      await show(
+      return show(
         { kind: 'cached', doc: render(stock, layout, profile), label: offlineLabel },
         render,
       );
-      return;
     }
     const ready = batch ?? (await api.create({ ...source, stock, thermal: settings })).batch;
     const contents = batchLabels({
@@ -604,8 +608,12 @@ export function ThermalStudio({
       contents: settings.contents,
     });
     const render = labelRenderer(contents, encode);
-    await show({ kind: 'server', doc: render(stock, layout, profile), batch: ready }, render);
+    const prepared = await show(
+      { kind: 'server', doc: render(stock, layout, profile), batch: ready },
+      render,
+    );
     onSaved?.(ready);
+    return prepared;
   }
 
   async function openJob(job: PrintManifest, useSelectedStock = false) {
@@ -635,53 +643,55 @@ export function ThermalStudio({
     );
   }
 
-  async function mark(state: PrintState) {
-    const key = selected && receiptKey(selected);
+  async function mark(state: PrintState, target = selected) {
+    const key = target && receiptKey(target);
     if (bluetoothId && key) await printStore.receipts.put({ owner, key, state });
-    if (selected?.kind === 'local') {
-      const count = await recordPrint(printStore, selected.job.id, state);
+    if (target?.kind === 'local') {
+      const count = await recordPrint(printStore, target.job.id, state);
       if (!count) throw new Error('Print job is missing');
-      const row = await printStore.jobs.get(selected.job.id).catch(() => undefined);
+      const row = await printStore.jobs.get(target.job.id).catch(() => undefined);
       if (row) setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
     }
     setAttempt(state);
     setOutputNotRecorded(false);
   }
 
-  async function recordOutput(state: PrintState) {
+  async function recordOutput(state: PrintState, target: PreparedJob) {
     try {
-      await mark(state);
-      return true;
+      await mark(state, target);
     } catch {
       setAttempt(null);
       setOutputNotRecorded(true);
-      return false;
     }
   }
 
-  async function outputAllowed() {
-    if (!selected) return false;
-    if (selected.kind !== 'local') return true;
-    const cached = await printStore.jobs.get(selected.job.id);
+  async function outputAllowed(target = selected) {
+    if (!target) return false;
+    if (target.kind !== 'local') return true;
+    const cached = await printStore.jobs.get(target.job.id);
     if (cached?.registration === 'pending' || cached?.registration === 'registered') return true;
-    const job = cached ?? { ...selected.job, registration: 'blocked' as const };
-    setSelected({ ...selected, job });
+    const job = cached ?? { ...target.job, registration: 'blocked' as const };
+    setSelected({ ...target, job });
     setJobs((rows) => rows.map((row) => (row.id === job.id ? job : row)));
     return false;
   }
 
-  async function print() {
+  async function print(fresh?: { target: PreparedJob; previousAttempt: PrintState | null }) {
+    const target = fresh?.target ?? selected;
+    const previous = fresh ? fresh.previousAttempt : attempt;
+    const from = fresh ? 1 : firstPage;
+    const to = fresh && target ? target.doc.pages.length : lastPage;
     if (
-      !selected ||
-      !selectedDocument ||
+      !target ||
+      target.layoutError ||
       !printerReady ||
       !destinationChosen ||
-      selected.printerId !== profile.id
+      target.printerId !== profile.id
     )
       return;
-    if (!(await outputAllowed())) return;
+    if (!(await outputAllowed(target))) return;
     if (
-      (outputNotRecorded || attempt === 'uncertain' || attempt === 'partial') &&
+      ((!fresh && outputNotRecorded) || previous === 'uncertain' || previous === 'partial') &&
       !(await confirmDialog({
         title: t`Print these labels again?`,
         body: t`Check the printer output first. Printing again can produce duplicate labels.`,
@@ -691,16 +701,16 @@ export function ThermalStudio({
       return;
 
     if (bluetoothSelected) {
-      if (!bluetooth || !bluetoothId || !bluetoothReady || !validPageRange || !validCopies) return;
-      const job = niimbotJob(
-        selected.stock,
-        selectedDocument,
-        firstPage,
-        lastPage,
-        copies,
-        profile.darkness ?? 3,
-      );
-      await mark('connecting');
+      if (
+        !bluetooth ||
+        !bluetoothId ||
+        !fitsNiimbotStock(target.stock, target.doc) ||
+        (fresh ? to > NIIMBOT_PAGE_LIMIT : !validPageRange) ||
+        !validCopies
+      )
+        return;
+      const job = niimbotJob(target.stock, target.doc, from, to, copies, profile.darkness ?? 3);
+      await mark('connecting', target);
       bluetoothActive.current = true;
       setReported(undefined);
       let state: PrintState;
@@ -720,7 +730,7 @@ export function ThermalStudio({
       } finally {
         bluetoothActive.current = false;
       }
-      await recordOutput(state);
+      await recordOutput(state, target);
       setProblem(printerError);
       return;
     }
@@ -728,17 +738,17 @@ export function ThermalStudio({
     let state: PrintState;
     try {
       if (nativeOutput) {
-        const result = await nativeOutput(nativeThermalDocument(selectedDocument), false);
+        const result = await nativeOutput(nativeThermalDocument(target.doc), false);
         state = result === 'cancelled' ? 'cancelled' : 'submitted';
       } else {
         window.print();
         state = 'opened';
       }
     } catch (error) {
-      await recordOutput('failed');
+      await recordOutput('failed', target);
       throw error;
     }
-    await recordOutput(state);
+    await recordOutput(state, target);
   }
 
   async function confirm() {
@@ -762,6 +772,7 @@ export function ThermalStudio({
         count >= 1 &&
         count <= 500 &&
         (mode === 'temporary' || !!category.trim())));
+  const directPrint = simple && (newNumbered ? count : (labels?.length ?? 0)) <= NIIMBOT_PAGE_LIMIT;
   const canOutput =
     !!selected &&
     (selected.kind !== 'local' || ['registered', 'pending'].includes(selected.job.registration));
@@ -827,155 +838,226 @@ export function ThermalStudio({
     </DialogTrigger>
   );
 
+  const History = simple ? 'details' : 'section';
+
+  const printRangeControls = (
+    <div className="grid gap-2 sm:grid-cols-3">
+      {pageCount > 1 && (
+        <>
+          <PrintNumber
+            label={t`First page`}
+            value={firstPage}
+            min={1}
+            max={pageCount}
+            change={(value) => setFirstPage(value ?? 0)}
+          />
+          <PrintNumber
+            label={t`Last page`}
+            value={lastPage}
+            min={1}
+            max={pageCount}
+            change={(value) => setLastPage(value ?? 0)}
+          />
+        </>
+      )}
+      <PrintNumber
+        label={t`Copies per label`}
+        value={copies}
+        min={1}
+        max={NIIMBOT_COPY_LIMIT}
+        change={(value) => setCopies(value ?? 0)}
+      />
+    </div>
+  );
+
+  const exportPdfButton = (
+    <PdfButton
+      isDisabled={busy || !selectedDocument || (!nativeOutput && !pdf)}
+      onPress={() =>
+        void run(async () => {
+          if (!selectedDocument || !(await outputAllowed())) return;
+          if (nativeOutput) await nativeOutput(nativeThermalDocument(selectedDocument), true);
+          else if (pdf) await saveThermalPdf(pdf);
+        })
+      }
+    />
+  );
+
+  const drawerContents = options.template === 'drawer' && supportsDrawerTemplate(stock);
+  const contentsField = (
+    <TextField
+      label={
+        drawerContents
+          ? t`Drawer contents`
+          : stock === MICRO_THERMAL_STOCK || stock === COMPACT_THERMAL_STOCK
+            ? t`Size or model (optional)`
+            : t`Contents summary (optional)`
+      }
+      value={contents}
+      onChange={setContents}
+      inputProps={{ maxLength: 400 }}
+    />
+  );
+
+  const calibrationButton = (
+    <Button
+      variant="secondary"
+      className="justify-self-start"
+      isDisabled={!printerReady || !encode || busy}
+      onPress={() =>
+        void run(async () => {
+          if (!encode) return;
+          const render: RenderLabel = (stock, _layout, profile) =>
+            calibrationDocument(stock, profile, 'https://example.org/calibration', encode);
+          await show({ kind: 'calibration', doc: render(stock, layout, profile) }, render);
+        })
+      }
+    >
+      <Trans>Prepare calibration print</Trans>
+    </Button>
+  );
+
   return (
     <div className="grid min-w-0 gap-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
-        <div className="grid content-start gap-4">
-          {newNumbered && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Choices
-                label={t`Label mode`}
-                value={mode}
-                items={[
-                  { id: 'temporary', name: t`Temporary write-in (TMP)` },
-                  { id: 'category', name: t`Preprinted category` },
-                ]}
-                change={setMode}
-              />
-              <PrintNumber
-                label={t`Quantity`}
-                value={count}
-                min={1}
-                max={500}
-                change={(value) => setCount(value ?? 0)}
-              />
-              {mode === 'category' && (
-                <>
-                  <TextField
-                    label={t`Category prefix`}
-                    value={prefix}
-                    onChange={(value) => setPrefix(value.toUpperCase())}
-                    inputProps={{ maxLength: 3, autoCapitalize: 'characters' }}
-                  />
-                  <TextField
-                    label={t`Category name`}
-                    value={category}
-                    onChange={setCategory}
-                    inputProps={{ maxLength: 100 }}
-                  />
-                </>
-              )}
-            </div>
-          )}
-          {!newNumbered && (
-            <p className="m-0 font-semibold">
-              <Trans>Preprinted inventory or batch reprint</Trans>
-            </p>
-          )}
-          <ThermalSettings
-            printerSettings={printerSettings(<Trans>Printer settings</Trans>)}
-            unselectedPrinter={!destinationChosen}
-            stock={stock}
-            setStock={(value) => {
-              const printer = thermalPrinterOnStock(profile, value);
-              setProfile(printer);
-              setStock(value);
-              setLayout(stocksMatch(value, printer.layout));
-            }}
-            layout={layout}
-            setLayout={setLayout}
-            profile={profile}
-            setProfile={setProfile}
-            profiles={profiles.filter(
-              (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
+      {(!simple || !selected) && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
+          <div className="grid content-start gap-4">
+            {newNumbered && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Choices
+                  label={t`Label mode`}
+                  value={mode}
+                  items={[
+                    { id: 'temporary', name: t`Temporary write-in (TMP)` },
+                    { id: 'category', name: t`Preprinted category` },
+                  ]}
+                  change={setMode}
+                />
+                <PrintNumber
+                  label={t`Quantity`}
+                  value={count}
+                  min={1}
+                  max={500}
+                  change={(value) => setCount(value ?? 0)}
+                />
+                {mode === 'category' && (
+                  <>
+                    <TextField
+                      label={t`Category prefix`}
+                      value={prefix}
+                      onChange={(value) => setPrefix(value.toUpperCase())}
+                      inputProps={{ maxLength: 3, autoCapitalize: 'characters' }}
+                    />
+                    <TextField
+                      label={t`Category name`}
+                      value={category}
+                      onChange={setCategory}
+                      inputProps={{ maxLength: 100 }}
+                    />
+                  </>
+                )}
+              </div>
             )}
-            selectProfile={restore}
-            saveProfile={() =>
-              void run(async () => {
-                ThermalBatchSpecSchema.parse(spec);
-                await remember(
-                  savePrinterStock(
-                    {
-                      ...profile,
-                      id: profile.id || crypto.randomUUID(),
-                      name: profile.name.trim(),
-                    },
-                    stock,
-                    layout,
-                  ),
-                );
-              })
-            }
-            options={options}
-            setOptions={setOptions}
-            suggestIcon={suggestIcon}
-          />
-          <TextField
-            label={
-              options.template === 'drawer' && supportsDrawerTemplate(stock)
-                ? t`Drawer contents`
-                : stock === MICRO_THERMAL_STOCK || stock === COMPACT_THERMAL_STOCK
-                  ? t`Size or model (optional)`
-                  : t`Contents summary (optional)`
-            }
-            value={contents}
-            onChange={setContents}
-            inputProps={{ maxLength: 400 }}
-          />
-          {newNumbered && !address && (
-            <Notice>
-              <Trans>
-                Connect once to load this server’s permanent label address before creating an
-                offline batch.
-              </Trans>
-            </Notice>
-          )}
-          {!batch && !offlineLabel && loaded && 'error' in loaded && (
-            <ErrorState
-              error={loaded.error}
-              onRetry={() => setPreviewRetry((attempt) => attempt + 1)}
-            />
-          )}
-          {!batch && labels?.length === 0 && (
-            <Notice>
-              <Trans>Nothing here can be labelled now</Trans>
-            </Notice>
-          )}
-          <DocumentWarnings doc={preview?.doc} />
-          {preview?.error && (
-            <Notice tone="warn">
-              <Trans>
-                The QR and complete identifier need more printable space. Check the stock, margins,
-                resolution, and label address.
-              </Trans>
-            </Notice>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              isPending={busy}
-              isDisabled={!printerReady || !canPrepare}
-              onPress={() => void run(prepare)}
-            >
-              <Trans>Prepare labels</Trans>
-            </Button>
-            <Button
-              variant="secondary"
-              isDisabled={!printerReady || !encode || busy}
-              onPress={() =>
+            {!newNumbered && !simple && (
+              <p className="m-0 font-semibold">
+                <Trans>Preprinted inventory or batch reprint</Trans>
+              </p>
+            )}
+            <ThermalSettings
+              simple={simple}
+              advanced={
+                simple && (
+                  <>
+                    {!drawerContents && contentsField}
+                    {calibrationButton}
+                  </>
+                )
+              }
+              printerSettings={printerSettings(<Trans>Printer settings</Trans>)}
+              unselectedPrinter={!destinationChosen}
+              stock={stock}
+              setStock={(value) => {
+                const printer = thermalPrinterOnStock(profile, value);
+                setProfile(printer);
+                setStock(value);
+                setLayout(stocksMatch(value, printer.layout));
+              }}
+              layout={layout}
+              setLayout={setLayout}
+              profile={profile}
+              setProfile={setProfile}
+              profiles={profiles.filter(
+                (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
+              )}
+              selectProfile={restore}
+              saveProfile={() =>
                 void run(async () => {
-                  if (!encode) return;
-                  const render: RenderLabel = (stock, _layout, profile) =>
-                    calibrationDocument(stock, profile, 'https://example.org/calibration', encode);
-                  await show({ kind: 'calibration', doc: render(stock, layout, profile) }, render);
+                  ThermalBatchSpecSchema.parse(spec);
+                  await remember(
+                    savePrinterStock(
+                      {
+                        ...profile,
+                        id: profile.id || crypto.randomUUID(),
+                        name: profile.name.trim(),
+                      },
+                      stock,
+                      layout,
+                    ),
+                  );
                 })
               }
-            >
-              <Trans>Prepare calibration print</Trans>
-            </Button>
+              options={options}
+              setOptions={setOptions}
+              suggestIcon={suggestIcon}
+            />
+            {(!simple || drawerContents) && contentsField}
+            {newNumbered && !address && (
+              <Notice>
+                <Trans>
+                  Connect once to load this server’s permanent label address before creating an
+                  offline batch.
+                </Trans>
+              </Notice>
+            )}
+            {!batch && !offlineLabel && loaded && 'error' in loaded && (
+              <ErrorState
+                error={loaded.error}
+                onRetry={() => setPreviewRetry((attempt) => attempt + 1)}
+              />
+            )}
+            {!batch && labels?.length === 0 && (
+              <Notice>
+                <Trans>Nothing here can be labelled now</Trans>
+              </Notice>
+            )}
+            <DocumentWarnings doc={preview?.doc} />
+            {preview?.error && (
+              <Notice tone="warn">
+                <Trans>
+                  The QR and complete identifier need more printable space. Check the stock,
+                  margins, resolution, and label address.
+                </Trans>
+              </Notice>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                isPending={busy}
+                isDisabled={!printerReady || !canPrepare}
+                onPress={() =>
+                  void run(async () => {
+                    const prepared = await prepare();
+                    if (directPrint && prepared) await print(prepared);
+                  })
+                }
+              >
+                {directPrint ? <Trans>Print on B1 Pro</Trans> : <Trans>Prepare labels</Trans>}
+              </Button>
+              {!simple && calibrationButton}
+            </div>
           </div>
+          {preview?.doc && <ThermalPreview doc={preview.doc} />}
         </div>
-        {preview?.doc && <ThermalPreview doc={preview.doc} />}
-      </div>
+      )}
       {selected && (
         <section
           className="grid gap-3 rounded-lg border border-line p-3"
@@ -989,7 +1071,7 @@ export function ThermalStudio({
               <span role="alert">{selected.layoutError}</span>
             </Notice>
           )}
-          {usesNativePrinter && (
+          {usesNativePrinter && !simple && (
             <div className="flex flex-wrap items-center gap-2">
               {destinationChosen && (
                 <span>
@@ -1013,33 +1095,16 @@ export function ThermalStudio({
                 {pageCount > NIIMBOT_PAGE_LIMIT && (
                   <p className="m-0 text-small">{t`Pages in this job: ${selected.doc.pages.length}`}</p>
                 )}
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {pageCount > 1 && (
-                    <>
-                      <PrintNumber
-                        label={t`First page`}
-                        value={firstPage}
-                        min={1}
-                        max={pageCount}
-                        change={(value) => setFirstPage(value ?? 0)}
-                      />
-                      <PrintNumber
-                        label={t`Last page`}
-                        value={lastPage}
-                        min={1}
-                        max={pageCount}
-                        change={(value) => setLastPage(value ?? 0)}
-                      />
-                    </>
-                  )}
-                  <PrintNumber
-                    label={t`Copies per label`}
-                    value={copies}
-                    min={1}
-                    max={NIIMBOT_COPY_LIMIT}
-                    change={(value) => setCopies(value ?? 0)}
-                  />
-                </div>
+                {simple ? (
+                  <details className="text-small">
+                    <summary className="cursor-pointer">
+                      <Trans>Pages and copies</Trans>
+                    </summary>
+                    {printRangeControls}
+                  </details>
+                ) : (
+                  printRangeControls
+                )}
                 {pageCount > 1 && !validPageRange && (
                   <Notice tone="warn">{t`Select a valid range of up to ${NIIMBOT_PAGE_LIMIT} pages.`}</Notice>
                 )}
@@ -1079,7 +1144,7 @@ export function ThermalStudio({
                     selected.printerId !== profile.id ||
                     (bluetoothSelected && (!bluetoothReady || !validPageRange || !validCopies))
                   }
-                  onPress={() => void run(print)}
+                  onPress={() => void run(() => print())}
                 >
                   {bluetoothSelected ? <Trans>Print on B1 Pro</Trans> : <Trans>Print</Trans>}
                 </Button>
@@ -1089,20 +1154,31 @@ export function ThermalStudio({
                 <Trans>Cancel print</Trans>
               </Button>
             )}
-            {canOutput && (
-              <PdfButton
-                isDisabled={busy || !selectedDocument || (!nativeOutput && !pdf)}
-                onPress={() =>
-                  void run(async () => {
-                    if (!selectedDocument || !(await outputAllowed())) return;
-                    if (nativeOutput)
-                      await nativeOutput(nativeThermalDocument(selectedDocument), true);
-                    else if (pdf) await saveThermalPdf(pdf);
-                  })
-                }
-              />
+            {simple && (
+              <Button
+                variant="secondary"
+                isDisabled={busy}
+                onPress={() => {
+                  setSelected(null);
+                  setCopies(1);
+                }}
+              >
+                <Trans>New print job</Trans>
+              </Button>
             )}
+            {canOutput && !simple && exportPdfButton}
           </div>
+          {simple && canOutput && (
+            <details className="text-small">
+              <summary className="cursor-pointer">
+                <Trans>More print options</Trans>
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {printerSettings(<Trans>Select printer</Trans>)}
+                {exportPdfButton}
+              </div>
+            </details>
+          )}
           {confirmed || attempt === 'confirmed' ? (
             <Notice tone="ok">
               <Trans>Print confirmed.</Trans>
@@ -1122,7 +1198,9 @@ export function ThermalStudio({
           )}
           {attempt === 'printer-completed' && (
             <Notice tone="ok">
-              <Trans>The printer reports completion. Check the printed labels.</Trans>
+              <span role="status">
+                <Trans>The printer reports completion. Check the printed labels.</Trans>
+              </span>
             </Notice>
           )}
           {attempt === 'uncertain' && (
@@ -1193,10 +1271,19 @@ export function ThermalStudio({
         </section>
       )}
       {jobs.length > 0 && !batch && (
-        <section className="grid gap-2" aria-label={t`Device batch history`}>
-          <h2 className="m-0 font-semibold">
-            <Trans>Device batch history</Trans>
-          </h2>
+        <History
+          className={simple ? 'kept-details' : 'grid gap-2'}
+          aria-label={t`Device batch history`}
+        >
+          {simple ? (
+            <summary>
+              <Trans>Device batch history</Trans>
+            </summary>
+          ) : (
+            <h2 className="m-0 font-semibold">
+              <Trans>Device batch history</Trans>
+            </h2>
+          )}
           <ul className="m-0 grid list-none gap-2 p-0">
             {jobs.map((job) => (
               <li key={job.id} className="grid gap-2 rounded-lg border border-line p-3">
@@ -1244,7 +1331,7 @@ export function ThermalStudio({
               </li>
             ))}
           </ul>
-        </section>
+        </History>
       )}
       {online && (canManageLabels ?? newNumbered) && (
         <LabelTools

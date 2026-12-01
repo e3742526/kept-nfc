@@ -49,7 +49,7 @@ import {
 import { useNfcStatusText } from './nfc-status';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { appFrameDecoder } from './scan-decoder';
-import { NativeThermalPrint } from './thermal-print';
+import { NativeThermalPrint, usePreferredNiimbot } from './thermal-print';
 
 export type LabelBox = {
   id: string;
@@ -112,6 +112,10 @@ export function LabelPanel({
 }) {
   const { t } = useLingui();
   const adapters = usePlatform();
+  const preferredPrinter = usePreferredNiimbot(
+    connection.id,
+    action === 'enroll' && !!adapters.niimbot,
+  );
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -807,6 +811,20 @@ export function LabelPanel({
       <Nfc size={18} aria-hidden />
     );
 
+  const pdfControls = url?.startsWith('https://') && box && (
+    <div className="w-full max-w-xs" hidden={!!sharedQrUrl}>
+      <LabelPdfControls
+        disabled={busy}
+        onShare={(size) =>
+          void run(() => adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }))
+        }
+        onShareAndWrite={
+          canEnroll && online && !inspection && !unverifiedWrite ? shareAndWrite : undefined
+        }
+      />
+    </div>
+  );
+
   return (
     <section className="grid gap-4">
       {!placeOnly && (
@@ -874,24 +892,10 @@ export function LabelPanel({
       {action === 'enroll' ? (
         <div className="kept-card justify-items-center">
           {activeLabelUrl && <QrCode value={activeLabelUrl} label={t`SheepKeep QR label`} />}
-          {url?.startsWith('https://') && box && (
-            <div className="w-full max-w-xs" hidden={!!sharedQrUrl}>
-              <LabelPdfControls
-                disabled={busy}
-                onShare={(size) =>
-                  void run(() =>
-                    adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }),
-                  )
-                }
-                onShareAndWrite={
-                  canEnroll && online && !inspection && !unverifiedWrite ? shareAndWrite : undefined
-                }
-              />
-            </div>
-          )}
+          {!preferredPrinter && pdfControls}
           <div className="flex w-full flex-wrap justify-center gap-2">
             {box && !sharedQrUrl && (
-              <details className="kept-details">
+              <details className="kept-details" open={!!preferredPrinter || undefined}>
                 <summary>
                   <Trans>Thermal printing</Trans>
                 </summary>
@@ -914,6 +918,14 @@ export function LabelPanel({
                       : undefined
                   }
                 />
+              </details>
+            )}
+            {preferredPrinter && pdfControls && !sharedQrUrl && (
+              <details className="kept-details">
+                <summary>
+                  <Trans>Export PDF</Trans>
+                </summary>
+                {pdfControls}
               </details>
             )}
             {canEnroll &&

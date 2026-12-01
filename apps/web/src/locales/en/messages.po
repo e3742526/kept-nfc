@@ -12045,6 +12045,7 @@ msgid "Export or print this list"
 msgstr "Export or print this list"
 
 #: src/components/labels/thermal/output.tsx
+#: src/native/label-panel.tsx
 msgid "Export PDF"
 msgstr "Export PDF"
 
@@ -16587,6 +16588,7 @@ msgstr "Loading places…"
 
 #: src/components/labels/thermal/niimbot-settings.tsx
 #: src/components/labels/thermal/printer-settings.tsx
+#: src/native/label-sheets.tsx
 msgid "Loading printer settings…"
 msgstr "Loading printer settings…"
 
@@ -18090,6 +18092,14 @@ msgstr "More"
 msgid "More actions"
 msgstr "More actions"
 
+#: src/components/labels/thermal/settings.tsx
+msgid "More label options"
+msgstr "More label options"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "More print options"
+msgstr "More print options"
+
 #: src/components/ai/advanced.tsx
 msgid "More reasoning can read harder photos, and costs more output tokens."
 msgstr "More reasoning can read harder photos, and costs more output tokens."
@@ -18854,6 +18864,10 @@ msgstr "New place template"
 #: src/components/ai/prices.tsx
 msgid "New price version"
 msgstr "New price version"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "New print job"
+msgstr "New print job"
 
 #: src/native/item-label.tsx
 msgid "New QR label"
@@ -21924,6 +21938,10 @@ msgstr "Page context:"
 msgid "Pages"
 msgstr "Pages"
 
+#: src/components/labels/thermal/studio.tsx
+msgid "Pages and copies"
+msgstr "Pages and copies"
+
 #. placeholder {0}: selected.doc.pages.length
 #: src/components/labels/thermal/studio.tsx
 msgid "Pages in this job: {0}"
@@ -23238,6 +23256,7 @@ msgid "Print pending labels ({n})"
 msgstr "Print pending labels ({n})"
 
 #: src/components/labels/print-queue.tsx
+#: src/native/label-sheets.tsx
 msgid "Print queue"
 msgstr "Print queue"
 
