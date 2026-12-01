@@ -15,7 +15,7 @@ parts that gain from native code.
 | Profiles and stocks | `packages/shared` (`labelStock`, `thermalGeometry`, `PrinterProfile`) | DPI, printable width, media limits, calibration per stock. |
 | Identity and history | `apps/server/src/labels`, `thermal/store.ts`, `thermal/jobs.ts` | Batches are reserved before printing. Reprints reuse identifiers. Print attempts record `uncertain` and `partial` states and ask before a reprint. |
 | PDF | `thermal/pdf-renderer.ts` (pdf-lib in a worker) | Exact page size, vector rectangles, Courier. Used for web export, browser print and iPhone AirPrint. |
-| NIIMBOT B1 Pro | `KeptNativeStore/NiimbotV4.swift`, `NiimbotBluetooth.swift` | V4 print task over CoreBluetooth, model check (4097), 300 DPI, 567-dot width, page counter polling and an `uncertain` result once a job has started. |
+| NIIMBOT B1 Pro | `KeptNativeStore/NiimbotV4.swift`, `NiimbotBluetooth.swift` | V4 print task over CoreBluetooth, model check (4097), 300 DPI, up to 567 dots for metric stock and 576 for 2 × 1 inch stock, page counter polling and an `uncertain` result once a job has started. |
 | LOSRECAL ITPP128 | `docs/runbooks/thermal-printing.md` | A 4BARCODE 4B-2054M clone (TSPL2, 203 DPI). Prints from macOS through the MIT community CUPS filter. |
 
 ## Measured problems this phase fixes
@@ -116,7 +116,9 @@ fast the printhead feeds labels.
 
 ### Hardware acceptance for this branch
 
-On an iPhone with a B1 Pro and 50 × 20 mm stock:
+On an iPhone with a B1 Pro, use 50 × 20 mm stock for the batch tests. For the
+2 × 1 inch roll, select **2 × 1 in** (**50.8 × 25.4 mm** in metric settings), prepare a calibration print,
+print one copy, verify that exactly one label feeds, and scan its QR code.
 
 1. Open a prepared thermal job and tap **Select printer → Find nearby printers**.
    Verify that the printer appears before selecting it.

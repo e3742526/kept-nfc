@@ -21,7 +21,7 @@ final class RenderTests: XCTestCase {
     }
 
     static let names = [
-        "b1pro-50x20-drawer", "b1pro-50x20-two-labels", "cups-4x6-code128-203",
+        "b1pro-50x20-drawer", "b1pro-50x20-two-labels", "b1pro-2x1-calibration", "cups-4x6-code128-203",
         "cups-4x6-cut-2x2-300", "micro-30x20-203",
     ]
 
@@ -101,21 +101,34 @@ final class RenderTests: XCTestCase {
             let (fixture, object) = try fixture(name)
             guard let size = fixture.niimbot, let payload = (object as? [String: Any])?["niimbot"] else { continue }
             let job = try NiimbotJobRequest.decode(payload)
-            XCTAssertEqual([job.width, job.height], [567, 236])
+            if name == "b1pro-2x1-calibration" {
+                XCTAssertEqual([job.width, job.height], [576, 300])
+            } else {
+                XCTAssertEqual([job.width, job.height], [567, 236])
+            }
             let pages = try job.rasterize()
             XCTAssertEqual(pages.count, fixture.document.pages.count)
             XCTAssertEqual(pages.first.map { [$0.width, $0.height] }, [size.width, size.height])
+            var qr: Set<String> = []
             for (page, source) in zip(pages, job.pages) {
                 let raster = try MonoRaster.render(source, width: job.width, height: job.height)
                 XCTAssertEqual(page.pixels, Array(raster.bits))
                 XCTAssertFalse(page.rowPackets().isEmpty)
+                let codes = try decoded(XCTUnwrap(raster.grayImage()))
+                qr.formUnion(codes.filter { $0.0 == .qr }.map(\.1))
             }
+            XCTAssertEqual(qr, Set(fixture.qr), name)
         }
         let wide: [String: Any] = [
             "width": 567, "height": 236, "copies": 1, "density": 3,
             "pages": [["ink": [560, 0, 8, 1], "text": []]],
         ]
         XCTAssertThrowsError(try NiimbotJobRequest.decode(wide))
+        let overHead: [String: Any] = [
+            "width": 577, "height": 300, "copies": 1, "density": 3,
+            "pages": [["ink": [], "text": []]],
+        ]
+        XCTAssertThrowsError(try NiimbotJobRequest.decode(overHead))
         var tooMany = wide
         tooMany["pages"] = Array(repeating: ["ink": [], "text": []], count: 41)
         XCTAssertThrowsError(try NiimbotJobRequest.decode(tooMany))

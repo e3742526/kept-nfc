@@ -4,13 +4,16 @@ import {
   labelStock,
   nominalDots,
   type PrinterProfile,
+  printerOnStock,
 } from '@kept/shared';
 import type { ThermalDocument } from './document';
 import { type NativeDotPage, nativeDotPage } from './native';
 
 export const NIIMBOT_MODEL_ID = 4097;
 export const NIIMBOT_DPI = 300;
-export const NIIMBOT_WIDTH = 567;
+const METRIC_RASTER_WIDTH = 567;
+const FULL_RASTER_WIDTH = 576;
+const INCH_STOCK = 'thermal_2x1in';
 export const NIIMBOT_PAGE_LIMIT = 40;
 export const NIIMBOT_COPY_LIMIT = 20;
 export const NIIMBOT_STOCKS = [
@@ -20,6 +23,7 @@ export const NIIMBOT_STOCKS = [
   'thermal_40x30',
   'thermal_50x30',
   'thermal_50x50',
+  INCH_STOCK,
 ] as const;
 
 export type NiimbotDevice = { id: string; name: string };
@@ -62,19 +66,36 @@ export function isNiimbotStock(stock: string): boolean {
   return NIIMBOT_STOCKS.some((candidate) => candidate === stock);
 }
 
-export function niimbotProfile(device: NiimbotDevice, stock: string): PrinterProfile {
+function rasterWidthLimit(stock: string): number {
+  return stock === INCH_STOCK ? FULL_RASTER_WIDTH : METRIC_RASTER_WIDTH;
+}
+
+export function thermalPrinterOnStock(profile: PrinterProfile, stock: string): PrinterProfile {
+  const applied = printerOnStock(profile, stock);
+  if (applied.adapter !== 'niimbot-b1-pro') return applied;
+  // Saved B1 Pro profiles (including per-stock overrides) may still carry the old 50 mm limit.
   return {
-    ...defaultPrinterProfile(),
-    id: `niimbot:${device.id}`,
-    name: device.name,
-    adapter: 'niimbot-b1-pro',
-    bluetoothId: device.id,
-    stock: isNiimbotStock(stock) ? stock : COMPACT_THERMAL_STOCK,
-    dpi: NIIMBOT_DPI,
-    printableWidth: (NIIMBOT_WIDTH * 25.4) / NIIMBOT_DPI,
-    maxMediaWidth: 50,
-    darkness: 3,
+    ...applied,
+    maxMediaWidth: labelStock(INCH_STOCK).page.w,
+    printableWidth: (rasterWidthLimit(stock) * 25.4) / NIIMBOT_DPI,
   };
+}
+
+export function niimbotProfile(device: NiimbotDevice, stock: string): PrinterProfile {
+  const selectedStock = isNiimbotStock(stock) ? stock : COMPACT_THERMAL_STOCK;
+  return thermalPrinterOnStock(
+    {
+      ...defaultPrinterProfile(),
+      id: `niimbot:${device.id}`,
+      name: device.name,
+      adapter: 'niimbot-b1-pro',
+      bluetoothId: device.id,
+      stock: selectedStock,
+      dpi: NIIMBOT_DPI,
+      darkness: 3,
+    },
+    selectedStock,
+  );
 }
 
 function rasterSize(stock: string, doc: ThermalDocument) {
@@ -89,7 +110,7 @@ function rasterSize(stock: string, doc: ThermalDocument) {
   const dots = nominalDots(page, NIIMBOT_DPI);
   if (doc.mm.w !== page.w || doc.mm.h !== page.h || doc.dots.w !== dots.w || doc.dots.h !== dots.h)
     return;
-  return { width: Math.min(NIIMBOT_WIDTH, dots.w), height: dots.h };
+  return { width: Math.min(rasterWidthLimit(stock), dots.w), height: dots.h };
 }
 
 export function fitsNiimbotStock(stock: string, doc: ThermalDocument): boolean {

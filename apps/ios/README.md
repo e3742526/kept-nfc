@@ -50,7 +50,8 @@ next job starts without reconnecting. While a job runs, the print screen shows
 how many labels the printer reports as printed.
 
 Load genuine NIIMBOT gap stock, starting with **50 × 20 mm**. You can also select
-40 × 20, 30 × 20, 40 × 30, 50 × 30, and 50 × 50 mm. Choose **Prepare
+40 × 20, 30 × 20, 40 × 30, 50 × 30, and 50 × 50 mm, or **2 × 1 in**
+(**50.8 × 25.4 mm** in metric settings). Choose **Prepare
 calibration print** for a QR sample and alignment ticks, or **Prepare labels**
 for inventory output. **Print on B1 Pro** accepts a range of up to 40 pages and
 up to 20 copies per label. Open **Printer settings** from the print screen or
@@ -69,9 +70,10 @@ your confirmation are separate.
 
 The B1 Pro adapter checks model **4097** and uses the V4 print task over
 CoreBluetooth. The shared thermal layout sends its finished pages to Swift,
-which rasterizes them at **300 DPI** with a conservative **567-dot** usable width. The pinned upstream hardware
-notes report a **576-dot** head. This release uses the narrower area to leave
-clearance. It does not reinterpret the consumable RFID reader as inventory NFC.
+which rasterizes them at **300 DPI**. Metric stock uses up to **567 dots**
+across the printhead. The exact **2 × 1 in** roll uses a **576 × 300-dot**
+raster, matching the Mac test print. SheepKeep applies the width limit for the
+selected stock to previously saved B1 Pro profiles as well.
 
 The Swift implementation uses published packet formats and no vendor app,
 printer SDK, cloud service, or firmware patch. References are

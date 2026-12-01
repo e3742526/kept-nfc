@@ -2,7 +2,6 @@ import {
   COMPACT_THERMAL_STOCK,
   defaultPrinterProfile,
   type PrinterProfile,
-  printerOnStock,
   savePrinterStock,
   ThermalBatchSpecSchema,
   type ThermalLayout,
@@ -12,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useErrorText } from '@/components/page';
 import { DEFAULT_THERMAL_OPTIONS } from './document';
 import { printSpec } from './jobs';
-import type { NiimbotOutput } from './niimbot';
+import { type NiimbotOutput, thermalPrinterOnStock } from './niimbot';
 import { NiimbotSettings } from './niimbot-settings';
 import { ThermalSettings } from './settings';
 import { printStore } from './store';
@@ -32,7 +31,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   const choose = useCallback((next: PrinterProfile, nextStock = next.stock) => {
-    const applied = printerOnStock(next, nextStock);
+    const applied = thermalPrinterOnStock(next, nextStock);
     setProfile(applied);
     setStock(nextStock);
     setLayout(nextStock === 'thermal_4x6in' ? applied.layout : 'single');

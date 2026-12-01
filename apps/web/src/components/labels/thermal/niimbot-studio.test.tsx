@@ -477,3 +477,64 @@ it('rebuilds an existing job after saving stock and calibration, and blocks outp
   expect(updated).toHaveLength(1);
   expect(updated[0]).toMatchObject({ id: original?.id, codes: original?.codes });
 });
+
+it('prints one 2 × 1 inch calibration label with a previously saved 50 mm printer profile', async () => {
+  const owner = 'niimbot-existing-profile-inch-stock';
+  const saved = {
+    ...niimbotProfile({ id: 'device-inch', name: 'Workshop printer' }, 'thermal_50x20'),
+    maxMediaWidth: 50,
+    printableWidth: (567 * 25.4) / 300,
+  };
+  await printStore.preferences.put({
+    owner,
+    profileId: saved.id,
+    profiles: [saved],
+    stock: saved.stock,
+  });
+  const bluetooth = {
+    discover: vi.fn(),
+    identify: vi.fn(),
+    print: vi.fn().mockResolvedValue({ state: 'completed', completed: 1 }),
+    cancel: vi.fn(),
+  } satisfies NiimbotOutput;
+  const nativeOutput = vi.fn();
+  const api = {
+    address: vi.fn(async () => 'https://labels.example.org'),
+    preview: vi.fn(),
+    create: vi.fn(),
+    replace: vi.fn(),
+    registerTag: vi.fn(),
+    confirm: vi.fn(),
+  } satisfies PrintApi;
+  render(
+    <I18nProvider i18n={i18n}>
+      <ConfirmProvider>
+        <ThermalStudio
+          owner={owner}
+          source={{ kind: 'blank', locationId: '4f12b285-9dcf-4e3c-b6b4-5e545278f26a' }}
+          api={api}
+          bluetooth={bluetooth}
+          nativeOutput={nativeOutput}
+          canManageLabels={false}
+        />
+      </ConfirmProvider>
+    </I18nProvider>,
+  );
+  const user = userEvent.setup();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /Printer profile$/ })).toHaveTextContent(saved.name),
+  );
+  await user.click(screen.getByRole('button', { name: /Physical stock$/ }));
+  await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
+  await user.click(screen.getByRole('button', { name: 'Prepare calibration print' }));
+  await user.click(await screen.findByRole('button', { name: 'Print on B1 Pro' }));
+  await waitFor(() =>
+    expect(bluetooth.print).toHaveBeenCalledExactlyOnceWith(
+      saved.bluetoothId,
+      expect.objectContaining({ width: 576, height: 300, copies: 1, pages: [expect.any(Object)] }),
+      expect.any(Function),
+    ),
+  );
+  expect(bluetooth.identify).not.toHaveBeenCalled();
+  expect(nativeOutput).not.toHaveBeenCalled();
+});

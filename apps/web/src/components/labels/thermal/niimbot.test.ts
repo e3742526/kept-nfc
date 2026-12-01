@@ -51,7 +51,7 @@ it('sends the finished dot pages for a readable QR inside 567 dots', async () =>
   );
 });
 
-it('supports six metric stocks and keeps legacy roll batches in their original editor', () => {
+it('supports the six metric stocks and the 2 × 1 inch roll', () => {
   expect(NIIMBOT_STOCKS.map((stock) => labelStock(stock).page)).toEqual([
     { w: 50, h: 20 },
     { w: 40, h: 20 },
@@ -59,10 +59,31 @@ it('supports six metric stocks and keeps legacy roll batches in their original e
     { w: 40, h: 30 },
     { w: 50, h: 30 },
     { w: 50, h: 50 },
+    { w: 50.8, h: 25.4 },
   ]);
   expect(usesThermalLabelEditor('thermal_50x30')).toBe(false);
   expect(usesThermalLabelEditor('thermal_50x30', true)).toBe(true);
   expect(niimbotProfile(device, 'thermal_4x6in').stock).toBe('thermal_50x20');
+});
+
+it.each([
+  { stock: 'thermal_50x20', width: 567, height: 236 },
+  { stock: 'thermal_40x20', width: 472, height: 236 },
+  { stock: 'thermal_30x20', width: 354, height: 236 },
+  { stock: 'thermal_40x30', width: 472, height: 354 },
+  { stock: 'thermal_50x30', width: 567, height: 354 },
+  { stock: 'thermal_50x50', width: 567, height: 591 },
+  { stock: 'thermal_2x1in', width: 576, height: 300 },
+])('submits $stock at $width × $height dots', ({ stock, width, height }) => {
+  const doc = thermalDocument(
+    stock,
+    'single',
+    niimbotProfile(device, stock),
+    { ...DEFAULT_THERMAL_OPTIONS, payload: 'app' },
+    [{ identifier: '7KQ4MZ', url: 'https://labels.example.org/l/7KQ4MZ' }],
+    encode,
+  );
+  expect(niimbotJob(stock, doc, 1, 1, 1, 3)).toMatchObject({ width, height });
 });
 
 it('refuses mismatched raster geometry, print ranges and control settings', () => {

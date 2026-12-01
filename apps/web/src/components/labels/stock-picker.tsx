@@ -48,13 +48,14 @@ export function useStockText() {
   const fmt = useFormat();
   const units = useUnitSystem();
   const imperial = units === 'imperial';
-  const size = (w: number, h: number) => {
-    const a = fmt.num(labelSize(w, units));
-    const b = fmt.num(labelSize(h, units));
+  const size = (w: number, h: number, exactMetric = false) => {
+    const toUnits = (mm: number) => (exactMetric && !imperial ? mm : labelSize(mm, units));
+    const a = fmt.num(toUnits(w));
+    const b = fmt.num(toUnits(h));
     return imperial ? t`${a} × ${b} in` : t`${a} × ${b} mm`;
   };
   return (stock: LabelStock): { title: string; detail: string } => {
-    const cell = size(stock.cell.w, stock.cell.h);
+    const cell = size(stock.cell.w, stock.cell.h, stock.key === 'thermal_2x1in');
     if (isTape(stock)) {
       const width = fmt.num(imperial ? labelSize(stock.cell.h, units) : stock.cell.h);
       return {
