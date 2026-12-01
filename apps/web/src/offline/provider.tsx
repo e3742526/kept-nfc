@@ -137,11 +137,16 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
+    let ended = false;
     const onError = (error: unknown) => {
-      if (!sessionEnded(error)) return;
+      if (ended || !sessionEnded(error)) return;
+      ended = true;
       setOffline(null);
       assistantStore.reset();
-      void lockOffline();
+      // Locking stops the sync engine, so this request owns the redirect even if /me is fresh.
+      void lockOffline()
+        .finally(() => navigate({ to: '/signin', replace: true }))
+        .catch(() => {});
     };
     const q = qc.getQueryCache().subscribe((e) => {
       if (e.type === 'updated' && e.action.type === 'error') onError(e.action.error);
@@ -153,7 +158,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       q();
       m();
     };
-  }, [qc]);
+  }, [navigate, qc]);
 
   return (
     <OfflineContext.Provider value={offline?.userId === userId ? offline : null}>
