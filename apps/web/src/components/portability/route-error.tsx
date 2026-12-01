@@ -35,3 +35,8 @@ export function ConsumablesRouteError(props: ErrorComponentProps) {
   const { t } = useLingui();
   return <RouteError {...props} title={t`Consumables`} />;
 }
+
+export function BomRouteError(props: ErrorComponentProps) {
+  const { t } = useLingui();
+  return <RouteError {...props} title={t`Check a BOM`} />;
+}

@@ -131,6 +131,8 @@ const HOUSEHOLD_ROUTES = [
   // /location) stay precached: a label opens offline.
   '/src/routes/_app/settings.export.tsx?tsr-split=component',
   '/src/routes/_app/consumables.tsx?tsr-split=component',
+  '/src/routes/_app/bom.tsx?tsr-split=component',
+  '/src/routes/_app/purchase-lists.tsx?tsr-split=component',
   // 1.x (D234): Insights reads the server only.
   '/src/routes/_app/insights.tsx?tsr-split=component',
   // The assistant, Connections and a location's webhooks read the server; none is
@@ -230,6 +232,8 @@ const COMPONENT_ONLY_ROUTES = new Set<string>([
   '/_app/trash',
   '/_app/vehicles',
   '/_app/insights',
+  '/_app/bom',
+  '/_app/purchase-lists',
   '/_app/scan-session',
   '/_app/counts',
   '/_app/counts/$id',
