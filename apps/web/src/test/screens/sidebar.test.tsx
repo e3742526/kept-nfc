@@ -218,7 +218,7 @@ describe('the groups', () => {
       'Vehicles',
       'Insights',
     ]);
-    expect(names(group('Tools'))).toEqual(['Labels', 'Counts']);
+    expect(names(group('Tools'))).toEqual(['Purchase lists', 'Check a BOM', 'Labels', 'Counts']);
     expect(names(group('Everything else'))).toEqual([
       'Activity',
       'Trash',
@@ -309,7 +309,7 @@ describe('the groups', () => {
       'Vehicles',
       'Insights',
     ]);
-    expect(await list('Tools')).toEqual(['Labels', 'Counts']);
+    expect(await list('Tools')).toEqual(['Purchase lists', 'Check a BOM', 'Labels', 'Counts']);
     expect(await list('Everything else')).toEqual([
       'Activity',
       'Trash',
@@ -361,6 +361,8 @@ describe('the rail', () => {
       'Consumables',
       'Vehicles',
       'Insights',
+      'Purchase lists',
+      'Check a BOM',
       'Labels',
       'Counts',
       'Activity',
