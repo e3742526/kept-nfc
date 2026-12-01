@@ -31,6 +31,7 @@ import {
   DEFAULT_THERMAL_OPTIONS,
   type ThermalDocument,
   ThermalFitError,
+  type ThermalOptions,
   thermalDocument,
 } from './document';
 import { knownLabelAddress, printSpec, syncPrintConfirmation, syncPrintManifest } from './jobs';
@@ -143,7 +144,10 @@ export function ThermalStudio({
   const [layout, setLayout] = useState(() =>
     stocksMatch(stock, batch?.thermal?.layout ?? 'single'),
   );
-  const [options, setOptions] = useState(batch?.thermal?.options ?? DEFAULT_THERMAL_OPTIONS);
+  const [editorOptions, setEditorOptions] = useState(
+    batch?.thermal?.options ?? DEFAULT_THERMAL_OPTIONS,
+  );
+  const [temporaryHandwriting, setTemporaryHandwriting] = useState(4);
   const [mode, setMode] = useState<'temporary' | 'category'>('temporary');
   const [prefix, setPrefix] = useState('GEN');
   const [count, setCount] = useState(source.blankCount ?? 1);
@@ -193,10 +197,20 @@ export function ThermalStudio({
   const selectedJobId = selected?.kind === 'local' ? selected.job.id : undefined;
   const locationId = source.locationId;
   const newNumbered = source.kind === 'blank' && !batch;
+  const temporary = newNumbered && mode === 'temporary';
+  const options = useMemo(
+    () => (temporary ? { ...editorOptions, handwriting: temporaryHandwriting } : editorOptions),
+    [editorOptions, temporary, temporaryHandwriting],
+  );
   const seriesPrefix = mode === 'temporary' ? 'TMP' : prefix;
   const draftCategory = mode === 'category' || batch ? category.trim() : '';
   const draftContents = contents.trim();
   const spec = printSpec(stock, layout, profile, options, draftCategory, draftContents);
+
+  function setOptions(next: ThermalOptions) {
+    if (temporary) setTemporaryHandwriting(next.handwriting);
+    setEditorOptions(temporary ? { ...next, handwriting: editorOptions.handwriting } : next);
+  }
 
   useEffect(
     () => () => {
@@ -643,11 +657,11 @@ export function ThermalStudio({
     );
   }
 
-  async function mark(state: PrintState, target = selected) {
+  async function mark(state: PrintState, target = selected, wholeBatchCompleted = false) {
     const key = target && receiptKey(target);
     if (bluetoothId && key) await printStore.receipts.put({ owner, key, state });
     if (target?.kind === 'local') {
-      const count = await recordPrint(printStore, target.job.id, state);
+      const count = await recordPrint(printStore, target.job.id, state, wholeBatchCompleted);
       if (!count) throw new Error('Print job is missing');
       const row = await printStore.jobs.get(target.job.id).catch(() => undefined);
       if (row) setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
@@ -656,12 +670,14 @@ export function ThermalStudio({
     setOutputNotRecorded(false);
   }
 
-  async function recordOutput(state: PrintState, target: PreparedJob) {
+  async function recordOutput(state: PrintState, target: PreparedJob, wholeBatchCompleted = false) {
     try {
-      await mark(state, target);
+      await mark(state, target, wholeBatchCompleted);
+      return true;
     } catch {
       setAttempt(null);
       setOutputNotRecorded(true);
+      return false;
     }
   }
 
@@ -721,7 +737,12 @@ export function ThermalStudio({
           setReported(completed),
         );
         setReported(result.completed);
-        state = result.state === 'completed' ? 'printer-completed' : result.state;
+        state =
+          result.state === 'completed'
+            ? result.completed >= job.pages.length * job.copies
+              ? 'printer-completed'
+              : 'uncertain'
+            : result.state;
       } catch (error) {
         // A response lost after dispatch cannot distinguish a print from a dropped connection.
         // Native NIIMBOT errors only escape before a print job has been started.
@@ -730,8 +751,21 @@ export function ThermalStudio({
       } finally {
         bluetoothActive.current = false;
       }
-      await recordOutput(state, target);
+      const wholeBatchCompleted =
+        state === 'printer-completed' && from === 1 && to === target.doc.pages.length;
+      const recorded = await recordOutput(state, target, wholeBatchCompleted);
       setProblem(printerError);
+      if (recorded && wholeBatchCompleted) {
+        if (target.kind === 'server') {
+          await api.confirm(target.batch.id);
+          window.dispatchEvent(new Event('kept-print-queue'));
+        }
+        if (target.kind === 'local') {
+          const latest = await printStore.jobs.get(target.job.id);
+          if (latest?.registration === 'registered' && !latest.confirmationSynced)
+            await syncPrintConfirmation(latest, api);
+        }
+      }
       return;
     }
 
@@ -754,7 +788,10 @@ export function ThermalStudio({
   async function confirm() {
     if (!selected || selected.kind === 'calibration' || selected.kind === 'cached') return;
     if (!(await outputAllowed())) return;
-    if (selected.kind === 'server') await api.confirm(selected.batch.id);
+    if (selected.kind === 'server') {
+      await api.confirm(selected.batch.id);
+      window.dispatchEvent(new Event('kept-print-queue'));
+    }
     await mark('confirmed');
     if (selected.kind === 'local') {
       const latest = await printStore.jobs.get(selected.job.id);
@@ -965,6 +1002,7 @@ export function ThermalStudio({
             )}
             <ThermalSettings
               simple={simple}
+              temporary={temporary}
               advanced={
                 simple && (
                   <>
@@ -1199,7 +1237,7 @@ export function ThermalStudio({
           {attempt === 'printer-completed' && (
             <Notice tone="ok">
               <span role="status">
-                <Trans>The printer reports completion. Check the printed labels.</Trans>
+                <Trans>The printer reports completion.</Trans>
               </span>
             </Notice>
           )}
@@ -1232,17 +1270,17 @@ export function ThermalStudio({
             (outputNotRecorded ||
               attempt === 'opened' ||
               attempt === 'submitted' ||
-              attempt === 'printer-completed' ||
               attempt === 'uncertain' ||
-              (!attempt && canOutput)) && (
+              (!bluetoothSelected && !attempt && canOutput)) && (
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" isDisabled={busy} onPress={() => void run(confirm)}>
-                  <Trans>Confirm printed</Trans>
-                </Button>
+                {!bluetoothSelected && (
+                  <Button variant="secondary" isDisabled={busy} onPress={() => void run(confirm)}>
+                    <Trans>Confirm printed</Trans>
+                  </Button>
+                )}
                 {(outputNotRecorded ||
                   attempt === 'opened' ||
                   attempt === 'submitted' ||
-                  attempt === 'printer-completed' ||
                   attempt === 'uncertain') && (
                   <>
                     <Button

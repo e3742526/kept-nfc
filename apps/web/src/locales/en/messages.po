@@ -23257,6 +23257,7 @@ msgstr "Print pending labels ({n})"
 
 #: src/components/labels/print-queue.tsx
 #: src/native/label-sheets.tsx
+#: src/native/main.tsx
 msgid "Print queue"
 msgstr "Print queue"
 
@@ -30605,8 +30606,8 @@ msgid "The printer recognized the label roll."
 msgstr "The printer recognized the label roll."
 
 #: src/components/labels/thermal/studio.tsx
-msgid "The printer reports completion. Check the printed labels."
-msgstr "The printer reports completion. Check the printed labels."
+msgid "The printer reports completion."
+msgstr "The printer reports completion."
 
 #: src/components/ai/labels.ts
 msgid "the provider asked SheepKeep to slow down"
@@ -33754,6 +33755,11 @@ msgstr "View only ({0})"
 #: src/components/scan/session/session-screen.tsx
 msgid "View only here"
 msgstr "View only here"
+
+#: src/components/labels/queue-label-button.tsx
+#: src/native/label-sheets.tsx
+msgid "View print queue"
+msgstr "View print queue"
 
 #: src/native/record.tsx
 msgid "View QR label"

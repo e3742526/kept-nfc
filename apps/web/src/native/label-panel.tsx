@@ -20,6 +20,7 @@ import { capturePaths } from '@/api/capture/paths';
 import { inventoryPaths } from '@/api/inventory/paths';
 import type { LabelResult } from '@/api/inventory/types';
 import { appDetect } from '@/camera/scanner';
+import { QueueLabelButton } from '@/components/labels/queue-label-button';
 import { useErrorText } from '@/components/page';
 import type { Read } from '@/components/scan/resolve';
 import { ScannerView } from '@/components/scan/scanner-view';
@@ -48,6 +49,7 @@ import {
 } from './labels';
 import { useNfcStatusText } from './nfc-status';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
+import { useNativePrintQueue } from './print-queue';
 import { appFrameDecoder } from './scan-decoder';
 import { NativeThermalPrint, usePreferredNiimbot } from './thermal-print';
 
@@ -78,6 +80,7 @@ export function LabelPanel({
   onOpenUpc,
   onAddUpc,
   onClose,
+  onOpenPrintQueue,
   onProgram,
   onSearchInventory,
   onClearFindTarget,
@@ -102,6 +105,7 @@ export function LabelPanel({
   onOpenUpc?: (target: Target) => void;
   onAddUpc?: (code: string) => void;
   onClose: () => void;
+  onOpenPrintQueue?: () => void;
   onProgram?: () => void;
   onSearchInventory?: () => void;
   onClearFindTarget?: () => void;
@@ -112,6 +116,7 @@ export function LabelPanel({
 }) {
   const { t } = useLingui();
   const adapters = usePlatform();
+  const printQueue = useNativePrintQueue(connection);
   const preferredPrinter = usePreferredNiimbot(
     connection.id,
     action === 'enroll' && !!adapters.niimbot,
@@ -891,6 +896,14 @@ export function LabelPanel({
       )}
       {action === 'enroll' ? (
         <div className="kept-card justify-items-center">
+          {online && canEnroll && box && !sharedQrUrl && onOpenPrintQueue && (
+            <QueueLabelButton
+              key={box.id}
+              target={{ kind: box.kind ?? 'thing', recordId: box.id, locationId: box.locationId }}
+              request={printQueue}
+              onOpenQueue={onOpenPrintQueue}
+            />
+          )}
           {activeLabelUrl && <QrCode value={activeLabelUrl} label={t`SheepKeep QR label`} />}
           {!preferredPrinter && pdfControls}
           <div className="flex w-full flex-wrap justify-center gap-2">

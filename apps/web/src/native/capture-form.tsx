@@ -156,6 +156,7 @@ export function CaptureForm({
   onReview,
   onOpen,
   onOpenUpc,
+  onOpenPrintQueue,
   onAuthError,
   headerExtra,
 }: {
@@ -189,6 +190,7 @@ export function CaptureForm({
   onReview?: (id: string) => void;
   onOpen?: (target: import('./labels').Target) => void;
   onOpenUpc?: (target: import('./labels').Target) => void;
+  onOpenPrintQueue: () => void;
   onAuthError?: (reason: 'expired' | 'restored') => void;
   /** Shown right under the header (the Add tab's Item | Box switch). */
   headerExtra?: ReactNode;
@@ -1127,6 +1129,11 @@ export function CaptureForm({
         <QueueLabelButton
           key={lastSavedItem.id}
           request={printQueue}
+          onOpenQueue={() =>
+            void canLeave().then((ok) => {
+              if (ok) onOpenPrintQueue();
+            })
+          }
           target={{
             kind: 'thing',
             recordId: lastSavedItem.id,

@@ -75,6 +75,7 @@ export function PrintNumber({
 export function ThermalSettings({
   printerSettings,
   simple = false,
+  temporary = false,
   advanced,
   unselectedPrinter,
   mode = 'editor',
@@ -93,6 +94,7 @@ export function ThermalSettings({
 }: {
   printerSettings?: ReactNode;
   simple?: boolean;
+  temporary?: boolean;
   advanced?: ReactNode;
   unselectedPrinter?: boolean;
   mode?: 'editor' | 'printer';
@@ -118,7 +120,7 @@ export function ThermalSettings({
   const micro = stock === MICRO_THERMAL_STOCK;
   const supportsDrawer = supportsDrawerTemplate(stock);
   const drawer = supportsDrawer && options.template === 'drawer';
-  const maxLines = micro ? 1 : compact ? 2 : 6;
+  const maxLines = micro ? 1 : compact && !temporary ? 2 : 6;
   const defaults = stockCalibration(stock);
   const calibration = profile.calibration[stock] ?? defaults;
   const setCalibration = (key: keyof StockCalibration, value: number | undefined) =>

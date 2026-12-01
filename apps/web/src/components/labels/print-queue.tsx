@@ -34,7 +34,7 @@ export function PrintQueue({
   openBatch,
   confirmPrinted,
   locationName,
-  heading: Heading = 'h2',
+  heading = 'h2',
   printerSettings,
   supportsThermalPrinting = false,
   preferredThermalStock,
@@ -44,7 +44,7 @@ export function PrintQueue({
   openBatch: (id: string) => void | Promise<void>;
   confirmPrinted?: (id: string) => Promise<unknown>;
   locationName: (id: string) => string | undefined;
-  heading?: 'h2' | 'h3';
+  heading?: 'h2' | 'h3' | false;
   printerSettings?: ReactNode;
   supportsThermalPrinting?: boolean;
   preferredThermalStock?: string | undefined;
@@ -54,6 +54,7 @@ export function PrintQueue({
   };
 }) {
   const { t } = useLingui();
+  const Heading = heading || 'h2';
   const errorText = useErrorText();
   const [items, setItems] = useState<PrintQueueRow[]>();
   const [busy, setBusy] = useState(false);
@@ -207,9 +208,11 @@ export function PrintQueue({
   return (
     <section className="grid gap-3 kept-card">
       <div className="flex flex-wrap items-center gap-2">
-        <Heading className="text-title">
-          <Trans>Print queue</Trans>
-        </Heading>
+        {heading && (
+          <Heading className="text-title">
+            <Trans>Print queue</Trans>
+          </Heading>
+        )}
         <Button variant="ghost" size="small" isDisabled={busy} onPress={() => void reload()}>
           <Trans>Refresh</Trans>
         </Button>

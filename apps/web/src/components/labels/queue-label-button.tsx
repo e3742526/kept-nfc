@@ -1,5 +1,6 @@
 import type { LabelPrintSettings, ThermalBatchSpec } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
+import { ListPlus } from 'lucide-react';
 import { useState } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import { api } from '@/api/client';
@@ -29,36 +30,47 @@ export const webPrintQueue: PrintQueueRequest = (action) =>
 export function QueueLabelButton({
   target,
   request = webPrintQueue,
+  onOpenQueue,
 }: {
   target: QueueTarget;
   request?: PrintQueueRequest;
+  onOpenQueue?: () => void;
 }) {
   const { t } = useLingui();
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [queued, setQueued] = useState(false);
+  const [error, setError] = useState('');
   return (
-    <div>
+    <div className="flex flex-wrap items-center gap-2">
       <Button
         variant="secondary"
         isPending={busy}
         onPress={async () => {
           setBusy(true);
-          setNotice('');
+          setQueued(false);
+          setError('');
           try {
             await request({ action: 'add', ...target });
-            setNotice(t`Added to print queue.`);
+            setQueued(true);
             window.dispatchEvent(new Event('kept-print-queue'));
-          } catch (error) {
-            setNotice(errorText(error));
+          } catch (problem) {
+            setError(errorText(problem));
           } finally {
             setBusy(false);
           }
         }}
       >
+        <ListPlus size={16} aria-hidden />
         <Trans>Queue label</Trans>
       </Button>
-      {notice && <p role="status">{notice}</p>}
+      {queued && <p role="status">{t`Added to print queue.`}</p>}
+      {error && <p role="status">{error}</p>}
+      {queued && onOpenQueue && (
+        <Button variant="secondary" onPress={onOpenQueue}>
+          <Trans>View print queue</Trans>
+        </Button>
+      )}
     </div>
   );
 }

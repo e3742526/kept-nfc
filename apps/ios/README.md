@@ -27,9 +27,11 @@ See the [NFC runbook](../../docs/runbooks/nfc-mvp.md) for the integrated setup a
 
 ## Print queue
 
-With a connection, tap **Queue label** on an item or place, or after a newly
-added item syncs. The queue is on **Print label sheets**. There, **Scan NFC
-tag** adds the tagged record to it. When a queued record has a confirmed print,
+With a connection, tap **Queue label** near the top of an item or place, on its
+**QR and NFC label** screen, or after a newly added item syncs. **View print
+queue** appears after adding the label. You can also open the queue from
+**More → Print queue** or **Print label sheets**.
+**Scan NFC tag** adds the tagged record. When a queued record has a confirmed print,
 **Use last print settings** prepares that record with the same stock, template,
 label type and layout.
 
@@ -45,7 +47,10 @@ screen open directly to thermal printing.
 
 Load matching NIIMBOT gap stock and choose the stock and label type.
 **Print on B1 Pro** prepares and sends the labels in one tap. Batches over
-40 pages open a prepared job so you can choose a page range. Once a job is
+40 pages open a prepared job so you can choose a page range. The B1 Pro
+reports completion, and SheepKeep automatically confirms a fully printed batch.
+Temporary labels start with four writing lines beside the QR on 2 × 1 in stock.
+Smaller labels use as many lines as fit with enough room to write. Once a job is
 prepared, use **Pages and copies** to adjust the range or copies. **More label
 options** contains layout settings and **Prepare calibration print**. To
 change the printer or export the PDF for a prepared job, open **More print

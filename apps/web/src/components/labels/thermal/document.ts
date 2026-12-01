@@ -136,6 +136,20 @@ function barcodeInk(page: DotPage, barcode: string, box: PrintRect, dpi: number)
   }
 }
 
+function drawWriteInRules(page: DotPage, box: PrintRect, dpi: number, requested: number) {
+  if (box.w < mmToDots(7, dpi)) return;
+  const rows = Math.min(requested, Math.floor(box.h / mmToDots(4, dpi)));
+  const stroke = Math.max(1, mmToDots(0.15, dpi));
+  for (let row = 1; row <= rows; row++) {
+    page.ink.push({
+      x: box.x,
+      y: box.y + Math.floor((row * box.h) / rows) - stroke,
+      w: box.w,
+      h: stroke,
+    });
+  }
+}
+
 /** Use the space to the right of the QR for one short name, one description and the actual
  * tag associations. Reserve the tag line before fitting the optional copy. */
 function drawCompactFields(
@@ -170,8 +184,12 @@ function drawCompactFields(
   }
   if (tags) add(tags, bottom);
   if (identity) return;
+  if (label.writeIn) {
+    drawWriteInRules(page, { ...box, y, h: bottom - y }, dpi, options.handwriting);
+    return;
+  }
   const writingSpace = mmToDots(3.2, dpi);
-  const requested = label.name && !label.writeIn ? 1 : 2;
+  const requested = label.name ? 1 : 2;
   const rows = Math.min(options.handwriting, requested, Math.floor((bottom - y) / writingSpace));
   for (let row = 0; row < rows; row++) {
     page.ink.push({ x: box.x, y: bottom - 1 - row * writingSpace, w: box.w, h: 1 });
@@ -192,12 +210,12 @@ function drawCell(
   const dots = (mm: number) => mmToDots(mm, dpi);
   const pts = (pt: number) => Math.ceil((pt * dpi) / 72);
   const compact = !!compactWarnings || box.h < dots(29);
-  const stacked = !compact && box.w < box.h * 1.25;
+  const stacked = !compact && box.w < box.h * 1.25 && (!label.writeIn || box.w < dots(38));
   const gap = dots(compact ? 0.9 : 2.5);
   const id = label.identifier;
   if (!idPattern.test(id)) throw new ThermalFitError('identifier');
   const minId = pts(compact ? 6 : 8);
-  const preferredId = pts(options.identifierPt || (compact ? 8 : 18));
+  const preferredId = pts(options.identifierPt || (compact ? (label.writeIn ? 10 : 8) : 18));
   const minTextWidth = Math.ceil(minId * glyphWidth * id.length);
   const minTextHeight = Math.ceil(minId * 1.2);
   const minimumModule = Math.max(3, Math.ceil((dpi * 0.3) / 25.4));
@@ -207,7 +225,10 @@ function drawCell(
         profile.qrMm === undefined ? 4 : minimumModule,
         Math.round(dots(profile.qrMm ?? 16) / matrix.length),
       )
-    : Math.max(matrix.length * minimumModule, dots(profile.qrMm ?? (compact ? 17 : 48)));
+    : Math.max(
+        matrix.length * minimumModule,
+        dots(profile.qrMm ?? (compact || label.writeIn ? 17 : 48)),
+      );
   const qrSpace = Math.min(
     target,
     stacked ? box.w : box.w - minTextWidth - gap,
@@ -248,6 +269,20 @@ function drawCell(
 
   const small = pts(compact ? 6 : 9);
   const line = Math.ceil(small * 1.25);
+  if (label.writeIn) {
+    const tags = [options.showNfc && label.nfc === 'verified' ? 'NFC' : '', label.uhf ? 'UHF' : '']
+      .filter(Boolean)
+      .join(' + ');
+    const text = fitOptional(tags, width, small);
+    let y = baseline;
+    if (text && y + line <= bottom) {
+      y += line;
+      page.text.push({ value: text, x: tx, y, size: small });
+    }
+    if (options.variant !== 'identity')
+      drawWriteInRules(page, { x: tx, y, w: width, h: bottom - y }, dpi, options.handwriting);
+    return;
+  }
   const handwritingHeight = dots(compact ? 3.2 : 7);
   const requested = Math.min(options.handwriting, compact ? 2 : 6);
   const rows = Math.min(requested, Math.floor((bottom - baseline - gap) / handwritingHeight));
@@ -582,8 +617,8 @@ function drawMicro(
   const tags = [options.showNfc && label.nfc === 'verified' ? 'NFC' : '', label.uhf ? 'UHF' : ''];
   const content = [
     ...tags,
-    !identity && options.showName && label.name,
-    !identity && options.showContents && label.contents,
+    !identity && !label.writeIn && options.showName && label.name,
+    !identity && !label.writeIn && options.showContents && label.contents,
   ];
   for (const value of content) {
     if (!value) continue;
@@ -599,7 +634,9 @@ function drawMicro(
       page.text.push({ value: text.slice(cursor, cursor + max).trim(), x, y, size });
     }
   }
-  if (!identity && options.handwriting > 0 && w >= dots(7) && end - y >= dots(3)) {
+  if (!identity && label.writeIn) {
+    drawWriteInRules(page, { x, y, w, h: end - y }, dpi, Math.min(1, options.handwriting));
+  } else if (!identity && options.handwriting > 0 && w >= dots(7) && end - y >= dots(3)) {
     page.ink.push({ x, y: end - 1, w, h: 1 });
   }
 }

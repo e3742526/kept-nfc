@@ -10,6 +10,7 @@ import {
   History,
   Home,
   Inbox,
+  ListPlus,
   LogOut,
   MapPin,
   MessageSquare,
@@ -167,6 +168,7 @@ type Screen =
   | { kind: 'rooms' }
   | { kind: 'unplaced' }
   | { kind: 'labelSheets' }
+  | { kind: 'printQueue' }
   | { kind: 'lostAndFound' }
   | { kind: 'foundItem' }
   | { kind: 'trash' }
@@ -223,6 +225,7 @@ function tabFor(screen: Screen): TabKey {
     case 'trash':
     case 'unplaced':
     case 'labelSheets':
+    case 'printQueue':
     case 'batches':
       return 'more';
     default:
@@ -922,6 +925,7 @@ export function Inventory({
     const previous = backStack.current.pop();
     setScreen(previous ?? { kind: 'home' });
   };
+  const openPrintQueue = () => pushScreen({ kind: 'printQueue' });
   const goHome = () => {
     backStack.current = [];
     setScreen({ kind: 'home' });
@@ -2217,6 +2221,7 @@ export function Inventory({
           }}
           onPhotoQueued={savedLocally}
           onLabel={(kind, box) => pushScreen({ kind, box })}
+          onOpenPrintQueue={openPrintQueue}
           onAuthError={onSignOut}
         />
       )}
@@ -2329,6 +2334,7 @@ export function Inventory({
           onReview={(id) => pushScreen({ kind: 'photoReview', id })}
           onOpen={open}
           onOpenUpc={openUpc}
+          onOpenPrintQueue={openPrintQueue}
           onAuthError={onSignOut}
         />
       )}
@@ -2398,6 +2404,7 @@ export function Inventory({
             ) === true
           }
           onClearFindTarget={() => setSavedFindTarget(undefined)}
+          onOpenPrintQueue={openPrintQueue}
           onClose={() => {
             const back = backStack.current.at(-1);
             if (back?.kind === 'record' || back?.kind === 'nfcTarget') goBack();
@@ -2411,11 +2418,14 @@ export function Inventory({
           onAuthError={onSignOut}
         />
       )}
-      {screen.kind === 'labelSheets' && cache && (
+      {(screen.kind === 'labelSheets' || screen.kind === 'printQueue') && cache && (
         <LabelSheets
+          key={screen.kind}
           connection={connection}
           cache={cache}
           online={online}
+          queueOnly={screen.kind === 'printQueue'}
+          onOpenPrintQueue={openPrintQueue}
           onClose={goBack}
           onAuthError={onSignOut}
         />
@@ -2554,6 +2564,12 @@ export function Inventory({
             />
           </div>
           <div className="kept-rows">
+            <MoreRow
+              label={t`Print queue`}
+              Icon={ListPlus}
+              isDisabled={!cache || !online}
+              onPress={openPrintQueue}
+            />
             <MoreRow
               label={t`Print label sheets`}
               Icon={Tags}

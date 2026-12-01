@@ -105,6 +105,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
   await user.type(quantity, '1');
   await user.click(screen.getByRole('button', { name: 'Prepare labels' }));
   const send = await screen.findByRole('button', { name: 'Print on B1 Pro' });
+  expect(screen.queryByRole('button', { name: 'Confirm printed' })).not.toBeInTheDocument();
   expect(screen.queryByRole('spinbutton', { name: 'First page' })).not.toBeInTheDocument();
   expect(screen.queryByRole('spinbutton', { name: 'Last page' })).not.toBeInTheDocument();
   expect(screen.getByRole('spinbutton', { name: 'Copies per label' })).toHaveValue(1);
@@ -127,11 +128,14 @@ it('verifies the selected model, then retries an interrupted offline job with th
   expect(screen.getByText('Connecting to the printer or sending labels…')).toBeVisible();
   release();
   expect(await screen.findByText(/The printer reports completion/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm printed' })).not.toBeInTheDocument();
   expect(print.mock.calls[1]?.slice(0, 2)).toEqual(print.mock.calls[0]?.slice(0, 2));
   await waitFor(async () => {
     const after = before && (await printStore.jobs.get(before.id));
     expect(after?.codes).toEqual(before?.codes);
+    expect(after?.spec.options.handwriting).toBe(4);
     expect(after?.prints.at(-1)?.state).toBe('printer-completed');
+    expect(after?.confirmedAt).toBeTruthy();
   });
   expect(api.create).not.toHaveBeenCalled();
   expect(api.confirm).not.toHaveBeenCalled();
@@ -158,6 +162,15 @@ it('verifies the selected model, then retries an interrupted offline job with th
       expect.any(Function),
     ),
   );
+  await waitFor(async () => {
+    const jobs = await printStore.jobs
+      .where('[owner+locationId]')
+      .equals([owner, source.locationId])
+      .toArray();
+    const ranged = jobs.find((job) => job.codes.length === 3);
+    expect(ranged?.prints.at(-1)?.state).toBe('printer-completed');
+    expect(ranged?.confirmedAt).toBeUndefined();
+  });
 
   print.mockImplementationOnce(async () => {
     vi.spyOn(printStore.jobs, 'where').mockImplementationOnce(() => {

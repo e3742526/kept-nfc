@@ -174,13 +174,18 @@ export function matchedRegistration(job: PrintManifest, batch: LabelBatch): bool
   );
 }
 
-export async function recordPrint(store: PrintStore, id: string, state: PrintState) {
+export async function recordPrint(
+  store: PrintStore,
+  id: string,
+  state: PrintState,
+  wholeBatchCompleted = false,
+) {
   return store.jobs
     .where('id')
     .equals(id)
     .modify((row) => {
       const at = new Date().toISOString();
       row.prints.push({ at, state });
-      if (state === 'confirmed') row.confirmedAt ??= at;
+      if (state === 'confirmed' || wholeBatchCompleted) row.confirmedAt ??= at;
     });
 }

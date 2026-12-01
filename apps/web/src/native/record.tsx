@@ -270,6 +270,7 @@ export function RecordScreen({
   onCapture,
   onPhotoLibrary,
   onLabel,
+  onOpenPrintQueue,
   onCache,
   onInventoryChanged,
   onPhotoQueued,
@@ -289,6 +290,7 @@ export function RecordScreen({
   /** Opens the box's photo library (current and archived photos). */
   onPhotoLibrary?: (name: string, location: string) => void;
   onLabel: (mode: 'find' | 'enroll', box: OpenBox) => void;
+  onOpenPrintQueue: () => void;
   onCache: (locationId: string, detail: RecordDetail) => void;
   onInventoryChanged: () => void;
   /** A photo was saved on the phone for this record (the AI fill-in's camera photo). */
@@ -511,7 +513,9 @@ export function RecordScreen({
           isContainer: false,
         }
       : null;
-  const upcLabel = labelledItem ?? (box?.shortCode ? box : null);
+  const recordLabel = labelledItem ?? (box?.shortCode ? box : null);
+  const canQueueLabel =
+    online && canEdit && !pendingPlace && (thing || place) && !place?.isUnplaced;
 
   const browsable = !!box || target.kind === 'place';
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh thumbnails after record mutations.
@@ -867,11 +871,11 @@ export function RecordScreen({
         connection.origin.startsWith('https://') &&
         currentLocation?.effectiveModules?.includes('labels') &&
         thing?.hasRfidTag === false &&
-        upcLabel && (
+        recordLabel && (
           <StoredUpcTagOffer
             connection={connection}
             id={target.id}
-            onAssign={() => onLabel('enroll', upcLabel)}
+            onAssign={() => onLabel('enroll', recordLabel)}
           />
         )}
       <ScreenHeader
@@ -999,6 +1003,34 @@ export function RecordScreen({
               </p>
             )}
           </header>
+          {(canQueueLabel || placeLabelCode || canIssuePlaceLabel || recordLabel) && (
+            <div className="flex flex-wrap items-start gap-2">
+              {canQueueLabel && (
+                <QueueLabelButton
+                  key={`${target.kind}:${target.id}`}
+                  request={printQueue}
+                  target={{ kind: target.kind, recordId: target.id, locationId: target.locationId }}
+                  onOpenQueue={onOpenPrintQueue}
+                />
+              )}
+              {(placeLabelCode || canIssuePlaceLabel) && (
+                <Button variant="secondary" isPending={changing} onPress={openPlaceLabel}>
+                  <QrCode size={16} aria-hidden />
+                  {canIssuePlaceLabel ? (
+                    <Trans>QR and NFC label</Trans>
+                  ) : (
+                    <Trans>View QR label</Trans>
+                  )}
+                </Button>
+              )}
+              {recordLabel && (
+                <Button variant="secondary" onPress={() => onLabel('enroll', recordLabel)}>
+                  <QrCode size={16} aria-hidden />
+                  {canEdit ? <Trans>QR and NFC label</Trans> : <Trans>View QR label</Trans>}
+                </Button>
+              )}
+            </div>
+          )}
           {online && thing && cache && section === 'all' && (
             <KeyLocks
               key={thing.id}
@@ -1057,12 +1089,6 @@ export function RecordScreen({
                 <Radar size={16} aria-hidden />
                 <Trans>Find this box</Trans>
               </Button>
-              {box.shortCode && (
-                <Button variant="secondary" onPress={() => onLabel('enroll', box)}>
-                  <QrCode size={16} aria-hidden />
-                  {canEdit ? <Trans>QR and NFC label</Trans> : <Trans>View QR label</Trans>}
-                </Button>
-              )}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
@@ -1147,28 +1173,6 @@ export function RecordScreen({
                 <FileText size={16} aria-hidden />
                 <Trans>Add documents</Trans>
               </Button>
-            )}
-            {(placeLabelCode || canIssuePlaceLabel) && (
-              <Button variant="secondary" isPending={changing} onPress={openPlaceLabel}>
-                <QrCode size={16} aria-hidden />
-                {canIssuePlaceLabel ? (
-                  <Trans>QR and NFC label</Trans>
-                ) : (
-                  <Trans>View QR label</Trans>
-                )}
-              </Button>
-            )}
-            {labelledItem && (
-              <Button variant="secondary" onPress={() => onLabel('enroll', labelledItem)}>
-                <QrCode size={16} aria-hidden />
-                {canEdit ? <Trans>QR and NFC label</Trans> : <Trans>View QR label</Trans>}
-              </Button>
-            )}
-            {online && canEdit && !pendingPlace && (thing || place) && !place?.isUnplaced && (
-              <QueueLabelButton
-                request={printQueue}
-                target={{ kind: target.kind, recordId: target.id, locationId: target.locationId }}
-              />
             )}
             {online && canEdit && thing && (
               <>

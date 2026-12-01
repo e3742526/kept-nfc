@@ -1,6 +1,6 @@
 import { labelStock, newId, usesThermalLabelEditor } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { ChevronRight, Printer, Tags } from 'lucide-react';
+import { ChevronRight, ListPlus, Printer, Tags } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import type { CreateLabelBatchBody, CreateLabelBatchResult, LabelBatch } from '@/api/capture/types';
@@ -39,12 +39,16 @@ export function LabelSheets({
   connection,
   cache,
   online,
+  queueOnly,
+  onOpenPrintQueue,
   onClose,
   onAuthError,
 }: {
   connection: Connection;
   cache: InventoryCache;
   online: boolean;
+  queueOnly: boolean;
+  onOpenPrintQueue: () => void;
   onClose: () => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
 }) {
@@ -69,7 +73,7 @@ export function LabelSheets({
   useEffect(() => {
     let current = true;
     setBatches([]);
-    if (location)
+    if (location && !queueOnly)
       void adapters.transport
         .request<Page<LabelBatch>>(
           connection,
@@ -93,7 +97,7 @@ export function LabelSheets({
     return () => {
       current = false;
     };
-  }, [adapters, connection, location, onAuthError]);
+  }, [adapters, connection, location, onAuthError, queueOnly]);
 
   async function scanQueueTarget(signal: AbortSignal): Promise<QueueTarget | string | undefined> {
     const cancel = () => void adapters.nfc.cancelTag().catch(() => {});
@@ -197,7 +201,7 @@ export function LabelSheets({
 
   const printQueue = (
     <PrintQueue
-      heading="h3"
+      heading={queueOnly ? false : 'h3'}
       request={queue}
       scanLabel={{ read: scanQueueTarget, disabled: !online }}
       supportsThermalPrinting={!!bluetooth}
@@ -222,6 +226,37 @@ export function LabelSheets({
     />
   );
 
+  if (queueOnly) {
+    return (
+      <section className="grid gap-4">
+        <ScreenHeader
+          title={<Trans>Print queue</Trans>}
+          onBack={onClose}
+          icon={<ListPlus size={18} aria-hidden />}
+        />
+        {reprint && (
+          <div className="kept-card">
+            <NativeThermalPrint
+              key={reprint.id}
+              connection={connection}
+              locationId={reprint.locationId}
+              batch={reprint}
+              canManageLabels
+            />
+          </div>
+        )}
+        {loadingPrinter ? (
+          <p role="status">
+            <Trans>Loading printer settings…</Trans>
+          </p>
+        ) : (
+          printQueue
+        )}
+        {status && <p role="alert">{status}</p>}
+      </section>
+    );
+  }
+
   return (
     <section className="grid gap-4">
       <ScreenHeader
@@ -229,6 +264,10 @@ export function LabelSheets({
         onBack={onClose}
         icon={<Tags size={18} aria-hidden />}
       />
+      <Button variant="secondary" className="justify-self-start" onPress={onOpenPrintQueue}>
+        <ListPlus size={16} aria-hidden />
+        <Trans>View print queue</Trans>
+      </Button>
       <div className="kept-card">
         <LocationPicker
           cache={cache}
@@ -318,17 +357,7 @@ export function LabelSheets({
           </>
         )}
       </div>
-      {!loadingPrinter &&
-        (thermal && preferredPrinter ? (
-          <details className="kept-details">
-            <summary>
-              <Trans>Print queue</Trans>
-            </summary>
-            {printQueue}
-          </details>
-        ) : (
-          printQueue
-        ))}
+      {!loadingPrinter && !(thermal && preferredPrinter) && printQueue}
       {batches.length > 0 && (
         <ul className="grid gap-2">
           {batches

@@ -1494,6 +1494,7 @@ describe('KeptPhone mobile workflows', () => {
     vi.spyOn(env.adapters.transport, 'request').mockImplementation(
       async (connection, path, options) => {
         if (path === capturePaths.labelAddress) return { url: origin };
+        if (path === capturePaths.labelQueue) return { items: [] };
         if (path === capturePaths.labelBatches && options?.method === 'POST') {
           throw new ApiError(0, 'offline', 'Offline');
         }
@@ -1527,6 +1528,15 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
+    expect(await screen.findByText(device.name)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'View print queue' }));
+    expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeVisible();
+    expect(await screen.findByText('Your print queue is empty.')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Printer$/ })).toHaveTextContent(
+      'NIIMBOT B1 Pro',
+    );
+    expect(screen.queryByRole('button', { name: /Label mode$/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(device.name)).toBeVisible();
     expect(screen.getByRole('button', { name: /Physical stock$/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /Label mode$/ })).toBeVisible();
@@ -1572,7 +1582,60 @@ describe('KeptPhone mobile workflows', () => {
     expect(print).toHaveBeenCalledTimes(2);
   });
 
-  it('queues a scanned NFC label from Print label sheets and ignores a scan after leaving', async () => {
+  it('opens Print queue from the record and QR and NFC label screen', async () => {
+    const origin = 'https://kept.example.com';
+    const env = createFakeEnvironment({
+      initialConnection: {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      },
+    });
+    const box = env.serverThings.get(env.boxId);
+    if (!box) throw new Error('Missing Winter Box fixture');
+    const row = {
+      kind: 'thing',
+      recordId: box.id,
+      locationId: box.locationId,
+      name: String(box.name),
+      batchId: null,
+      available: true,
+    };
+    let items: (typeof row)[] = [];
+    const transport = env.adapters.transport.request;
+    const request = vi
+      .spyOn(env.adapters.transport, 'request')
+      .mockImplementation(async (connection, path, options) => {
+        if (path !== capturePaths.labelQueue) return transport(connection, path, options);
+        if (options?.method === 'POST') items = [row];
+        return { items };
+      });
+    const user = userEvent.setup();
+    env.renderApp();
+    await openWinterBox(user);
+
+    async function queueAndOpen() {
+      await user.click(await screen.findByRole('button', { name: 'Queue label' }));
+      expect(await screen.findByText('Added to print queue.')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'View print queue' }));
+      expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeVisible();
+      expect(await screen.findByText(row.name)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Prepare labels' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+    }
+
+    await queueAndOpen();
+    await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
+    await queueAndOpen();
+    expect(await screen.findByRole('button', { name: 'Queue label' })).toBeVisible();
+    expect(request).toHaveBeenCalledWith(expect.anything(), capturePaths.labelQueue, {
+      method: 'POST',
+      body: { action: 'add', kind: 'thing', recordId: box.id, locationId: box.locationId },
+    });
+  });
+
+  it('queues a scanned NFC label from More → Print queue and ignores a scan after leaving', async () => {
     const origin = 'https://kept.example.com';
     const connection = {
       id: `${origin}|ibrahim|epoch-1`,
@@ -1618,7 +1681,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(
       within(await screen.findByRole('navigation')).getByRole('button', { name: 'More' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
+    await user.click(screen.getByRole('button', { name: 'Print queue' }));
     expect(await screen.findByText('Your print queue is empty.')).toBeVisible();
 
     const tag = { status: 'read', url: `${origin}/l/7KQ4MZ` };
@@ -6959,6 +7022,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByText('Synced: 1')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Queue label' }));
     expect(await screen.findByText('Added to print queue.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View print queue' })).toBeVisible();
     expect(queued).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'add', recordId: existing?.id }),
     );
