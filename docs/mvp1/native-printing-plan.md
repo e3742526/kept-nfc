@@ -118,16 +118,23 @@ fast the printhead feeds labels.
 
 On an iPhone with a B1 Pro and 50 × 20 mm stock:
 
-1. Print the calibration label. Compare it with a print from `main`: border, ticks, identifier
-   text and QR position should match, and the QR should scan.
-2. Check printer status, then print within 20 seconds: the print should start without the
-   connection delay. Wait 30 seconds and print again: it should reconnect.
-3. Print a 3-label batch with 2 copies: the printed count should rise to 6.
-4. Turn the printer off between jobs within the 20 seconds, turn it on and print: the job should
-   reconnect once and print once.
-5. Open the lid during a job: the result should be uncertain, not a reprint.
-6. AirPrint and share a 4 × 6 calibration PDF: the page size should be exact and the QR should
-   scan.
+1. Open a prepared thermal job and tap **Select printer → Find nearby printers**.
+   Verify that the printer appears before selecting it.
+2. Select the printer. Verify that SheepKeep connects, identifies it as a B1 Pro
+   at 300 DPI, and restores it as the preferred printer after reopening the editor.
+3. Print the calibration label via **Print on B1 Pro**. Check the border, ticks,
+   identifier and QR position, then scan the QR. No iOS print dialog should open.
+4. Check printer status, then print within 20 seconds to check connection reuse.
+   Wait 30 seconds and print again to check reconnection.
+5. Print a 3-label batch with 2 copies. The printed count should rise to 6.
+   Turn the printer off between jobs, turn it on, and verify that the next job
+   reconnects and prints once.
+6. Try starting with the lid open or the roll removed. Check the reported error.
+   Cancel a job after submission begins and check how many labels fed out before
+   retrying. Open the lid during a separate job and verify that the job reports
+   uncertain completion without opening the iOS print dialog.
+7. Choose **System print dialog** or **Export PDF** for a 4 × 6 calibration page.
+   Check the page size and QR on an AirPrint printer or the CUPS/IPP queue.
 
 ## Acceptance
 

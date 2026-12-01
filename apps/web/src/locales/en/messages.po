@@ -5992,6 +5992,10 @@ msgstr "Blank sheet ({s})"
 msgid "Blue"
 msgstr "Blue"
 
+#: src/components/labels/thermal/studio.tsx
+msgid "Bluetooth printing is unavailable."
+msgstr "Bluetooth printing is unavailable."
+
 #: src/components/schedules/schedule-sheet.tsx
 msgid "Boiler service"
 msgstr "Boiler service"
@@ -7880,6 +7884,10 @@ msgstr "Close panel"
 msgid "Close scanner"
 msgstr "Close scanner"
 
+#: src/components/labels/thermal/niimbot-settings.tsx
+msgid "Close the printer lid and try again."
+msgstr "Close the printer lid and try again."
+
 #: src/components/inbox/room-review.tsx
 msgid "Close this room?"
 msgstr "Close this room?"
@@ -8800,6 +8808,7 @@ msgid "Could not load ChatGPT models. Reconnect and try again."
 msgstr "Could not load ChatGPT models. Reconnect and try again."
 
 #: src/components/labels/thermal/niimbot-settings.tsx
+#: src/components/labels/thermal/studio.tsx
 msgid "Could not load printer settings."
 msgstr "Could not load printer settings."
 
@@ -16492,6 +16501,10 @@ msgstr "Litres"
 msgid "Living room"
 msgstr "Living room"
 
+#: src/components/labels/thermal/niimbot-settings.tsx
+msgid "Load labels in the printer and try again."
+msgstr "Load labels in the printer and try again."
+
 #: src/assistant/threads-list.tsx
 #: src/components/connections/recent-changes.tsx
 #: src/components/lending/person-loans.tsx
@@ -19029,6 +19042,10 @@ msgstr "No account yet? Ask someone who uses this SheepKeep to invite you. The i
 msgid "No activity matches"
 msgstr "No activity matches"
 
+#: src/components/labels/thermal/niimbot-settings.tsx
+msgid "No additional nearby printers found."
+msgstr "No additional nearby printers found."
+
 #: src/components/ai/call-list.tsx
 msgid "No AI calls yet"
 msgstr "No AI calls yet"
@@ -19403,10 +19420,6 @@ msgstr "No moves yet"
 #: src/components/import/labels.ts
 msgid "No name, so it's skipped."
 msgstr "No name, so it's skipped."
-
-#: src/components/labels/thermal/niimbot-settings.tsx
-msgid "No nearby printers found."
-msgstr "No nearby printers found."
 
 #: src/components/vehicles/lubelogger-import.tsx
 msgid "no odometer reading"
@@ -26795,6 +26808,10 @@ msgstr "Select each existing record only once."
 msgid "Select none"
 msgstr "Select none"
 
+#: src/components/labels/thermal/studio.tsx
+msgid "Select printer"
+msgstr "Select printer"
+
 #: src/components/hints/hint-copy.ts
 msgid "Select several"
 msgstr "Select several"
@@ -29206,6 +29223,7 @@ msgid "System"
 msgstr "System"
 
 #: src/components/labels/thermal/settings.tsx
+#: src/components/labels/thermal/studio.tsx
 msgid "System print dialog"
 msgstr "System print dialog"
 

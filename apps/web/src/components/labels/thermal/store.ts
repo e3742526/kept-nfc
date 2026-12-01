@@ -42,6 +42,7 @@ export type PrintPreferences = {
   owner: string;
   profiles: PrinterProfile[];
   profileId: string;
+  systemSelected?: boolean;
   stock: string;
   address?: string | undefined;
 };

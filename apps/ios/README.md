@@ -38,9 +38,12 @@ label type and layout.
 ## NIIMBOT B1 Pro printing
 
 Open **Thermal printing** from a record’s **QR and NFC label** screen or from
-**Print label sheets**. Open **NIIMBOT B1 Pro Bluetooth**, tap **Find nearby
-printers**, and select the printer. SheepKeep reads its model ID before
-remembering it. **Check printer status** reconnects briefly and reports the
+**Print label sheets**. Use **Select printer** on a prepared job or **Printer
+settings** in the editor. Choose a saved printer, or tap **Find nearby
+printers** and select the discovered B1 Pro. SheepKeep connects and verifies
+its model before saving it as your preferred printer. Switching printers on a
+prepared job keeps the same label identifiers and redraws the preview for the
+selected printer. **Check printer status** reconnects briefly and reports the
 battery, lid, paper, or roll information the printer supplies. After a status
 check or a completed job, the app keeps the connection for 20 seconds, so the
 next job starts without reconnecting. While a job runs, the print screen shows
@@ -51,8 +54,9 @@ Load genuine NIIMBOT gap stock, starting with **50 × 20 mm**. You can also sele
 calibration print** for a QR sample and alignment ticks, or **Prepare labels**
 for inventory output. **Print on B1 Pro** accepts a range of up to 40 pages and
 up to 20 copies per label. Open **Printer settings** from the print screen or
-from **More → Settings** to adjust calibration and save printer profiles. AirPrint and PDF export remain
-available. USB direct printing to the B1 Pro is outside this adapter's scope.
+from **More → Settings** to adjust calibration and save printer profiles.
+Choose **System print dialog** to use AirPrint. **Export PDF** is available
+independently of the selected printer.
 
 After a signed-in phone has cached the permanent label address, it can prepare
 numbered batches and print them offline. Cached record labels with a known QR

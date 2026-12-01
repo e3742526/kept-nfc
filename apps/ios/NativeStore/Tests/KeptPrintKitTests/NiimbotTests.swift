@@ -53,7 +53,7 @@ final class NiimbotTests: XCTestCase {
         XCTAssertEqual(result, NiimbotPrintResult(state: .completed, completed: 4))
         XCTAssertEqual(reported, [2, 4], "Progress follows the printer's page counter")
         XCTAssertEqual(link.requests.map(\.command), [
-            0xA5, 0x40, 0x21, 0x23, 0x01, 0x13, 0xE3, 0xA3, 0xA3, 0x13, 0xE3, 0xA3, 0xF3,
+            0xA5, 0x40, 0xDC, 0x21, 0x23, 0x01, 0x13, 0xE3, 0xA3, 0xA3, 0x13, 0xE3, 0xA3, 0xF3,
         ])
         XCTAssertEqual(link.requests.first { $0.command == 0x01 }?.payload, [0, 4, 0, 0, 0, 0, 0, 1, 0])
         XCTAssertEqual(link.requests.first { $0.command == 0x13 }?.payload, [0, 1, 0, 8, 0, 2, 0, 0, 0, 0, 0, 0, 0])
@@ -106,9 +106,27 @@ final class NiimbotTests: XCTestCase {
         link.heartbeat = [0, 0, 100, 0, 1, 1]
         let identity = try await NiimbotV4(transport: link).identify(details: true)
         XCTAssertEqual(identity.modelId, 4097)
+        XCTAssertEqual(identity.dpi, 300)
         XCTAssertNil(identity.lidOpen)
         XCTAssertNil(identity.paperOut)
         XCTAssertNil(identity.rollRecognized)
+    }
+
+    @MainActor
+    func testKnownConsumableFaultsStopBeforeJobStarts() async throws {
+        let page = try page()
+        let faults: [(UInt8, UInt8, NiimbotError)] = [(1, 1, .lidOpen), (0, 1, .paperOut)]
+        for (lid, paper, expected) in faults {
+            let link = PrinterFixture()
+            link.heartbeat = [0x1F, 0x50, 0x50, 0x48, lid, paper, 0, 0, 0, 0, 0, 0, 0]
+            do {
+                _ = try await NiimbotV4(transport: link).print(pages: [page], copies: 1, density: 3)
+                XCTFail("The printer reported a consumable fault")
+            } catch let error as NiimbotError {
+                XCTAssertEqual(error, expected)
+            }
+            XCTAssertEqual(link.requests.map(\.command), [0xA5, 0x40, 0xDC])
+        }
     }
 
     private func page() throws -> NiimbotPage {

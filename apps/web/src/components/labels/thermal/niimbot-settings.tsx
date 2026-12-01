@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import {
+  NIIMBOT_DPI,
+  NIIMBOT_MODEL_ID,
   type NiimbotDevice,
   type NiimbotIdentity,
   type NiimbotOutput,
@@ -34,6 +36,10 @@ export function useNiimbotErrorText() {
         return t`A Bluetooth printer operation is already in progress.`;
       case 'niimbot_cancelled':
         return t`Printer connection cancelled.`;
+      case 'niimbot_lidOpen':
+        return t`Close the printer lid and try again.`;
+      case 'niimbot_paperOut':
+        return t`Load labels in the printer and try again.`;
       case 'niimbot_invalidImage':
         return t`Prepare the labels with a supported B1 Pro stock and page range.`;
       default:
@@ -46,11 +52,13 @@ export function NiimbotSettings({
   owner,
   output,
   stock,
+  selectedProfileId,
   onChange,
 }: {
   owner: string;
   output: NiimbotOutput;
   stock?: string;
+  selectedProfileId?: string;
   onChange?: (profiles: PrinterProfile[], selected?: PrinterProfile) => void;
 }) {
   const { t } = useLingui();
@@ -121,6 +129,7 @@ export function NiimbotSettings({
             ...current,
             stock: selected.stock,
             profileId: selected.id,
+            systemSelected: false,
             profiles: saved ? current.profiles : [...current.profiles, selected],
           };
           await printStore.preferences.put(next);
@@ -165,7 +174,7 @@ export function NiimbotSettings({
   async function identify(device: NiimbotDevice, save: boolean) {
     setObservation(undefined);
     const identity = await output.identify(device.id);
-    if (identity.modelId !== 4097) {
+    if (identity.modelId !== NIIMBOT_MODEL_ID || (identity.dpi ?? NIIMBOT_DPI) !== NIIMBOT_DPI) {
       setProblem(errorText({ code: 'niimbot_unsupportedPrinter' }));
       return;
     }
@@ -189,6 +198,9 @@ export function NiimbotSettings({
   const remembered = preferences.profiles.filter(
     (profile) => profile.adapter === 'niimbot-b1-pro' && profile.bluetoothId,
   );
+  const nearby = devices?.filter(
+    (device) => !remembered.some((profile) => profile.bluetoothId === device.id),
+  );
   return (
     <div className="grid min-w-0 gap-3">
       <p className="m-0 text-small text-ink-2">
@@ -202,7 +214,7 @@ export function NiimbotSettings({
       {remembered.map((profile) => {
         if (!profile.bluetoothId) return null;
         const device = { id: profile.bluetoothId, name: profile.name };
-        const active = profile.id === preferences.profileId;
+        const active = profile.id === (selectedProfileId ?? preferences.profileId);
         const status = observation?.deviceId === device.id ? observation.identity : undefined;
         return (
           <section
@@ -300,14 +312,14 @@ export function NiimbotSettings({
           <Trans>Checking Bluetooth…</Trans>
         </p>
       )}
-      {devices && devices.length === 0 && (
+      {nearby && nearby.length === 0 && (
         <Notice>
-          <Trans>No nearby printers found.</Trans>
+          <Trans>No additional nearby printers found.</Trans>
         </Notice>
       )}
-      {devices && devices.length > 0 && (
+      {nearby && nearby.length > 0 && (
         <ul className="m-0 grid list-none gap-2 p-0">
-          {devices.map((device) => (
+          {nearby.map((device) => (
             <li key={device.id}>
               <Button
                 variant="secondary"

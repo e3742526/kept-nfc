@@ -55,7 +55,11 @@ final class PrinterLinks<Link: PrinterLink> {
                     return result
                 } catch {
                     close(parked.link)
-                    if error is CancellationError || (error as? NiimbotError) == .cancelled { throw error }
+                    // Recover a stale transport once. Printer state errors need user action.
+                    switch error as? NiimbotError {
+                    case .unavailable, .timeout, .disconnected, .rejected: break
+                    default: throw error
+                    }
                 }
             } else {
                 parked.link.close()
