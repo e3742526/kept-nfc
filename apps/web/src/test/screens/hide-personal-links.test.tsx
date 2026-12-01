@@ -87,6 +87,14 @@ describe('a record in a hidden Personal, opened by a link', () => {
 });
 
 describe('a list narrowed to a hidden Personal', () => {
+  it('Purchase lists opens the explicitly selected location', async () => {
+    await renderApp(`/purchase-lists?locationId=${IDS.personal}`, { state: hidden() });
+    await findHeading('Purchase lists');
+    expect(
+      await screen.findByRole('button', { name: /Personal.*Location|Location.*Personal/ }),
+    ).toBeInTheDocument();
+  });
+
   it('Consumables opens on it, not on another location', async () => {
     await renderApp(`/consumables?f.location=${IDS.personal}`, {
       state: hidden(),

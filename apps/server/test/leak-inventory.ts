@@ -15,6 +15,23 @@ export async function fillInventory(
   label: string,
   room: string,
 ): Promise<void> {
+  const project = newId();
+  const wish = newId();
+  await c.query(
+    `INSERT INTO public.purchase_projects (id, location_id, name, created_by)
+     VALUES ($1, $2, $3, $4)`,
+    [project, t.locationId, `${label} workbench`, t.userId],
+  );
+  await c.query(
+    `INSERT INTO public.purchase_wishes (id, location_id, name, quantity, created_by)
+     VALUES ($1, $2, $3, 1, $4)`,
+    [wish, t.locationId, `${label} clamp`, t.userId],
+  );
+  await c.query(
+    `INSERT INTO public.purchase_wish_projects (location_id, wish_id, project_id) VALUES ($1, $2, $3)`,
+    [t.locationId, wish, project],
+  );
+
   // Account registries (task 5): a place kind, a custom type under a built-in with a field of its
   // own, a brand, a vendor, a person with contact details, a tag.
   const kind = newId();

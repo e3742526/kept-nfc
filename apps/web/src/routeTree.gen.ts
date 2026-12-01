@@ -17,6 +17,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as AppBomRouteImport } from './routes/_app/bom'
 import { Route as AppCaptureRouteImport } from './routes/_app/capture'
 import { Route as AppConditionReportsRouteImport } from './routes/_app/condition-reports'
 import { Route as AppConsumablesRouteImport } from './routes/_app/consumables'
@@ -32,6 +33,7 @@ import { Route as AppMoreRouteImport } from './routes/_app/more'
 import { Route as AppMovingRouteImport } from './routes/_app/moving'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppPaperworkRouteImport } from './routes/_app/paperwork'
+import { Route as AppPurchaseListsRouteImport } from './routes/_app/purchase-lists'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppScanSessionRouteImport } from './routes/_app/scan-session'
 import { Route as AppSchedulesRouteImport } from './routes/_app/schedules'
@@ -150,6 +152,11 @@ const AppAdminRoute = AppAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppRoute,
 } as any)
+const AppBomRoute = AppBomRouteImport.update({
+  id: '/bom',
+  path: '/bom',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCaptureRoute = AppCaptureRouteImport.update({
   id: '/capture',
   path: '/capture',
@@ -223,6 +230,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppPaperworkRoute = AppPaperworkRouteImport.update({
   id: '/paperwork',
   path: '/paperwork',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPurchaseListsRoute = AppPurchaseListsRouteImport.update({
+  id: '/purchase-lists',
+  path: '/purchase-lists',
   getParentRoute: () => AppRoute,
 } as any)
 const AppScanRoute = AppScanRouteImport.update({
@@ -643,6 +655,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/activity': typeof AppActivityRoute
   '/admin': typeof AppAdminRouteWithChildren
+  '/bom': typeof AppBomRoute
   '/capture': typeof AppCaptureRoute
   '/condition-reports': typeof AppConditionReportsRouteWithChildren
   '/consumables': typeof AppConsumablesRoute
@@ -658,6 +671,7 @@ export interface FileRoutesByFullPath {
   '/moving': typeof AppMovingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/paperwork': typeof AppPaperworkRoute
+  '/purchase-lists': typeof AppPurchaseListsRoute
   '/scan': typeof AppScanRoute
   '/scan-session': typeof AppScanSessionRoute
   '/schedules': typeof AppSchedulesRoute
@@ -744,6 +758,7 @@ export interface FileRoutesByTo {
   '/invite': typeof InviteRoute
   '/setup': typeof SetupRoute
   '/activity': typeof AppActivityRoute
+  '/bom': typeof AppBomRoute
   '/capture': typeof AppCaptureRoute
   '/condition-reports': typeof AppConditionReportsRouteWithChildren
   '/consumables': typeof AppConsumablesRoute
@@ -759,6 +774,7 @@ export interface FileRoutesByTo {
   '/moving': typeof AppMovingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/paperwork': typeof AppPaperworkRoute
+  '/purchase-lists': typeof AppPurchaseListsRoute
   '/scan': typeof AppScanRoute
   '/scan-session': typeof AppScanSessionRoute
   '/schedules': typeof AppSchedulesRoute
@@ -847,6 +863,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/_app/activity': typeof AppActivityRoute
   '/_app/admin': typeof AppAdminRouteWithChildren
+  '/_app/bom': typeof AppBomRoute
   '/_app/capture': typeof AppCaptureRoute
   '/_app/condition-reports': typeof AppConditionReportsRouteWithChildren
   '/_app/consumables': typeof AppConsumablesRoute
@@ -862,6 +879,7 @@ export interface FileRoutesById {
   '/_app/moving': typeof AppMovingRouteWithChildren
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/paperwork': typeof AppPaperworkRoute
+  '/_app/purchase-lists': typeof AppPurchaseListsRoute
   '/_app/scan': typeof AppScanRoute
   '/_app/scan-session': typeof AppScanSessionRoute
   '/_app/schedules': typeof AppSchedulesRoute
@@ -952,6 +970,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/activity'
     | '/admin'
+    | '/bom'
     | '/capture'
     | '/condition-reports'
     | '/consumables'
@@ -967,6 +986,7 @@ export interface FileRouteTypes {
     | '/moving'
     | '/notifications'
     | '/paperwork'
+    | '/purchase-lists'
     | '/scan'
     | '/scan-session'
     | '/schedules'
@@ -1053,6 +1073,7 @@ export interface FileRouteTypes {
     | '/invite'
     | '/setup'
     | '/activity'
+    | '/bom'
     | '/capture'
     | '/condition-reports'
     | '/consumables'
@@ -1068,6 +1089,7 @@ export interface FileRouteTypes {
     | '/moving'
     | '/notifications'
     | '/paperwork'
+    | '/purchase-lists'
     | '/scan'
     | '/scan-session'
     | '/schedules'
@@ -1155,6 +1177,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/_app/activity'
     | '/_app/admin'
+    | '/_app/bom'
     | '/_app/capture'
     | '/_app/condition-reports'
     | '/_app/consumables'
@@ -1170,6 +1193,7 @@ export interface FileRouteTypes {
     | '/_app/moving'
     | '/_app/notifications'
     | '/_app/paperwork'
+    | '/_app/purchase-lists'
     | '/_app/scan'
     | '/_app/scan-session'
     | '/_app/schedules'
@@ -1326,6 +1350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/bom': {
+      id: '/_app/bom'
+      path: '/bom'
+      fullPath: '/bom'
+      preLoaderRoute: typeof AppBomRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/capture': {
       id: '/_app/capture'
       path: '/capture'
@@ -1429,6 +1460,13 @@ declare module '@tanstack/react-router' {
       path: '/paperwork'
       fullPath: '/paperwork'
       preLoaderRoute: typeof AppPaperworkRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/purchase-lists': {
+      id: '/_app/purchase-lists'
+      path: '/purchase-lists'
+      fullPath: '/purchase-lists'
+      preLoaderRoute: typeof AppPurchaseListsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/scan': {
@@ -2132,6 +2170,7 @@ const AppSettingsAiRouteWithChildren = AppSettingsAiRoute._addFileChildren(
 interface AppRouteChildren {
   AppActivityRoute: typeof AppActivityRoute
   AppAdminRoute: typeof AppAdminRouteWithChildren
+  AppBomRoute: typeof AppBomRoute
   AppCaptureRoute: typeof AppCaptureRoute
   AppConditionReportsRoute: typeof AppConditionReportsRouteWithChildren
   AppConsumablesRoute: typeof AppConsumablesRoute
@@ -2147,6 +2186,7 @@ interface AppRouteChildren {
   AppMovingRoute: typeof AppMovingRouteWithChildren
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppPaperworkRoute: typeof AppPaperworkRoute
+  AppPurchaseListsRoute: typeof AppPurchaseListsRoute
   AppScanRoute: typeof AppScanRoute
   AppScanSessionRoute: typeof AppScanSessionRoute
   AppSchedulesRoute: typeof AppSchedulesRoute
@@ -2196,6 +2236,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppActivityRoute: AppActivityRoute,
   AppAdminRoute: AppAdminRouteWithChildren,
+  AppBomRoute: AppBomRoute,
   AppCaptureRoute: AppCaptureRoute,
   AppConditionReportsRoute: AppConditionReportsRouteWithChildren,
   AppConsumablesRoute: AppConsumablesRoute,
@@ -2211,6 +2252,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMovingRoute: AppMovingRouteWithChildren,
   AppNotificationsRoute: AppNotificationsRoute,
   AppPaperworkRoute: AppPaperworkRoute,
+  AppPurchaseListsRoute: AppPurchaseListsRoute,
   AppScanRoute: AppScanRoute,
   AppScanSessionRoute: AppScanSessionRoute,
   AppSchedulesRoute: AppSchedulesRoute,

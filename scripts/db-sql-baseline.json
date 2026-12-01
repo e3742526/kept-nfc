@@ -105,6 +105,7 @@
   "sync/snapshot.ts": "f6e99d940f29abdd",
   "templates/place-templates.ts": "09646aa286078544",
   "things/audit-image.ts": "ebb634602f7478ff",
+  "things/bom.ts": "f9aff7ae6c845fe0",
   "things/move.ts": "6c6c9ce314f8b032",
   "things/service.ts": "dbc3621a7ab4df85",
   "things/sheet.ts": "7ee33ba768f531b2",

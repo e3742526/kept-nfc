@@ -40,6 +40,11 @@ export const inventoryPaths = {
   currencies: `${V1}/currencies`,
   adminCurrency: (code: string) => `${V1}/admin/currencies/${seg(code)}`,
   purchases: `${V1}/purchases`,
+  purchaseLists: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-lists`,
+  purchaseProjects: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-projects`,
+  purchaseWishes: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-wishes`,
+  purchaseWish: (locationId: string, id: string) =>
+    `${V1}/locations/${seg(locationId)}/purchase-wishes/${seg(id)}`,
   purchase: (id: string) => `${V1}/purchases/${seg(id)}`,
   purchaseLineLink: (id: string) => `${V1}/purchase-lines/${seg(id)}/link`,
 
@@ -73,6 +78,7 @@ export const inventoryPaths = {
 
   // ----- things (task 14) -----
   things: `${V1}/things`,
+  bomCheck: `${V1}/things/bom-check`,
   thing: (id: string) => `${V1}/things/${seg(id)}`,
   thingLifecycle: (id: string) => `${V1}/things/${seg(id)}/lifecycle`,
   thingSeen: (id: string) => `${V1}/things/${seg(id)}/seen`,
@@ -205,6 +211,10 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   currencies: ['GET'],
   adminCurrency: ['PATCH'],
   purchases: ['POST'],
+  purchaseLists: ['GET'],
+  purchaseProjects: ['POST'],
+  purchaseWishes: ['POST'],
+  purchaseWish: ['PATCH'],
   purchase: ['GET', 'PATCH', 'DELETE'],
   purchaseLineLink: ['POST', 'DELETE'],
   locationDestinations: ['GET'],
@@ -220,6 +230,7 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   placeHistory: ['GET'],
   placeAttachments: ['GET'],
   things: ['GET', 'POST'],
+  bomCheck: ['POST'],
   thing: ['GET', 'PATCH', 'DELETE'],
   thingLifecycle: ['POST'],
   thingSeen: ['POST'],

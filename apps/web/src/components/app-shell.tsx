@@ -48,6 +48,7 @@ import {
   HelpIcon,
   HomeIcon,
   InboxIcon,
+  ListIcon,
   LockIcon,
   MenuIcon,
   PanelCollapseIcon,
@@ -140,6 +141,8 @@ export type NavEntry = {
     | '/insights'
     | '/moving'
     | '/counts'
+    | '/bom'
+    | '/purchase-lists'
     | '/notifications';
 };
 
@@ -224,6 +227,14 @@ export function useNavEntries(): NavEntry[] {
       to: '/insights',
       group: 'tracking',
     }),
+    {
+      key: 'purchase-lists',
+      label: t`Purchase lists`,
+      icon: <BoxIcon />,
+      to: '/purchase-lists',
+      group: 'tools',
+    },
+    { key: 'bom', label: t`Check a BOM`, icon: <ListIcon />, to: '/bom', group: 'tools' },
     ...gated(modulesOn.has('labels'), {
       key: 'labels',
       label: t`Labels`,

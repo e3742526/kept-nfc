@@ -46,6 +46,7 @@ import { oauthRoutes } from '../oauth/routes.js';
 import { paperlessRoutes } from '../paperless/routes.js';
 import { paperworkRoutes } from '../paperwork/routes.js';
 import { placeRoutes } from '../places/routes.js';
+import { purchaseListRoutes } from '../purchase-lists/routes.js';
 import { purchaseRoutes } from '../purchases/routes.js';
 import { registryRoutes } from '../registries/routes.js';
 import { reportRoutes } from '../reports/routes.js';
@@ -127,6 +128,7 @@ export const INVENTORY_ROUTE_MODULES = [
   placeRoutes,
   thingRoutes,
   purchaseRoutes,
+  purchaseListRoutes,
   meterRoutes,
   fileRoutes,
   secretRoutes,

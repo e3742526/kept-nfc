@@ -18,8 +18,8 @@ import { useCanSeeMoney, useFilterRegistry } from '@/components/filters/registry
 import { FilterStrip } from '@/components/filters/strip';
 import type { FilterDef } from '@/components/filters/types';
 import { stateOf } from '@/components/filters/views-api';
-import { ClockIcon, SearchIcon } from '@/components/icons';
-import { EmptyState, Page, Section } from '@/components/page';
+import { ClockIcon, ListIcon, SearchIcon } from '@/components/icons';
+import { EmptyState, LinkButton, Page, Section } from '@/components/page';
 import { hasCriteria, searchParamsOf } from '@/components/search/api';
 import { useRecentSearches } from '@/components/search/recent';
 import { SearchResults } from '@/components/search/results';
@@ -78,7 +78,16 @@ function SearchPage() {
   ];
 
   return (
-    <Page title={t`Search`} fill>
+    <Page
+      title={t`Search`}
+      fill
+      actions={
+        <LinkButton to="/bom" size="small">
+          <ListIcon aria-hidden="true" />
+          <Trans>Check a BOM</Trans>
+        </LinkButton>
+      }
+    >
       <div data-tour="search-field">
         <FilterStrip
           filters={filters}

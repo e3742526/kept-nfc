@@ -4,12 +4,14 @@
  */
 import type { MockState } from '../../mock/fixtures';
 import type { MockRoute } from '../../mock/kit';
+import { bomRoutes } from './bom';
 import { codesRoutes } from './codes';
 import { filesRoutes } from './files';
 import { furnitureRoutes } from './furniture';
 import { homeRoutes } from './home';
 import { placeTemplatesRoutes } from './place-templates';
 import { placesRoutes } from './places';
+import { purchaseListRoutes } from './purchase-lists';
 import { registriesRoutes } from './registries';
 import { reportsRoutes } from './reports';
 import { searchRoutes } from './search';
@@ -24,6 +26,8 @@ export function inventoryMockRoutes(state: MockState): MockRoute[] {
     ...placeTemplatesRoutes(state),
     ...furnitureRoutes(state),
     ...thingsRoutes(state),
+    ...bomRoutes(state),
+    ...purchaseListRoutes(state),
     ...filesRoutes(state),
     ...searchRoutes(state),
     ...trashRoutes(state),

@@ -2210,6 +2210,10 @@ msgstr "{providerName} has no embeddings model, so search can't match by meaning
 msgid "{quantity, plural, one {# left} other {# left}}"
 msgstr "{quantity, plural, one {# left} other {# left}}"
 
+#: src/components/bom/screen.tsx
+msgid "{quantity} available here"
+msgstr "{quantity} available here"
+
 #: src/components/sync-status.tsx
 msgid "{remaining, plural, one {# more sync notice} other {# more sync notices}}"
 msgstr "{remaining, plural, one {# more sync notice} other {# more sync notices}}"
@@ -3393,6 +3397,10 @@ msgstr "A product"
 msgid "A product barcode"
 msgstr "A product barcode"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "A project with this name already exists."
+msgstr "A project with this name already exists."
+
 #: src/components/import/labels.ts
 msgid "A purchase needs a date; kept in the notes."
 msgstr "A purchase needs a date; kept in the notes."
@@ -4080,6 +4088,10 @@ msgstr "Add an \"Insured\" yes/no field"
 msgid "Add an email address to your account."
 msgstr "Add an email address to your account."
 
+#: src/components/purchase-lists/screen.tsx
+msgid "Add an inventory location to start a purchase list."
+msgstr "Add an inventory location to start a purchase list."
+
 #: src/components/vehicles/readings-tab.tsx
 msgid "Add an odometer in its Details, and its readings show here."
 msgstr "Add an odometer in its Details, and its readings show here."
@@ -4320,6 +4332,10 @@ msgstr "Add to container"
 msgid "Add to incident"
 msgstr "Add to incident"
 
+#: src/components/bom/screen.tsx
+msgid "Add to purchase list"
+msgstr "Add to purchase list"
+
 #: src/components/import/homebox-choices.tsx
 msgid "Add to the type"
 msgstr "Add to the type"
@@ -4340,6 +4356,11 @@ msgstr "Add webhook"
 #: src/components/things/contents.tsx
 msgid "Add what's inside, so you can find it without opening it."
 msgstr "Add what's inside, so you can find it without opening it."
+
+#: src/components/purchase-lists/forms.tsx
+#: src/components/purchase-lists/screen.tsx
+msgid "Add wishlist item"
+msgstr "Add wishlist item"
 
 #: src/native/home.tsx
 msgid "Add with camera"
@@ -4454,6 +4475,10 @@ msgstr "Added to print queue"
 #: src/components/labels/queue-label-button.tsx
 msgid "Added to print queue."
 msgstr "Added to print queue."
+
+#: src/components/bom/screen.tsx
+msgid "Added to purchase lists"
+msgstr "Added to purchase lists"
 
 #: src/components/inbox/receipt-review.tsx
 msgid "Added to your shops when you accept."
@@ -4854,6 +4879,7 @@ msgstr "All floors"
 msgid "all locations"
 msgstr "all locations"
 
+#: src/components/bom/screen.tsx
 #: src/components/notifications/settings/kinds.tsx
 #: src/native/assistant.tsx
 #: src/native/main.tsx
@@ -4982,6 +5008,10 @@ msgstr "Also total in (optional)"
 #: src/components/import/choices-step.tsx
 msgid "Also where a row goes when its place isn't made."
 msgstr "Also where a row goes when its place isn't made."
+
+#: src/components/bom/screen.tsx
+msgid "Alternate name"
+msgstr "Alternate name"
 
 #: src/routes/_app/admin.currencies.tsx
 msgid "Always on: one of the five defaults"
@@ -5693,6 +5723,10 @@ msgstr "Automotive"
 msgid "Available"
 msgstr "Available"
 
+#: src/components/bom/screen.tsx
+msgid "Available {available}"
+msgstr "Available {available}"
+
 #: src/components/labels/thermal/niimbot-settings.tsx
 msgid "B1 Pro verified at 300 DPI. It reconnects when you print."
 msgstr "B1 Pro verified at 300 DPI. It reconnects when you print."
@@ -5958,6 +5992,10 @@ msgstr "Bicycle"
 #: src/map/labels.ts
 msgid "Bike"
 msgstr "Bike"
+
+#: src/components/bom/screen.tsx
+msgid "Bill of materials"
+msgstr "Bill of materials"
 
 #: src/native/visual-search.tsx
 msgid "Bin photo"
@@ -6659,6 +6697,7 @@ msgstr "Canadian dollars (CAD)"
 #: src/components/places/reference-photos.tsx
 #: src/components/places/sub-places.tsx
 #: src/components/places/trash-contents-dialog.tsx
+#: src/components/purchase-lists/forms.tsx
 #: src/components/readings/log-reading-sheet.tsx
 #: src/components/registries/contact-card.tsx
 #: src/components/registries/convert-field-sheet.household.tsx
@@ -7200,6 +7239,14 @@ msgstr "ChatGPT receives copies of the photos you ask it to analyze and uses you
 msgid "Check"
 msgstr "Check"
 
+#: src/components/app-shell.tsx
+#: src/components/bom/screen.tsx
+#: src/components/portability/route-error.tsx
+#: src/components/purchase-lists/screen.tsx
+#: src/routes/_app/search.tsx
+msgid "Check a BOM"
+msgstr "Check a BOM"
+
 #: src/components/webhooks/edit.tsx
 msgid "Check a delivery (Node.js)"
 msgstr "Check a delivery (Node.js)"
@@ -7219,6 +7266,10 @@ msgstr "Check codes against a format rule"
 #: src/routes/_app/admin.settings.tsx
 msgid "Check for new versions"
 msgstr "Check for new versions"
+
+#: src/components/bom/screen.tsx
+msgid "Check inventory"
+msgstr "Check inventory"
 
 #: src/map/floor-plan/notices.tsx
 msgid "Check it"
@@ -7267,6 +7318,10 @@ msgstr "Check the code"
 #: src/components/codes/own-codes.tsx
 msgid "Check the code: 1 to 100 characters."
 msgstr "Check the code: 1 to 100 characters."
+
+#: src/components/bom/screen.tsx
+msgid "Check the column separators and quotation marks, then try again."
+msgstr "Check the column separators and quotation marks, then try again."
 
 #: src/native/capture-form.tsx
 msgid "Check the custom fields before saving."
@@ -7371,6 +7426,10 @@ msgstr "Checked your locations"
 #: src/components/labels/thermal/niimbot-settings.tsx
 msgid "Checking Bluetooth…"
 msgstr "Checking Bluetooth…"
+
+#: src/components/bom/screen.tsx
+msgid "Checking inventory…"
+msgstr "Checking inventory…"
 
 #. placeholder {0}: f.sep
 #: src/components/import/archive-step.tsx
@@ -7498,6 +7557,10 @@ msgstr "Choose all"
 #: src/components/registries/icon-choice.tsx
 msgid "Choose an icon"
 msgstr "Choose an icon"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Choose an inventory item with a recorded purchase."
+msgstr "Choose an inventory item with a recorded purchase."
 
 #: src/native/main.tsx
 msgid "Choose an item or bin"
@@ -9507,6 +9570,10 @@ msgstr "Create a new entry"
 msgid "Create a new thing from this line"
 msgstr "Create a new thing from this line"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Create a project for this purchase list."
+msgstr "Create a project for this purchase list."
+
 #: src/routes/_app/settings.location.$id.members.tsx
 #: src/routes/setup.tsx
 msgid "Create account"
@@ -9556,6 +9623,10 @@ msgstr "Create one now, or the first backup creates it."
 #: src/native/rooms.tsx
 msgid "Create place"
 msgstr "Create place"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Create project"
+msgstr "Create project"
 
 #: src/routes/setup.tsx
 msgid "Create the first account"
@@ -11176,6 +11247,11 @@ msgstr "Edit this type"
 msgid "Edit warranty"
 msgstr "Edit warranty"
 
+#: src/components/purchase-lists/forms.tsx
+#: src/components/purchase-lists/screen.tsx
+msgid "Edit wishlist item"
+msgstr "Edit wishlist item"
+
 #: src/components/history/labels.ts
 msgid "Edited {name}"
 msgstr "Edited {name}"
@@ -11405,6 +11481,18 @@ msgstr "Enter a number, like 60250."
 #: src/native/edit-record.tsx
 msgid "Enter a number."
 msgstr "Enter a number."
+
+#: src/components/bom/screen.tsx
+msgid "Enter a part number or description of up to 400 characters in row {errorRow}."
+msgstr "Enter a part number or description of up to 400 characters in row {errorRow}."
+
+#: src/components/bom/screen.tsx
+msgid "Enter a positive quantity with up to three decimal places in row {errorRow}."
+msgstr "Enter a positive quantity with up to three decimal places in row {errorRow}."
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Enter a positive quantity with up to three decimal places."
+msgstr "Enter a positive quantity with up to three decimal places."
 
 #: src/native/capture-form.tsx
 msgid "Enter a quantity greater than zero."
@@ -11887,6 +11975,14 @@ msgstr "Everything you scan goes into a box. Tap Target, then scan the next box.
 #: src/components/scan/session/session-screen.tsx
 msgid "Everything you scan moves to a place or a box."
 msgstr "Everything you scan moves to a place or a box."
+
+#: src/components/bom/screen.tsx
+msgid "Exact identifier"
+msgstr "Exact identifier"
+
+#: src/components/bom/screen.tsx
+msgid "Exact name"
+msgstr "Exact name"
 
 #: src/components/things/where-to-look.tsx
 msgid "Exact places"
@@ -14261,6 +14357,10 @@ msgstr "In SheepKeep is off, so nothing is sent."
 msgid "In SheepKeep's test on {date}, it read receipts, labels and nameplates correctly for the least money of any model measured:"
 msgstr "In SheepKeep's test on {date}, it read receipts, labels and nameplates correctly for the least money of any model measured:"
 
+#: src/components/bom/screen.tsx
+msgid "In stock"
+msgstr "In stock"
+
 #: src/components/connections/client-configs.tsx
 msgid "In the app, add an MCP server (it may be called a connector or an integration) with this address, and send the token in this header."
 msgstr "In the app, add an MCP server (it may be called a connector or an integration) with this address, and send the token in this header."
@@ -14608,6 +14708,11 @@ msgstr "Invalid answer"
 msgid "Inventory entries will stay in SheepKeep."
 msgstr "Inventory entries will stay in SheepKeep."
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Inventory item"
+msgstr "Inventory item"
+
+#: src/components/bom/screen.tsx
 #: src/components/labels/print-queue.tsx
 msgid "Inventory location"
 msgstr "Inventory location"
@@ -14615,6 +14720,10 @@ msgstr "Inventory location"
 #: src/components/notifications/settings/scheduled-reports.tsx
 msgid "Inventory of <0>{name}</0>"
 msgstr "Inventory of <0>{name}</0>"
+
+#: src/components/bom/screen.tsx
+msgid "Inventory results"
+msgstr "Inventory results"
 
 #: src/components/hints/hint-copy.ts
 #: src/components/home/checklist.tsx
@@ -15056,6 +15165,10 @@ msgstr "It's right"
 #: src/native/record-history.tsx
 msgid "Item"
 msgstr "Item"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Item name"
+msgstr "Item name"
 
 #: src/components/labels/print-queue.tsx
 #: src/components/labels/thermal/settings.tsx
@@ -16357,6 +16470,10 @@ msgstr "Link a receipt line"
 msgid "Link a thing"
 msgstr "Link a thing"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Link an existing purchase"
+msgstr "Link an existing purchase"
+
 #: src/native/upc-tag-offer.tsx
 msgid "Link an NFC tag to open this item by tapping it with your iPhone."
 msgstr "Link an NFC tag to open this item by tapping it with your iPhone."
@@ -16388,6 +16505,10 @@ msgstr "Link lasts"
 #: src/components/notifications/settings/calendar.tsx
 msgid "Link made {made}"
 msgstr "Link made {made}"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Link purchase"
+msgstr "Link purchase"
 
 #: src/components/things/keys.tsx
 #: src/components/things/links.tsx
@@ -16768,6 +16889,7 @@ msgstr "Loans with {name} that ended"
 #: src/components/incidents/incidents-screen.tsx
 #: src/components/moving/moves-screen.tsx
 #: src/components/notifications/centre.tsx
+#: src/components/purchase-lists/screen.tsx
 #: src/components/registries/secret-policy-sheet.tsx
 #: src/components/reports/insurance-report.tsx
 #: src/components/schedules/schedule-sheet.tsx
@@ -17505,6 +17627,11 @@ msgstr "Mark missing"
 msgid "Mark not here"
 msgstr "Mark not here"
 
+#: src/components/purchase-lists/forms.tsx
+#: src/components/purchase-lists/screen.tsx
+msgid "Mark purchased"
+msgstr "Mark purchased"
+
 #: src/components/hints/hint-copy.ts
 #: src/components/lending/loan-row.tsx
 #: src/components/lending/person-loans.tsx
@@ -17597,6 +17724,10 @@ msgstr "Match any selected category"
 #: src/native/browse.tsx
 msgid "Match every filter group"
 msgstr "Match every filter group"
+
+#: src/components/bom/screen.tsx
+msgid "Match summary"
+msgstr "Match summary"
 
 #: src/components/import/stepper.tsx
 msgid "Match the columns"
@@ -18096,6 +18227,10 @@ msgstr "More actions"
 msgid "More label options"
 msgstr "More label options"
 
+#: src/components/bom/screen.tsx
+msgid "More matching records: {more}"
+msgstr "More matching records: {more}"
+
 #: src/components/labels/thermal/studio.tsx
 msgid "More print options"
 msgstr "More print options"
@@ -18181,6 +18316,10 @@ msgstr "Move all here"
 #: src/native/main.tsx
 msgid "Move and retry"
 msgstr "Move and retry"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Move back to To buy"
+msgstr "Move back to To buy"
 
 #: src/components/history/labels.ts
 msgid "Move changed"
@@ -18578,6 +18717,10 @@ msgstr "Nearby · tap to change"
 msgid "Nearly full: a session holds 5,000 labels."
 msgstr "Nearly full: a session holds 5,000 labels."
 
+#: src/components/bom/screen.tsx
+msgid "Needed {needed}"
+msgstr "Needed {needed}"
+
 #: src/routes/_app/settings.location.$id.track.tsx
 msgid "Needs {needs}"
 msgstr "Needs {needs}"
@@ -18868,6 +19011,10 @@ msgstr "New price version"
 #: src/components/labels/thermal/studio.tsx
 msgid "New print job"
 msgstr "New print job"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "New project"
+msgstr "New project"
 
 #: src/native/item-label.tsx
 msgid "New QR label"
@@ -19306,6 +19453,10 @@ msgstr "No icon matches. Try another word, like \"box\" or \"tool\"."
 msgid "No incidents"
 msgstr "No incidents"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "No inventory matches"
+msgstr "No inventory matches"
+
 #: src/native/key-locks.tsx
 msgid "No keys found in this location. Search by name to use another item."
 msgstr "No keys found in this location. Search by name to use another item."
@@ -19373,6 +19524,10 @@ msgstr "No longer here"
 #: src/components/mailin/mailbox-settings.tsx
 msgid "No mail read yet"
 msgstr "No mail read yet"
+
+#: src/components/bom/screen.tsx
+msgid "No match"
+msgstr "No match"
 
 #: src/components/search/results.tsx
 msgid "No match for ‘<0>{q}</0>’"
@@ -19515,6 +19670,10 @@ msgstr "No prices yet. Without one, calls are counted in tokens and their cost i
 #: src/components/things/purchase-section.tsx
 msgid "No purchase recorded: when and where it was bought, and what it cost."
 msgstr "No purchase recorded: when and where it was bought, and what it cost."
+
+#: src/components/purchase-lists/screen.tsx
+msgid "No purchases recorded for this project yet."
+msgstr "No purchases recorded for this project yet."
 
 #: src/components/insights/insights-screen.tsx
 msgid "No purchases yet"
@@ -20341,6 +20500,10 @@ msgstr "Nothing is sent to the provider until you resume. Captures still save, a
 #: src/native/activity.tsx
 msgid "Nothing is waiting to sync."
 msgstr "Nothing is waiting to sync."
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Nothing left to buy for this project."
+msgstr "Nothing left to buy for this project."
 
 #: src/routes/_app/lending.tsx
 msgid "Nothing lent or borrowed"
@@ -22080,6 +22243,14 @@ msgstr "Paperwork of {0}"
 msgid "Part"
 msgstr "Part"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Part number"
+msgstr "Part number"
+
+#: src/components/bom/screen.tsx
+msgid "Part Number,Description,Qty"
+msgstr "Part Number,Description,Qty"
+
 #: src/components/vehicles/readings-tab.tsx
 msgid "Part of a fill: change it there"
 msgstr "Part of a fill: change it there"
@@ -22196,9 +22367,21 @@ msgstr "Past counts"
 msgid "Past history keeps that the value changed, but no longer the value."
 msgstr "Past history keeps that the value changed, but no longer the value."
 
+#: src/components/bom/screen.tsx
+msgid "Paste at least one part to check."
+msgstr "Paste at least one part to check."
+
+#: src/components/bom/screen.tsx
+msgid "Paste rows from a spreadsheet, CSV, or a list with one part per line. Use part number, description, and quantity columns. Blank quantities count as one."
+msgstr "Paste rows from a spreadsheet, CSV, or a list with one part per line. Use part number, description, and quantity columns. Blank quantities count as one."
+
 #: src/components/ai/paste-key.tsx
 msgid "Paste the new key"
 msgstr "Paste the new key"
+
+#: src/components/bom/screen.tsx
+msgid "Paste up to {limit} rows at a time and keep descriptions brief."
+msgstr "Paste up to {limit} rows at a time and keep descriptions brief."
 
 #: src/components/ai/paste-key.tsx
 msgid "Paste your key"
@@ -23377,6 +23560,22 @@ msgstr "Private to you. Deleted after {days} days without a new question."
 msgid "Product barcode"
 msgstr "Product barcode"
 
+#: src/components/purchase-lists/screen.tsx
+msgid "Project"
+msgstr "Project"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Project name"
+msgstr "Project name"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Projects sharing this item"
+msgstr "Projects sharing this item"
+
 #: src/components/things/labels.ts
 msgid "Proof"
 msgstr "Proof"
@@ -23468,6 +23667,15 @@ msgstr "Purchase line changed"
 msgid "Purchase line deleted"
 msgstr "Purchase line deleted"
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Purchase list location"
+msgstr "Purchase list location"
+
+#: src/components/app-shell.tsx
+#: src/components/purchase-lists/screen.tsx
+msgid "Purchase lists"
+msgstr "Purchase lists"
+
 #: src/assistant/confirm-card.tsx
 #: src/components/things/purchase-sheet.tsx
 msgid "Purchase notes"
@@ -23483,6 +23691,10 @@ msgstr "Purchase of {0}"
 msgid "Purchase price"
 msgstr "Purchase price"
 
+#: src/components/history/labels.ts
+msgid "Purchase project created"
+msgstr "Purchase project created"
+
 #: src/components/things/purchase-sheet.tsx
 msgid "Purchase removed"
 msgstr "Purchase removed"
@@ -23490,6 +23702,18 @@ msgstr "Purchase removed"
 #: src/components/things/purchase-sheet.tsx
 msgid "Purchase saved"
 msgstr "Purchase saved"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Purchased"
+msgstr "Purchased"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Purchased {when}"
+msgstr "Purchased {when}"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Purchased on"
+msgstr "Purchased on"
 
 #: src/components/insights/insights-screen.tsx
 msgid "purchases"
@@ -23660,6 +23884,7 @@ msgstr "quantity"
 #: src/components/history/labels.ts
 #: src/components/import/labels.ts
 #: src/components/labels/thermal/studio.tsx
+#: src/components/purchase-lists/forms.tsx
 #: src/components/services/log-service-sheet.tsx
 #: src/components/sheet/labels.ts
 #: src/components/templates/template-sheet.tsx
@@ -23676,6 +23901,10 @@ msgstr "Quantity"
 #: src/native/photo-review.tsx
 msgid "Quantity (optional)"
 msgstr "Quantity (optional)"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Quantity {qty}"
+msgstr "Quantity {qty}"
 
 #: src/components/sharelinks/shared-view.tsx
 msgid "Quantity {quantity}"
@@ -24269,6 +24498,10 @@ msgstr "Record partial print"
 #: src/native/capture-form.tsx
 msgid "Record photos"
 msgstr "Record photos"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Record purchase"
+msgstr "Record purchase"
 
 #: src/components/inbox/reading-review.tsx
 msgid "Record the new meter"
@@ -25332,6 +25565,10 @@ msgstr "Review item"
 msgid "Review items"
 msgstr "Review items"
 
+#: src/components/bom/screen.tsx
+msgid "Review match"
+msgstr "Review match"
+
 #: src/native/capture-details.tsx
 #: src/native/capture-form.tsx
 msgid "Review multiple items"
@@ -25861,6 +26098,10 @@ msgstr "Save the details you type again and again, and share them with your loca
 #: src/components/filters/views.tsx
 msgid "Save view"
 msgstr "Save view"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Save wishlist item"
+msgstr "Save wishlist item"
 
 #: src/assistant/confirm-card.tsx
 #: src/components/codes/code-settings.tsx
@@ -26824,6 +27065,10 @@ msgstr "Select drafts from one location to set a type, place or tags."
 msgid "Select each existing record only once."
 msgstr "Select each existing record only once."
 
+#: src/components/purchase-lists/forms.tsx
+msgid "Select every project that can share this purchase."
+msgstr "Select every project that can share this purchase."
+
 #: src/components/sheet/sheet-view.tsx
 msgid "Select none"
 msgstr "Select none"
@@ -27499,6 +27744,10 @@ msgstr "SheepKeep <0>{version}</0> is available"
 msgid "SheepKeep accepts http only for an address on your own network, and only when an instance admin allows private addresses. The token travels unencrypted there."
 msgstr "SheepKeep accepts http only for an address on your own network, and only when an instance admin allows private addresses. The token travels unencrypted there."
 
+#: src/components/purchase-lists/forms.tsx
+msgid "SheepKeep adds this item to inventory in the Unplaced area."
+msgstr "SheepKeep adds this item to inventory in the Unplaced area."
+
 #: src/components/ops/status-tiles.tsx
 msgid "SheepKeep allows one release back. Upgrade again when the problem that made you roll back is fixed."
 msgstr "SheepKeep allows one release back. Upgrade again when the problem that made you roll back is fixed."
@@ -27939,6 +28188,10 @@ msgstr "Shops and services"
 msgid "Shops and services are added here, or while you record a purchase."
 msgstr "Shops and services are added here, or while you record a purchase."
 
+#: src/components/bom/screen.tsx
+msgid "Short by {shortage}"
+msgstr "Short by {shortage}"
+
 #: src/components/sheet/labels.ts
 msgid "Short ID"
 msgstr "Short ID"
@@ -27946,6 +28199,10 @@ msgstr "Short ID"
 #: src/components/labels/batch-builder.tsx
 msgid "Short IDs"
 msgstr "Short IDs"
+
+#: src/components/bom/screen.tsx
+msgid "Short on stock"
+msgstr "Short on stock"
 
 #: src/components/home/shortcuts.tsx
 msgid "Shortcuts"
@@ -28280,6 +28537,10 @@ msgstr "Signing in with <0>{who}</0> didn't work"
 #: src/components/webhooks/edit.tsx
 msgid "Signing secret"
 msgstr "Signing secret"
+
+#: src/components/bom/screen.tsx
+msgid "Similar description"
+msgstr "Similar description"
 
 #: src/components/history/labels.ts
 #: src/routes/_app/lending.tsx
@@ -28786,6 +29047,10 @@ msgstr "Start"
 #: src/components/moving/moves-screen.tsx
 msgid "Start a move"
 msgstr "Start a move"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "Start a project to make its purchase list."
+msgstr "Start a project to make its purchase list."
 
 #: src/components/scan/scan-screen.tsx
 #: src/components/scan/session/session-screen.tsx
@@ -31282,6 +31547,10 @@ msgstr "This cannot be undone. Archive them instead to keep them."
 msgid "This changed since you opened it. Reload and try again."
 msgstr "This changed since you opened it. Reload and try again."
 
+#: src/components/purchase-lists/forms.tsx
+msgid "This checks off the item in every project that shares it."
+msgstr "This checks off the item in every project that shares it."
+
 #: src/components/reports/claim-pack.tsx
 msgid "This claim pack has expired"
 msgstr "This claim pack has expired"
@@ -31986,6 +32255,10 @@ msgstr "To"
 #: src/routes/_app/settings.location.$id.members.tsx
 msgid "To ask everyone for two-factor, sign in with a passkey or your authenticator app first."
 msgstr "To ask everyone for two-factor, sign in with a passkey or your authenticator app first."
+
+#: src/components/purchase-lists/screen.tsx
+msgid "To buy"
+msgstr "To buy"
 
 #: src/components/leave-location.tsx
 msgid "To come back, someone in {name} has to invite you again."
@@ -33453,6 +33726,10 @@ msgstr "Use the matching paper size, actual size (100%), and no headers or foote
 msgid "Use the new app"
 msgstr "Use the new app"
 
+#: src/components/bom/screen.tsx
+msgid "Use the same units as your inventory. Review suggested matches before counting them as stock."
+msgstr "Use the same units as your inventory. Review suggested matches before counting them as stock."
+
 #: src/components/capture/capture-screen.tsx
 msgid "Use the system camera"
 msgstr "Use the system camera"
@@ -33464,6 +33741,14 @@ msgstr "Use the system print dialog to select the queue and apply media, speed, 
 #: src/native/record.tsx
 msgid "Use this description"
 msgstr "Use this description"
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Use up to 120 characters for the part number."
+msgstr "Use up to 120 characters for the part number."
+
+#: src/components/purchase-lists/forms.tsx
+msgid "Use up to 200 characters for the item name."
+msgstr "Use up to 200 characters for the item name."
 
 #: src/components/location-position.tsx
 msgid "Use where I am now"
@@ -33746,6 +34031,10 @@ msgstr "View"
 #: src/native/record-history.tsx
 msgid "View history"
 msgstr "View history"
+
+#: src/components/purchase-lists/screen.tsx
+msgid "View inventory item"
+msgstr "View inventory item"
 
 #. placeholder {0}: n(sum.viewOnly.length)
 #: src/components/scan/session/summary.tsx
@@ -34732,6 +35021,14 @@ msgstr "Will be confirmed when you accept"
 msgid "Will be left out when you accept"
 msgstr "Will be left out when you accept"
 
+#: src/components/history/labels.ts
+msgid "Wishlist item added"
+msgstr "Wishlist item added"
+
+#: src/components/history/labels.ts
+msgid "Wishlist item updated"
+msgstr "Wishlist item updated"
+
 #. placeholder {0}: g.person
 #. placeholder {1}: n(g.things.length)
 #: src/components/scan/session/summary.tsx
@@ -35018,6 +35315,10 @@ msgstr "You lose access to {name}. What you added stays in {name}."
 #: src/routes/_app/admin.admins.tsx
 msgid "You lose this admin area straight away. Your own locations and things stay. Another admin can make you one again."
 msgstr "You lose this admin area straight away. Your own locations and things stay. Another admin can make you one again."
+
+#: src/components/purchase-lists/forms.tsx
+msgid "You need edit access to a location to add wishlist items."
+msgstr "You need edit access to a location to add wishlist items."
 
 #: src/native/main.tsx
 msgid "You no longer have write permission in that box’s location."
