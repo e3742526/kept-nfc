@@ -15867,6 +15867,10 @@ msgstr "Label templates"
 msgid "Label type"
 msgstr "Label type"
 
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Label use"
+msgstr "Label use"
+
 #: src/components/history/labels.ts
 msgid "Labelled {name}"
 msgstr "Labelled {name}"
@@ -22508,6 +22512,10 @@ msgstr "Per image (optional)"
 msgid "Period"
 msgstr "Period"
 
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Permanent fixture"
+msgstr "Permanent fixture"
+
 #: src/native/assistant.tsx
 msgid "Permanently delete this thread and its messages?"
 msgstr "Permanently delete this thread and its messages?"
@@ -23259,6 +23267,10 @@ msgstr "Preview {0}"
 msgid "Preview as recipient"
 msgstr "Preview as recipient"
 
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Preview label sizes"
+msgstr "Preview label sizes"
+
 #: src/components/things/create-sheet.tsx
 msgid "preview unavailable"
 msgstr "preview unavailable"
@@ -23504,6 +23516,10 @@ msgstr "Printed OK?"
 #: src/routes/_print/labels.$batchId.tsx
 msgid "Printed on {printedOn}. Reprinting prints the same codes."
 msgstr "Printed on {printedOn}. Reprinting prints the same codes."
+
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Printed tag checklist"
+msgstr "Printed tag checklist"
 
 #: src/components/labels/print-queue.tsx
 #: src/map/labels.ts
@@ -26417,6 +26433,10 @@ msgstr "Scan the next box"
 #: src/native/item-label.tsx
 msgid "Scan the tag again to check whether it was written."
 msgstr "Scan the tag again to check whether it was written."
+
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Scan this QR code with SheepKeep."
+msgstr "Scan this QR code with SheepKeep."
 
 #: src/components/totp-setup.tsx
 msgid "Scan this with your authenticator app, then type the code it shows."
@@ -29890,6 +29910,10 @@ msgstr "Templates"
 #: src/routes/_app/settings.account.templates.tsx
 msgid "Templates for"
 msgstr "Templates for"
+
+#: src/components/labels/thermal/record-templates.tsx
+msgid "Temporary"
+msgstr "Temporary"
 
 #: src/components/labels/thermal/studio.tsx
 msgid "Temporary write-in (TMP)"

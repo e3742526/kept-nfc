@@ -4,16 +4,23 @@ import { QrCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTrigger, Modal } from '@/components/ui/dialog';
 import type { ThermalOptions } from './document';
+import type { NativeThermalOutput } from './output';
+import type { RecordTemplateSource } from './record-template-document';
+import { RecordLabelTemplates } from './record-templates';
 
 /** A small library of the layouts the renderer actually supports on this stock. */
 export function TemplateLibrary({
   stock,
   options,
   onSelect,
+  record,
+  nativeOutput,
 }: {
   stock: string;
   options: ThermalOptions;
   onSelect?: (options: ThermalOptions) => void;
+  record?: RecordTemplateSource | undefined;
+  nativeOutput?: NativeThermalOutput | undefined;
 }) {
   const { t } = useLingui();
   const selected = resolveLabelTemplate(stock, options);
@@ -40,6 +47,13 @@ export function TemplateLibrary({
       </Button>
       <Modal>
         <Dialog title={<Trans>Label templates</Trans>}>
+          {record && (
+            <RecordLabelTemplates
+              record={record}
+              initialStock={stock}
+              nativeOutput={nativeOutput}
+            />
+          )}
           <div className="grid gap-3">
             {templates.map((item) => (
               <section key={item.id} className="grid gap-2 rounded-lg border border-line p-3">
