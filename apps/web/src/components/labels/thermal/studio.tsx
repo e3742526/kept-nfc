@@ -509,7 +509,8 @@ export function ThermalStudio({
         ...selected,
         doc,
         stock: nextStock,
-        queue: next.queue?.trim(),
+        // Keep a prepared job's system queue unless the printer selection changes.
+        queue: selected.printerId === next.id ? selected.queue : next.queue?.trim(),
         printerId: next.id,
         layoutError: undefined,
       });
