@@ -6,7 +6,12 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/ui/confirm';
 import { activateLocale, i18n } from '@/i18n/i18n';
 import type { PrintApi } from './api';
-import type { NiimbotOutput, NiimbotProgress } from './niimbot';
+import {
+  type NiimbotJob,
+  type NiimbotOutput,
+  type NiimbotProgress,
+  niimbotProfile,
+} from './niimbot';
 import { printStore } from './store';
 import { ThermalStudio } from './studio';
 
@@ -354,4 +359,121 @@ it('selects a discovered printer from a prepared job and sends the same labels o
   await user.click(screen.getByRole('button', { name: 'Print' }));
   await waitFor(() => expect(nativeOutput).toHaveBeenLastCalledWith(expect.any(Object), false));
   expect(bluetooth.print).toHaveBeenCalledTimes(1);
+});
+
+it('rebuilds an existing job after saving stock and calibration, and blocks output until a failed layout is corrected', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const owner = 'niimbot-refresh-prepared';
+  const profile = niimbotProfile(
+    { id: 'device-refresh', name: 'Workshop printer' },
+    'thermal_50x20',
+  );
+  await printStore.preferences.put({
+    owner,
+    profiles: [profile],
+    profileId: profile.id,
+    stock: profile.stock,
+  });
+  const bluetooth = {
+    discover: vi.fn(),
+    identify: vi.fn(),
+    print: vi.fn(
+      async (_device: string, _job: NiimbotJob) => ({ state: 'completed', completed: 1 }) as const,
+    ),
+    cancel: vi.fn(),
+  } satisfies NiimbotOutput;
+  const nativeOutput = vi.fn().mockResolvedValue('shared');
+  const api = {
+    address: vi.fn(async () => 'https://labels.example.org'),
+    preview: vi.fn(),
+    create: vi.fn(),
+    replace: vi.fn(),
+    registerTag: vi.fn(),
+    confirm: vi.fn(),
+  } satisfies PrintApi;
+  const source = { kind: 'blank', locationId: '4f12b285-9dcf-4e3c-b6b4-5e545278f26a' } as const;
+  render(
+    <I18nProvider i18n={i18n}>
+      <ConfirmProvider>
+        <ThermalStudio
+          owner={owner}
+          source={source}
+          api={api}
+          bluetooth={bluetooth}
+          nativeOutput={nativeOutput}
+        />
+      </ConfirmProvider>
+    </I18nProvider>,
+  );
+  const user = userEvent.setup();
+  const prepare = screen.getByRole('button', { name: 'Prepare labels' });
+  await waitFor(() => expect(prepare).toBeEnabled());
+  await user.click(prepare);
+  const job = within(await screen.findByRole('region', { name: 'Prepared print job' }));
+  const manifests = () =>
+    printStore.jobs.where('[owner+locationId]').equals([owner, source.locationId]).toArray();
+  const [original] = await manifests();
+  expect(original?.codes).toHaveLength(1);
+
+  async function editSettings(change: (settings: ReturnType<typeof within>) => Promise<void>) {
+    await user.click(job.getByRole('button', { name: 'Select printer' }));
+    const settings = within(await screen.findByRole('dialog', { name: 'Printer settings' }));
+    await change(settings);
+    await user.click(settings.getByText('Save printer profile'));
+    const save = settings.getByRole('button', { name: 'Save profile and stock calibration' });
+    await user.click(save);
+    const close = settings.getByRole('button', { name: 'Close' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(close);
+  }
+
+  async function setMargin(settings: ReturnType<typeof within>, label: string, value: string) {
+    await user.click(settings.getByText('Layout and printer calibration'));
+    const margin = settings.getByRole('spinbutton', { name: label });
+    await user.type(margin, value, { initialSelectionStart: 0, initialSelectionEnd: 10 });
+    expect(margin).toHaveValue(Number(value));
+  }
+
+  const send = () => job.getByRole('button', { name: 'Print on B1 Pro' });
+  const pdf = () => job.getByRole('button', { name: 'Export PDF' });
+  await editSettings(async (settings) => {
+    await user.click(settings.getByRole('button', { name: /Physical stock$/ }));
+    await user.click(await screen.findByRole('option', { name: /40 × 30 mm/ }));
+  });
+  await user.click(send());
+  await waitFor(() => expect(bluetooth.print).toHaveBeenCalledTimes(1));
+  const resized = bluetooth.print.mock.calls[0]?.[1];
+  expect(resized).toMatchObject({ width: 472, height: 354 });
+  expect(resized?.pages[0]?.text.map(({ value }) => value)).toContain(original?.codes[0]);
+
+  await waitFor(() => expect(send()).toBeEnabled());
+  await editSettings((settings) => setMargin(settings, 'Vertical offset (mm)', '1'));
+  expect(job.queryByRole('alert')).not.toBeInTheDocument();
+  expect(send()).toBeEnabled();
+  await user.click(send());
+  await waitFor(() => expect(bluetooth.print).toHaveBeenCalledTimes(2));
+  const recalibrated = bluetooth.print.mock.calls[1]?.[1];
+  expect(recalibrated).toMatchObject({ width: 472, height: 354 });
+  expect(recalibrated?.pages).not.toEqual(resized?.pages);
+  expect(recalibrated?.pages[0]?.text.map(({ value }) => value)).toContain(original?.codes[0]);
+
+  await waitFor(() => expect(send()).toBeEnabled());
+  await editSettings((settings) => setMargin(settings, 'Top margin (mm)', '25'));
+  expect(job.getByRole('alert')).toHaveTextContent(
+    'The QR and complete identifier need more printable space.',
+  );
+  expect(send()).toBeDisabled();
+  expect(pdf()).toBeDisabled();
+  await user.click(send());
+  await user.click(pdf());
+  expect(bluetooth.print).toHaveBeenCalledTimes(2);
+  expect(nativeOutput).not.toHaveBeenCalled();
+
+  await editSettings((settings) => setMargin(settings, 'Top margin (mm)', '1'));
+  expect(job.queryByRole('alert')).not.toBeInTheDocument();
+  expect(send()).toBeEnabled();
+  expect(pdf()).toBeEnabled();
+  const updated = await manifests();
+  expect(updated).toHaveLength(1);
+  expect(updated[0]).toMatchObject({ id: original?.id, codes: original?.codes });
 });
