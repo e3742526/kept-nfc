@@ -21,7 +21,7 @@ import { normalize, searchVariants } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { isApiError } from '@/api/client';
 import type {
   Page,
@@ -105,8 +105,8 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
   const { t } = useLingui();
   const query = useSearchPages(params, true);
   const online = useOnline();
-  const first = query.data?.pages[0];
-  const things = query.data?.pages.flatMap((pg) => pg.things.items) ?? [];
+  const pages = query.data?.pages;
+  const first = pages?.[0];
   const forms = queryForms(params.q ?? '');
   const locations = useAllLocations();
   const nameOf = useLocationName();
@@ -116,15 +116,27 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
     return l ? nameOf(l) : '';
   };
 
-  // Things, grouped by location in the order each location first appears (best match first).
-  const order: string[] = [];
-  for (const th of things) if (!order.includes(th.locationId)) order.push(th.locationId);
-  const grouped = order.flatMap((loc) => things.filter((th) => th.locationId === loc));
-  const headingFor = new Map<string, { loc: string; count: number }>();
-  for (const loc of order) {
-    const inLoc = grouped.filter((th) => th.locationId === loc);
-    if (inLoc[0]) headingFor.set(inLoc[0].id, { loc, count: inLoc.length });
-  }
+  // Map insertion order keeps locations in first-match order, even when later pages interleave.
+  const { grouped, headingFor, locationCount } = useMemo(() => {
+    const byLocation = new Map<string, ThingRow[]>();
+    for (const page of pages ?? []) {
+      for (const thing of page.things.items) {
+        const rows = byLocation.get(thing.locationId);
+        if (rows) rows.push(thing);
+        else byLocation.set(thing.locationId, [thing]);
+      }
+    }
+    const headingFor = new Map<string, { loc: string; count: number }>();
+    for (const [loc, rows] of byLocation) {
+      const head = rows[0];
+      if (head) headingFor.set(head.id, { loc, count: rows.length });
+    }
+    return {
+      grouped: Array.from(byLocation.values()).flat(),
+      headingFor,
+      locationCount: byLocation.size,
+    };
+  }, [pages]);
   const thingsQuery = {
     ...query,
     data: query.data
@@ -138,7 +150,7 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
   } as unknown as UseInfiniteQueryResult<InfiniteData<Page<ThingRow>>>;
 
   const total =
-    things.length +
+    grouped.length +
     (first?.places.length ?? 0) +
     (first?.people.length ?? 0) +
     (first?.vendors.length ?? 0) +
@@ -167,12 +179,12 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
       </div>
     );
 
-  const count = things.length;
+  const count = grouped.length;
   const countText = fmtCount.num(count);
   return (
     <div className="grid gap-5">
       <SemanticNote semantic={first?.semantic} />
-      {query.isPending || things.length > 0 || query.isError ? (
+      {query.isPending || count > 0 || query.isError ? (
         <Section
           title={
             <>
@@ -200,7 +212,7 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
               const head = headingFor.get(th.id);
               return (
                 <>
-                  {head && order.length > 1 ? (
+                  {head && locationCount > 1 ? (
                     <div className="eyebrow bg-sunken px-3.5 py-2" role="presentation">
                       <bdi>{locName(head.loc)}</bdi>
                       {sep()}

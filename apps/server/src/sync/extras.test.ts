@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import {
   KEEP_OFFLINE,
   newId,
+  SYNC_EXTRAS_PAGE,
   type SyncExtra,
   type SyncExtrasEstimate,
   type SyncExtrasPage,
 } from '@kept/shared';
 import type { LightMyRequestResponse } from 'fastify';
-import { beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
 import { call, join, type Person, peopleApp, person } from '../../test/people.js';
@@ -224,6 +226,11 @@ describe('GET /api/v1/sync/extras', () => {
     expect(res.body).not.toContain('4999');
     expect(res.body).not.toContain('3000');
     expect(page.totalBytes).toBe(0);
+    expect(ok<SyncExtrasEstimate>(await extras(talia, home.id, '&estimate=1'))).toEqual({
+      things: 1,
+      documents: 0,
+      totalBytes: 0,
+    });
   });
 
   it('shows a viewer the money once Home lets viewers see it', async () => {
@@ -247,6 +254,11 @@ describe('GET /api/v1/sync/extras', () => {
     const item = itemOf(page, mower);
     expect(item?.moneyHidden).toBe(true);
     expect(attachmentIds(item)).toEqual([docs.mowerManual?.attachmentId]);
+    expect(ok<SyncExtrasEstimate>(await extras(ibrahim, garage.id, '&estimate=1'))).toEqual({
+      things: 1,
+      documents: 1,
+      totalBytes: 400,
+    });
     // Home with warranties turned off: the television's card goes, its manual stays.
     const setWarranties = (on: boolean) =>
       own(
@@ -300,5 +312,55 @@ describe('GET /api/v1/sync/extras', () => {
       after = r.next;
     }
     expect(seen.sort()).toEqual([tv, kettle].sort());
+  });
+
+  it('keeps estimate reads bounded and deduplicates bytes across download pages', async () => {
+    const location = await createLocation(t, db, ibrahim, 'household', 'Storehouse');
+    const first = '00000000-0000-4000-8000-000000000001';
+    const last = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+    await own(
+      `INSERT INTO public.things (id, location_id, place_id, name) VALUES
+        ($3, $1, $2, 'First'), ($4, $1, $2, 'Last')`,
+      [location.id, location.unplacedId, first, last],
+    );
+    const { fileId } = await attach(location, ibrahim, { thing_id: first }, 'manual', 1000);
+    await own(
+      `INSERT INTO public.attachments (location_id, file_id, thing_id, role, created_by)
+       VALUES ($1, $2, $3, 'manual', $4)`,
+      [location.id, fileId, last, ibrahim.userId],
+    );
+
+    const estimate = async () => {
+      const spy = vi.spyOn(pg.Client.prototype, 'query');
+      try {
+        const counters = ok<SyncExtrasEstimate>(await extras(ibrahim, location.id, '&estimate=1'));
+        return { counters, statements: spy.mock.calls.length };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const small = await estimate();
+    await own(
+      `INSERT INTO public.things (location_id, place_id, name)
+       SELECT $1, $2, 'Fixture ' || n FROM generate_series(1, $3::int) AS n`,
+      [location.id, location.unplacedId, SYNC_EXTRAS_PAGE * 2],
+    );
+    const large = await estimate();
+    expect(large.counters).toEqual({ things: 2, documents: 2, totalBytes: 1000 });
+    expect(large.counters).toEqual(small.counters);
+    expect(large.statements).toBeLessThanOrEqual(small.statements);
+
+    let cursor: string | null = null;
+    const pageIds: string[][] = [];
+    for (let i = 0; i < 3; i++) {
+      const page: SyncExtrasPage = ok<SyncExtrasPage>(
+        await extras(ibrahim, location.id, cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      );
+      pageIds.push(page.items.map((item) => item.thingId));
+      cursor = page.next_cursor;
+      if (!cursor) break;
+    }
+    expect(pageIds).toEqual([[first], [], [last]]);
+    expect(cursor).toBeNull();
   });
 });

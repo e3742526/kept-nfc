@@ -5,6 +5,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { rowOf } from '@/api/inventory/mock/db';
 import { INV_IDS } from '@/api/inventory/mock/fixtures';
 import { searchMatches } from '@/api/inventory/mock/search';
 import { inventoryPaths } from '@/api/inventory/paths';
@@ -57,6 +58,45 @@ describe('search', () => {
       'Home, 1',
       'بيت العائلة, 1',
     ]);
+  });
+
+  it('keeps first-seen location order and ranks within a location across pages', async () => {
+    const { user } = await renderApp('/search?q=cable', {
+      setup: (mock) => {
+        const inventory = mock.state.inventory;
+        const rows = [T.hdmiCable, T.arHdmi, T.cableBox].map((id) => {
+          const thing = inventory.things.find((item) => item.id === id);
+          if (!thing) throw new Error(`Missing fixture ${id}`);
+          return rowOf(inventory, thing);
+        });
+        mock.on('GET', inventoryPaths.search, ({ query }) => {
+          const cursor = query.get('cursor');
+          return {
+            things: {
+              items: cursor ? rows.slice(2) : rows.slice(0, 2),
+              next_cursor: cursor ? null : 'next',
+            },
+            places: [],
+            people: [],
+            vendors: [],
+            documents: { items: [] },
+            didYouMean: [],
+          };
+        });
+      },
+    });
+    await things();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(async () =>
+      expect(await resultNames()).toEqual([
+        expect.stringContaining('HDMI cable, 2 m'),
+        expect.stringMatching(/Cable box/i),
+        expect.stringContaining('كابل HDMI'),
+      ]),
+    );
+    expect(
+      [...(await things()).querySelectorAll('[role="presentation"]')].map((h) => h.textContent),
+    ).toEqual(['Home, 2', 'بيت العائلة, 1']);
   });
 
   it.each([
@@ -411,16 +451,21 @@ describe('the ⌘K palette', () => {
   });
 
   it('⌘K from the top bar button too, jumps to a place, and Escape closes it', async () => {
-    const { user, router } = await renderApp('/');
+    const { user, router, mock } = await renderApp('/');
+    const urls = spyUrls(mock);
+    const treeUrls = () => urls.filter((url) => /\/api\/v1\/locations\/[^/]+\/places$/.test(url));
     await user.click(await screen.findByRole('button', { name: /Search or jump to/ }));
     let dialog = await screen.findByRole('dialog', { name: 'Search or jump to' });
+    expect(within(dialog).getByRole('combobox')).toHaveValue('');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(treeUrls()).toEqual([]);
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     dialog = await screen.findByRole('dialog', { name: 'Search or jump to' });
     await user.type(within(dialog).getByRole('combobox'), 'desk');
     const desk = await within(dialog).findByRole('option', { name: /Desk drawer/ });
+    expect(treeUrls()).toContain(inventoryPaths.locationPlaces(IDS.home));
     expect(desk.textContent).toContain('Home › Office');
     await user.click(desk);
     await waitFor(() => expect(pathOf(router)).toBe(`/p/${INV_IDS.place.deskDrawer}`));

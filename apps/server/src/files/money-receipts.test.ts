@@ -1,3 +1,4 @@
+import type { SyncExtrasEstimate } from '@kept/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
@@ -243,6 +244,8 @@ describe('a member where the Money module is off (#10)', () => {
 describe('receipts after a move within the account (#12)', () => {
   it("gives a member of the thing's new location the receipt the purchase kept behind", async () => {
     const printer = await bought(ann, office, 'Printer');
+    const estimatePath = `/api/v1/sync/extras?locationId=${home.id}&estimate=1`;
+    const before = (await get(bob, estimatePath)) as unknown as SyncExtrasEstimate;
     await withScope(db.pools.app, { userId: ann.userId, mfa: false }, (_tx, c) =>
       c.query('SELECT kept.move_things(ARRAY[$1]::uuid[], $2, $3, NULL)', [
         printer.thing,
@@ -270,6 +273,11 @@ describe('receipts after a move within the account (#12)', () => {
       mime: 'image/jpeg',
       class: 'evidence',
       derivativeState: 'ready',
+    });
+    expect(await get(bob, estimatePath)).toEqual({
+      things: before.things + 1,
+      documents: before.documents + 1,
+      totalBytes: before.totalBytes + Number(row?.bytes),
     });
     const file = receipt?.file as { thumbUrl: string | null; displayUrl: string | null } | null;
     expect(file?.thumbUrl).toEqual(expect.any(String));

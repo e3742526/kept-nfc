@@ -132,7 +132,10 @@ export type LocationTree = {
  * The place trees of every location the caller can see (the move picker's search, D45). One
  * request per location; a household has a handful.
  */
-export function useAllPlaceTrees(also: readonly string[] = []): {
+export function useAllPlaceTrees(
+  also: readonly string[] = [],
+  enabled = true,
+): {
   trees: LocationTree[];
   isPending: boolean;
 } {
@@ -143,10 +146,11 @@ export function useAllPlaceTrees(also: readonly string[] = []): {
     queries: list.map((l) => ({
       queryKey: k.places.tree(l.id),
       queryFn: () => inventoryApi.places(l.id),
+      enabled,
     })),
   });
   return {
-    isPending: locations.isPending || results.some((r) => r.isPending),
+    isPending: enabled && (locations.isPending || results.some((r) => r.isPending)),
     trees: list.flatMap((l, i) => {
       const data = results[i]?.data;
       return data

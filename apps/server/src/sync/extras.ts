@@ -82,17 +82,8 @@ function rolesFor(gate: Gate): KeepOfflineRole[] {
   );
 }
 
-async function documentsOf(
-  client: pg.ClientBase,
-  gate: Gate,
-  thingIds: readonly string[],
-): Promise<Map<string, SyncExtraDocument[]>> {
-  const out = new Map<string, SyncExtraDocument[]>();
-  if (thingIds.length === 0 || !WRITERS.has(gate.role)) return out;
-  const { rows } = await client.query<Doc>(
-    `SELECT s.thing_id, a.id AS attachment_id, a.file_id, a.role,
-            coalesce(d.title, a.name) AS title, f.mime, f.bytes, f.sha256::text AS sha256
-       FROM public.attachments a
+// Both the estimate and the download apply these document rules to their own set of live things.
+const DIRECT_DOCUMENTS = `FROM public.attachments a
        JOIN public.files f ON f.id = a.file_id
        LEFT JOIN public.warranties w ON w.id = a.warranty_id
        LEFT JOIN public.claims c ON c.id = a.claim_id
@@ -104,20 +95,39 @@ async function documentsOf(
                  AS thing_id) s
       WHERE a.location_id = $1
         AND a.role = ANY ($2::text[])
-        AND s.thing_id = ANY ($3::uuid[])
         AND a.place_id IS NULL AND a.purchase_id IS NULL AND a.meter_reading_id IS NULL
         AND a.loan_id IS NULL AND a.incident_id IS NULL AND a.fuel_entry_id IS NULL
-        AND ((a.warranty_id IS NULL AND a.claim_id IS NULL) OR $4::boolean)
-        AND (a.valuation_id IS NULL OR $5::boolean)
+        AND ((a.warranty_id IS NULL AND a.claim_id IS NULL) OR $3::boolean)
+        AND (a.valuation_id IS NULL OR $4::boolean)
         AND (a.expiring_document_id IS NULL
              OR (d.superseded_by_id IS NULL
                  AND (kept.module_on(d.location_id, 'paperwork')
                       OR (kept.module_on(d.location_id, 'vehicles')
                           AND EXISTS (SELECT 1 FROM public.things vt
                                        WHERE vt.id = d.thing_id
-                                         AND kept.is_vehicle_type(vt.type_id))))))
+                                         AND kept.is_vehicle_type(vt.type_id))))))`;
+
+const documentParams = (gate: Gate) => [
+  gate.locationId,
+  rolesFor(gate),
+  gate.modules.has('warranties'),
+  gate.showMoney,
+];
+
+async function documentsOf(
+  client: pg.ClientBase,
+  gate: Gate,
+  thingIds: readonly string[],
+): Promise<Map<string, SyncExtraDocument[]>> {
+  const out = new Map<string, SyncExtraDocument[]>();
+  if (thingIds.length === 0 || !WRITERS.has(gate.role)) return out;
+  const { rows } = await client.query<Doc>(
+    `SELECT s.thing_id, a.id AS attachment_id, a.file_id, a.role,
+            coalesce(d.title, a.name) AS title, f.mime, f.bytes, f.sha256::text AS sha256
+       ${DIRECT_DOCUMENTS}
+        AND s.thing_id = ANY ($5::uuid[])
       ORDER BY s.thing_id, a.sort, a.id`,
-    [gate.locationId, rolesFor(gate), thingIds, gate.modules.has('warranties'), gate.showMoney],
+    [...documentParams(gate), thingIds],
   );
   const receipts: Doc[] = [];
   if (gate.showMoney) {
@@ -246,19 +256,48 @@ export async function extrasEstimate(
   scope: Scope,
   locationId: string,
 ): Promise<SyncExtrasEstimate> {
-  const seen = new Set<string>();
-  const out: SyncExtrasEstimate = { things: 0, documents: 0, totalBytes: 0 };
-  let after: string | null = null;
-  for (;;) {
-    const { items, next } = await extrasPage(tx, client, scope, locationId, after);
-    for (const item of items) {
-      out.things += 1;
-      out.documents += item.documents.length;
-      out.totalBytes += keptBytes(item.documents, seen);
-    }
-    if (next === null) return out;
-    after = next;
-  }
+  const gate = await gateFor(tx, locationId, scope);
+  // Keep the existing purchase and receipt lookups: a moved thing can point to a purchase
+  // outside this location. Only things with a purchase line can have either result.
+  // Each attachment counts once per thing, but only one copy of each eligible file counts for bytes.
+  const {
+    rows: [estimate],
+  } = await client.query<{
+    things: number;
+    documents: number;
+    totalBytes: string;
+  }>(
+    `WITH candidates AS (
+       SELECT id, purchase_line_id FROM public.things
+        WHERE location_id = $1 AND deleted_at IS NULL
+     ), documents AS (
+       SELECT s.thing_id, a.id AS attachment_id, a.file_id, f.bytes
+         ${DIRECT_DOCUMENTS}
+          AND $5::boolean AND s.thing_id IN (SELECT id FROM candidates)
+       UNION
+       SELECT t.id, r.attachment_id, r.file_id, r.bytes
+         FROM candidates t
+         CROSS JOIN LATERAL kept.thing_receipts(t.id) r
+        WHERE $4::boolean AND $5::boolean AND t.purchase_line_id IS NOT NULL
+     ), things_with_extras AS (
+       SELECT t.id FROM candidates t
+        CROSS JOIN LATERAL kept.thing_purchase(t.id) p
+        WHERE t.purchase_line_id IS NOT NULL
+       UNION
+       SELECT v.thing_id FROM public.valuations v JOIN candidates t ON t.id = v.thing_id
+        WHERE $4::boolean
+       UNION
+       SELECT thing_id FROM documents
+     ), kept_files AS (
+       SELECT DISTINCT file_id, bytes FROM documents WHERE bytes <= $6::bigint
+     )
+     SELECT (SELECT count(*)::int FROM things_with_extras) AS things,
+            (SELECT count(*)::int FROM documents) AS documents,
+            (SELECT coalesce(sum(bytes), 0)::text FROM kept_files) AS "totalBytes"`,
+    [...documentParams(gate), WRITERS.has(gate.role), KEEP_OFFLINE.fileBytes],
+  );
+  if (!estimate) throw new Error('Missing offline extras estimate');
+  return { ...estimate, totalBytes: Number(estimate.totalBytes) };
 }
 
 const DocumentSchema = z.object({

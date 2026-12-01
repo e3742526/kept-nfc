@@ -12,8 +12,8 @@
  *
  * - Things come from the server's search (debounced 150 ms, `kind=things&limit=8`), with their
  *   paths and ID chips, words marked as on the search page.
- * - Locations and places are matched here, against the place trees already loaded for the move
- *   picker (`normalize` from @kept/shared, so Arabic folds the same way as the server's search).
+ * - Locations and places are matched here. Place search fetches missing trees when typing starts
+ *   and reuses the move picker's cache. Arabic folds the same way as the server's search.
  * - Actions: Search for the words, Add a thing (the create sheet), Activity, Trash, Settings.
  * - Ask the assistant: hands the words typed so far to the assistant (assistant/open.ts, D42).
  */
@@ -90,9 +90,10 @@ export default function Palette({
   const me = useMe();
   const locations = useLocations();
   const nameOf = useLocationName();
-  const { trees } = useAllPlaceTrees();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
+  // Start the tree reads during the debounce so cold place matches can arrive with thing results.
+  const { trees } = useAllPlaceTrees([], text.trim().length > 0);
   useEffect(() => {
     const timer = setTimeout(() => setQ(text.trim()), DEBOUNCE_MS);
     return () => clearTimeout(timer);
