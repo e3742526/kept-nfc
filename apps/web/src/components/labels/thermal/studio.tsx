@@ -380,6 +380,15 @@ export function ThermalStudio({
       ? currentLabels[0].code
       : undefined
     : cachedLabel?.code;
+  const templateCell = currentLabels
+    ? currentLabels.length === 1
+      ? currentLabels[0]
+      : undefined
+    : cachedLabel;
+  const templateRecord =
+    templateCell?.targetId && templateCell.kind !== 'blank'
+      ? { kind: templateCell.kind, label: batchLabels({ labels: [templateCell] })[0] }
+      : undefined;
 
   const preview = useMemo(() => {
     if (!encode) return null;
@@ -1057,6 +1066,12 @@ export function ThermalStudio({
               options={options}
               setOptions={setOptions}
               suggestIcon={suggestIcon}
+              templateRecord={
+                templateRecord?.label
+                  ? { kind: templateRecord.kind, label: templateRecord.label }
+                  : undefined
+              }
+              nativeOutput={nativeOutput}
             />
             {(!simple || drawerContents) && contentsField}
             {newNumbered && !address && (

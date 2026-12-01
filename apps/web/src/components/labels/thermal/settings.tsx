@@ -20,6 +20,8 @@ import { TextField } from '@/components/ui/text-field';
 import { useStockText } from '../stock-picker';
 import type { ThermalOptions } from './document';
 import { NIIMBOT_STOCKS } from './niimbot';
+import type { NativeThermalOutput } from './output';
+import type { RecordTemplateSource } from './record-template-document';
 import { TemplateLibrary } from './template-library';
 import { useWorkshopIconNames, WorkshopPhoto } from './workshop-photo';
 
@@ -91,6 +93,8 @@ export function ThermalSettings({
   options,
   setOptions,
   suggestIcon,
+  templateRecord,
+  nativeOutput,
 }: {
   printerSettings?: ReactNode;
   simple?: boolean;
@@ -110,6 +114,8 @@ export function ThermalSettings({
   options: ThermalOptions;
   setOptions: (options: ThermalOptions) => void;
   suggestIcon?: ((photo: File) => Promise<WorkshopIcon | undefined>) | undefined;
+  templateRecord?: RecordTemplateSource | undefined;
+  nativeOutput?: NativeThermalOutput | undefined;
 }) {
   const { t } = useLingui();
   const stockText = useStockText();
@@ -196,6 +202,8 @@ export function ThermalSettings({
       <TemplateLibrary
         stock={stock}
         options={options}
+        record={templateRecord}
+        nativeOutput={nativeOutput}
         {...(mode === 'editor' ? { onSelect: setOptions } : {})}
       />
       {mode === 'editor' && supportsDrawer && (

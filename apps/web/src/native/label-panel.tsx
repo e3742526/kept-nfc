@@ -21,6 +21,7 @@ import { inventoryPaths } from '@/api/inventory/paths';
 import type { LabelResult } from '@/api/inventory/types';
 import { appDetect } from '@/camera/scanner';
 import { QueueLabelButton } from '@/components/labels/queue-label-button';
+import { RecordLabelTemplatesButton } from '@/components/labels/thermal/record-templates';
 import { useErrorText } from '@/components/page';
 import type { Read } from '@/components/scan/resolve';
 import { ScannerView } from '@/components/scan/scanner-view';
@@ -829,6 +830,7 @@ export function LabelPanel({
       />
     </div>
   );
+  const templateOutput = adapters.media.thermalPdf;
 
   return (
     <section className="grid gap-4">
@@ -905,6 +907,27 @@ export function LabelPanel({
             />
           )}
           {activeLabelUrl && <QrCode value={activeLabelUrl} label={t`SheepKeep QR label`} />}
+          {box?.shortCode && url?.startsWith('https://') && !sharedQrUrl && (
+            <RecordLabelTemplatesButton
+              key={`preview:${box.id}`}
+              record={{
+                kind: box.kind === 'place' ? 'place' : 'thing',
+                label: {
+                  identifier: box.shortCode,
+                  url,
+                  name: box.name,
+                  location: cache?.locations.find((location) => location.id === box.locationId)
+                    ?.name,
+                },
+              }}
+              nativeOutput={
+                templateOutput
+                  ? (document, share) =>
+                      templateOutput(connection, document, share, t`SheepKeep labels`)
+                  : undefined
+              }
+            />
+          )}
           {!preferredPrinter && pdfControls}
           <div className="flex w-full flex-wrap justify-center gap-2">
             {box && !sharedQrUrl && (

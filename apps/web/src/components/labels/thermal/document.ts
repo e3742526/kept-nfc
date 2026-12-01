@@ -82,7 +82,7 @@ const mmToDots = (mm: number, dpi: number) => Math.round((mm * dpi) / 25.4);
 
 // The PDF standard font has a finite character set. Optional unsupported characters can be
 // omitted. Identifiers are ASCII and always fit in full or the document is rejected.
-function printableText(value: string): string {
+export function printableText(value: string): string {
   return value
     .normalize('NFKD')
     .replace(/\p{Mark}/gu, '')
@@ -98,7 +98,7 @@ function fitOptional(value: string, width: number, size: number): string {
     .trimEnd();
 }
 
-function qrInk(ink: PrintRect[], matrix: boolean[][], x: number, y: number, module: number) {
+export function qrInk(ink: PrintRect[], matrix: boolean[][], x: number, y: number, module: number) {
   // Coalesce black modules by row. Adjacent squares share an edge in vector output.
   matrix.forEach((row, yi) => {
     let start = -1;
@@ -552,7 +552,7 @@ function drawCompact(
   }
 }
 
-function labelPayload(label: ThermalContent, options: ThermalOptions): string {
+export function labelPayload(label: ThermalContent, options: ThermalOptions): string {
   if (options.payload !== 'app') return label.url;
   const code = parseScan(label.url);
   if (code.kind === 'kept') return code.code;

@@ -1758,6 +1758,13 @@ describe('KeptPhone mobile workflows', () => {
 
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
+    await user.click(await screen.findByRole('button', { name: 'Preview label sizes' }));
+    const templates = within(screen.getByRole('dialog', { name: 'Label templates' }));
+    expect(await templates.findByText('Winter Box')).toBeVisible();
+    expect(templates.getByRole('checkbox', { name: 'NFC' })).not.toBeChecked();
+    expect(templates.getByRole('checkbox', { name: 'UHF' })).not.toBeChecked();
+    await user.click(templates.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: /Label size$/ })).toHaveTextContent('3 × 2 in');
     await user.click(await screen.findByText('Thermal printing', { selector: 'summary' }));
     await user.click(await screen.findByText('Advanced label tools', { selector: 'summary' }));
     const current = screen.getByRole('textbox', { name: 'Current label code or URL' });
@@ -3560,10 +3567,13 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
-    await user.click(screen.getByRole('button', { name: 'Add photos' }));
+    await user.click(await screen.findByRole('button', { name: 'Add photos' }));
+    const picker = await waitFor(() => {
+      const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
+      if (!input) throw new Error('Expected photo picker');
+      return input;
+    });
     expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
-    const picker = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
-    if (!picker) throw new Error('Expected photo picker');
     await user.upload(picker, new File(['image bytes'], 'bin.jpg', { type: 'image/jpeg' }));
     await user.click(screen.getByRole('button', { name: 'Save photos' }));
     expect(await screen.findByText('Synced: 1')).toBeInTheDocument();
