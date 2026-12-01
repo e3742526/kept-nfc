@@ -160,14 +160,21 @@ export function fit<T>(env: Envelope<T>, opts: FitOptions = {}): Envelope<T> {
   const data = structuredClone(current.data) as unknown;
   const trimmed: string[] = [...(current.trimmed ?? [])];
   const build = (): EnvelopeOk<T> => ({ ...current, data: data as T, trimmed: [...trimmed] });
-  for (;;) {
-    const output = build();
+  let output = build();
+  if (byteLength(output) <= limit) return output;
+  // Removable slots cannot contain one another. Their sizes stay fixed until deletion, and
+  // stable sort keeps the previous traversal order for ties.
+  const slots: Slot[] = [];
+  findRemovable(data, '', slots);
+  slots.sort((a, b) => b.size - a.size);
+  for (const slot of slots) {
+    if (!Object.hasOwn(slot.parent, slot.key)) continue;
+    delete (slot.parent as Record<string, unknown>)[slot.key];
+    trimmed.push(slot.path);
+    output = build();
     if (byteLength(output) <= limit) return output;
-    const largest = largestRemovable(data, '');
-    if (!largest) return toolError('output_too_large', 'Ask for fewer items or a narrower query.');
-    delete (largest.parent as Record<string, unknown>)[largest.key];
-    trimmed.push(largest.path);
   }
+  return toolError('output_too_large', 'Ask for fewer items or a narrower query.');
 }
 
 /** What a committed write must still say when nothing else fits: how to cite and undo it. */
@@ -221,27 +228,22 @@ function listOf(data: unknown): unknown[] | null {
 
 type Slot = { parent: object; key: string; path: string; size: number };
 
-/** The largest removable field below `node`: an object property that isn't protected. */
-function largestRemovable(node: unknown, path: string): Slot | null {
-  let best: Slot | null = null;
-  const consider = (s: Slot | null) => {
-    if (s && (!best || s.size > best.size)) best = s;
-  };
+/** Find whole removable properties in traversal order. Protected paths can still hold slots. */
+function findRemovable(node: unknown, path: string, slots: Slot[]): void {
   if (Array.isArray(node)) {
     node.forEach((v, i) => {
-      consider(largestRemovable(v, `${path}[${i}]`));
+      findRemovable(v, `${path}[${i}]`, slots);
     });
   } else if (node && typeof node === 'object') {
     for (const [key, value] of Object.entries(node)) {
       const p = path ? `${path}.${key}` : key;
       if (!isProtected(key) && !holdsProtected(value)) {
-        consider({ parent: node, key, path: p, size: byteLength(value) });
+        slots.push({ parent: node, key, path: p, size: byteLength(value) });
       } else if (value && typeof value === 'object') {
-        consider(largestRemovable(value, p));
+        findRemovable(value, p, slots);
       }
     }
   }
-  return best;
 }
 
 function base64url(s: string): string {

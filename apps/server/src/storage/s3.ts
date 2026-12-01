@@ -98,6 +98,7 @@ export class S3BlobStore implements BlobStore {
   readonly client: S3Client;
   /** Signs the browser's URLs: `client` unless KEPT_S3_PUBLIC_ENDPOINT names another host. */
   readonly presigner: S3Client;
+  private readonly ownsClient: boolean;
 
   constructor(opts: S3BlobStoreOptions) {
     this.bucket = opts.bucket;
@@ -112,10 +113,16 @@ export class S3BlobStore implements BlobStore {
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
     this.client = opts.client ?? clientFor(opts.endpoint);
+    this.ownsClient = opts.client === undefined;
     this.presigner =
       opts.publicEndpoint && opts.publicEndpoint !== opts.endpoint
         ? clientFor(opts.publicEndpoint)
         : this.client;
+  }
+
+  close(): void {
+    if (this.ownsClient) this.client.destroy();
+    if (this.presigner !== this.client) this.presigner.destroy();
   }
 
   static fromEnv(env: Env): S3BlobStore {

@@ -159,7 +159,9 @@ export async function costReport(
   const notesOf = new Map<string, string[]>();
   for (const n of notes) {
     if (!n.note) continue;
-    notesOf.set(n.month, [...(notesOf.get(n.month) ?? []), n.note]);
+    const month = notesOf.get(n.month);
+    if (month) month.push(n.note);
+    else notesOf.set(n.month, [n.note]);
   }
 
   const full = months.filter((m) => m < bounds.thisMonth);

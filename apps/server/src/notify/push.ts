@@ -75,6 +75,11 @@ export function publicPushTransport(): PushTransport {
   return defaultTransport;
 }
 
+export function closePushTransport(): void {
+  defaultTransport?.agent.destroy();
+  defaultTransport = null;
+}
+
 /** A push topic for an occurrence key: base64url of its SHA-256, the first 32 characters. */
 export function pushTopic(key: string): string {
   return createHash('sha256').update(key).digest('base64url').slice(0, 32);

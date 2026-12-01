@@ -200,8 +200,25 @@ export function SessionScreen({
   // While choosing, the phone's copy may still be syncing (a place made a moment ago): read it again.
   useEffect(() => {
     if (phase !== 'setup') return;
-    const timer = setInterval(() => void readWorld().then(setWorld), 3000);
-    return () => clearInterval(timer);
+    let live = true;
+    let reading = false;
+    const refresh = async () => {
+      if (reading || document.visibilityState === 'hidden') return;
+      reading = true;
+      try {
+        const world = await readWorld();
+        if (live) setWorld(world);
+      } catch {
+        // Keep the last usable choices until the next read.
+      } finally {
+        reading = false;
+      }
+    };
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
   }, [phase, readWorld]);
 
   const roles = useCallback(

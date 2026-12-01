@@ -13,10 +13,10 @@ import { type DerivativeKeys, derivativeKeys } from '../files/views.js';
 import { decodeCursor, encodeCursor } from '../http/conventions.js';
 import { invalid } from '../http/errors.js';
 import { filterOf, lowerIds, type Many } from '../http/list-filters.js';
-import { requireMembership } from '../locations/access.js';
+import { requireMemberships } from '../locations/access.js';
 import { shownFilter } from '../locations/hidden.js';
 import { placeEvidenceForPaths } from '../places/reference-evidence.js';
-import { gateFor } from '../serialize/gates.js';
+import { gatesFor } from '../serialize/gates.js';
 import type { FileStorage } from '../storage/blob-store.js';
 import { SIGNED_URL_TTL_SECONDS } from '../storage/signed-url.js';
 import { isAll, type ThingTag, tagsOfRow } from '../things/tag-sql.js';
@@ -318,8 +318,14 @@ async function moneyLocations(
     [location?.values ?? [], location?.not ?? false],
   );
   const out: string[] = [];
-  for (const { id } of rows) {
-    const gate = await gateFor(tx, id, scope);
+  for (const gate of (
+    await gatesFor(
+      tx,
+      rows.map((row) => row.id),
+      scope,
+    )
+  ).values()) {
+    const id = gate.locationId;
     if (gate.showMoney) out.push(id);
   }
   return out;
@@ -337,7 +343,7 @@ export async function search(
   // A location the caller can't see is a 404, as /trash and /activity answer it (review #36),
   // not an empty result that reads as "nothing there": any of them, "any of" or "none of".
   const locationIds = lowerIds(query.locationId);
-  for (const id of locationIds) await requireMembership(client, id);
+  await requireMemberships(client, locationIds);
   // Everything but a hidden Personal (#392), unless the search names it or a place in it.
   const asked = filterOf(locationIds, 'locationId', query.not);
   const location = query.placeId?.length ? asked : await shownFilter(client, asked);

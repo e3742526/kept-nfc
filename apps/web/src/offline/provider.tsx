@@ -64,6 +64,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId || !offlineSupported()) return;
     let live = true;
+    let engine: Offline['engine'] | undefined;
     const discardText = (o: Orphan) => {
       const captures = plural(o.captures, { one: '# capture', other: '# captures' });
       const photos = plural(o.photos, { one: '# photo', other: '# photos' });
@@ -101,12 +102,16 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       const loaded = await loadOffline(userId, {
         onSignedOut: () => void navigate({ to: '/signin', replace: true }),
       });
-      if (live) setOffline(loaded);
+      if (!live) return;
+      engine = loaded.engine;
+      setOffline(loaded);
+      await engine.start();
     })().catch(() => {
       // No IndexedDB after all (a locked-down browser): online-only, as without support.
     });
     return () => {
       live = false;
+      engine?.stop();
     };
   }, [userId, navigate, confirm, qc, t]);
 
@@ -150,7 +155,11 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     };
   }, [qc]);
 
-  return <OfflineContext.Provider value={offline}>{children}</OfflineContext.Provider>;
+  return (
+    <OfflineContext.Provider value={offline?.userId === userId ? offline : null}>
+      {children}
+    </OfflineContext.Provider>
+  );
 }
 
 /** The loaded store and engine, or null (still loading, or no IndexedDB). */

@@ -368,7 +368,9 @@ services:
           create_host_path: false
       - caddy-data:/data
       - caddy-config:/config
-    depends_on: [kept]
+    depends_on:
+      kept:
+        condition: service_healthy
     networks:
       kept:
         ipv4_address: 172.29.72.200

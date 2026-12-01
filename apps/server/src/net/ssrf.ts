@@ -142,44 +142,65 @@ function addressCause(e: unknown): PrivateAddressError | PublicHttpAddressError 
  * A `fetch` that refuses private addresses (unless `allowPrivate`) and every redirect.
  * `resolve` is for tests (a stubbed DNS answer).
  */
-export function guardedFetch(opts: {
+export function guardedFetch({
+  allowPrivate,
+  httpPrivateOnly,
+  resolve,
+}: {
   allowPrivate: boolean;
   httpPrivateOnly?: boolean;
   resolve?: Resolve;
 }): typeof fetch {
-  const dispatcher = opts.allowPrivate
-    ? new Agent()
-    : new Agent({ connect: { lookup: guardedLookup(opts.resolve ?? systemResolve) } });
   const checkHttpAddress = (address: string) => {
     if (!isPrivateAddress(address)) return new PublicHttpAddressError();
-    if (!opts.allowPrivate) return new PrivateAddressError(address);
+    if (!allowPrivate) return new PrivateAddressError(address);
     return null;
   };
-  const localHttp = opts.httpPrivateOnly
-    ? new Agent({
-        connect: { lookup: checkedLookup(opts.resolve ?? systemResolve, checkHttpAddress) },
-      })
-    : null;
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    const local = url.protocol === 'http:' ? localHttp : null;
+    const local = httpPrivateOnly === true && url.protocol === 'http:';
     if (isIP(host) !== 0) {
       const refused = local
         ? checkHttpAddress(host)
-        : !opts.allowPrivate && isPrivateAddress(host)
+        : !allowPrivate && isPrivateAddress(host)
           ? new PrivateAddressError(host)
           : null;
       if (refused) throw refused;
+    }
+    // A connection opened under one address policy must never serve another policy.
+    const key = `${allowPrivate}:${local}`;
+    let dispatcher = resolve ? undefined : dispatchers.get(key);
+    if (!dispatcher) {
+      const lookup = local
+        ? checkedLookup(resolve ?? systemResolve, checkHttpAddress)
+        : allowPrivate
+          ? undefined
+          : guardedLookup(resolve ?? systemResolve);
+      dispatcher = lookup ? new Agent({ connect: { lookup } }) : new Agent();
+      if (!resolve) dispatchers.set(key, dispatcher);
     }
     try {
       return (await undiciFetch(url, {
         ...(init as object),
         redirect: 'error',
-        dispatcher: local ?? dispatcher,
+        dispatcher,
       } as Parameters<typeof undiciFetch>[1])) as unknown as Response;
     } catch (e) {
       throw addressCause(e) ?? e;
+    } finally {
+      // Custom resolvers own separate connections. Graceful close waits for the response body,
+      // which callers must be able to read after fetch returns its headers.
+      if (resolve) void dispatcher.close().catch(() => {});
     }
   }) as typeof fetch;
+}
+
+const dispatchers = new Map<string, Agent>();
+
+/** Called after the server and workers have drained. An ignored body must not hold shutdown. */
+export async function closeGuardedFetchDispatchers(): Promise<void> {
+  const owned = [...dispatchers.values()];
+  dispatchers.clear();
+  await Promise.allSettled(owned.map((dispatcher) => dispatcher.destroy()));
 }

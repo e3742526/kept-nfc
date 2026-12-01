@@ -5,7 +5,7 @@ import { invalid } from '../http/errors.js';
 import { notHidden } from '../locations/hidden.js';
 import type { Estimate } from '../meters/estimate.js';
 import type { Ctx } from '../schedules/service.js';
-import { gateFor } from '../serialize/gates.js';
+import { gatesFor } from '../serialize/gates.js';
 import { rowsOf, type ThingRow } from '../things/view.js';
 import { correctedValueSql } from './meters.js';
 
@@ -235,10 +235,10 @@ async function documentsDue(
     [[...thingIds]],
   );
   for (const r of rows) {
-    out.set(r.thing_id, [
-      ...(out.get(r.thing_id) ?? []),
-      { id: r.id, kind: r.kind, expiresOn: r.expires_on, state: r.state },
-    ]);
+    const row = { id: r.id, kind: r.kind, expiresOn: r.expires_on, state: r.state };
+    const current = out.get(r.thing_id);
+    if (current) current.push(row);
+    else out.set(r.thing_id, [row]);
   }
   return out;
 }
@@ -250,8 +250,14 @@ async function consumptionOf(
 ): Promise<Map<string, VehicleRow['fuel']>> {
   const out = new Map<string, VehicleRow['fuel']>();
   const fuelOn = new Set<string>();
-  for (const loc of new Set(records.map((r) => r.location_id))) {
-    if ((await gateFor(ctx.tx, loc, ctx.scope)).modules.has('fuel')) fuelOn.add(loc);
+  for (const gate of (
+    await gatesFor(
+      ctx.tx,
+      records.map((r) => r.location_id),
+      ctx.scope,
+    )
+  ).values()) {
+    if (gate.modules.has('fuel')) fuelOn.add(gate.locationId);
   }
   const ids = records.filter((r) => fuelOn.has(r.location_id) && r.meter_id).map((r) => r.id);
   if (ids.length === 0) return out;
@@ -274,8 +280,7 @@ async function consumptionOf(
       ORDER BY f.thing_id, f.taken_at, f.id`,
     [ids],
   );
-  const byThing = new Map<string, typeof rows>();
-  for (const r of rows) byThing.set(r.thing_id, [...(byThing.get(r.thing_id) ?? []), r]);
+  const byThing = Map.groupBy(rows, (row) => row.thing_id);
   for (const r of records) {
     const fills = byThing.get(r.id);
     if (!fills || !r.meter_unit) continue;

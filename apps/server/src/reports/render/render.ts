@@ -128,11 +128,12 @@ export async function renderPdf(
   const timer = setTimeout(() => kill('timeout'), timeoutMs);
   let polling = false;
   const poll = setInterval(() => {
-    if (polling || child.pid === undefined) return;
+    if (polling || child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+      return;
     polling = true;
     void rssMb(child.pid).then((mb) => {
       polling = false;
-      if (mb === null) return;
+      if (mb === null || child.exitCode !== null || child.signalCode !== null) return;
       peakMb = Math.max(peakMb, mb);
       if (mb > memoryMb) kill('memory');
     });
@@ -141,11 +142,14 @@ export async function renderPdf(
   const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
     (resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', (code, signal) => resolve({ code, signal }));
+      child.once('close', (code, signal) => resolve({ code, signal }));
     },
   ).finally(() => {
     clearTimeout(timer);
     clearInterval(poll);
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+    }
   });
   const ms = Math.round(performance.now() - started);
 

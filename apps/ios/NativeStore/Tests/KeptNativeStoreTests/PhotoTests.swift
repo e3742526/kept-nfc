@@ -315,6 +315,25 @@ final class PhotoTests: XCTestCase {
         }
     }
 
+    func testLaunchPurgesOtherScopesEvenWhenFilesWereAlreadyPrepared() async throws {
+        let sample = root.appendingPathComponent("sample.jpg")
+        try photo(at: sample, width: 80, height: 60)
+        let data = try Data(contentsOf: sample)
+        let store = root.appendingPathComponent("images")
+        let previous = PhotoFiles(root: store)
+        let place = UUID()
+        _ = try await previous.coverToken(scope: "old", place: place, version: "1", data: data)
+        _ = try await previous.coverToken(scope: scope, place: place, version: "1", data: data)
+
+        let current = PhotoFiles(root: store)
+        try await current.prepare()
+        try await current.prepareForLaunch(scope: scope)
+        let oldCover = try await current.coverToken(scope: "old", place: place, version: "1")
+        let keptCover = try await current.coverToken(scope: scope, place: place, version: "1")
+        XCTAssertNil(oldCover)
+        XCTAssertNotNil(keptCover)
+    }
+
     func testCoverDownloadCannotRepopulateAfterInvalidation() async throws {
         let sample = root.appendingPathComponent("sample.jpg")
         try photo(at: sample, width: 80, height: 60)

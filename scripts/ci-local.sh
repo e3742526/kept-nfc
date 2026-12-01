@@ -12,6 +12,7 @@
 #   bash scripts/ci-local.sh --only a,b,c     only these steps, in this order (the GitHub jobs in
 #                                             .github/workflows/ci.yml each run a slice this way)
 #   bash scripts/ci-local.sh --list           print the step names
+#   KEPT_CI_BOOT_PORT=18081                  override the prod-boot port (default 8080)
 #
 # Steps: install lint catalogues typecheck compose test drift licences attribution docs helm
 # prod-boot eval portability backup perf e2e images ha release-dry-run
@@ -50,7 +51,7 @@ FAST_STEPS=(lint catalogues typecheck unit eval)
 DEV_COMPOSE=(docker compose -f compose.dev.yaml)
 SUPERUSER_PSQL=("${DEV_COMPOSE[@]}" exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -qAt)
 DEV_DB_HOST=localhost:5452
-BOOT_PORT=8080 # main.ts listens on 8080 (plan)
+BOOT_PORT=${KEPT_CI_BOOT_PORT:-8080}
 BOOT_TIMEOUT=20 # seconds to /readyz 200
 
 # The header comment above, whatever its length.
@@ -329,6 +330,7 @@ step_prod-boot() {
     KEPT_DATABASE_URL="postgres://kept_app:kept_app@$DEV_DB_HOST/$db"
     KEPT_AUTH_DATABASE_URL="postgres://kept_auth:kept_auth@$DEV_DB_HOST/$db"
     KEPT_SYSTEM_DATABASE_URL="postgres://kept_system:kept_system@$DEV_DB_HOST/$db"
+    KEPT_PORT="$BOOT_PORT"
     KEPT_PUBLIC_URL="http://localhost:$BOOT_PORT"
     KEPT_SOURCE_URL="$source_url"
     KEPT_CONFIG_DIR="$tmp/config"
@@ -357,12 +359,14 @@ step_prod-boot() {
     local log=$1
     (exec "${clean_env[@]}" "${main[@]}") >"$log" 2>&1 &
     local pid=$!
-    cleanup_cmds+=("kill $pid; sleep 1; kill -9 $pid")
+    local cleanup_index=${#cleanup_cmds[@]}
+    cleanup_cmds+=("if kill $pid 2>/dev/null; then sleep 1; kill -KILL $pid 2>/dev/null; fi; wait $pid")
     local deadline=$((SECONDS + BOOT_TIMEOUT)) code=000
     while ((SECONDS < deadline)); do
       if ! kill -0 "$pid" 2>/dev/null; then
         local rc=0
         wait "$pid" || rc=$?
+        unset 'cleanup_cmds[cleanup_index]'
         echo "prod-boot: dist/main.js exited (code $rc) before /readyz answered." >&2
         echo "--- server log ---" >&2
         tail -n 40 "$log" >&2
@@ -373,6 +377,7 @@ step_prod-boot() {
         echo "prod-boot: /readyz 200 after $((BOOT_TIMEOUT - (deadline - SECONDS)))s"
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
+        unset 'cleanup_cmds[cleanup_index]'
         return 0
       fi
       sleep 0.5
@@ -513,6 +518,10 @@ step_eval() {
 # zip reader, the archive import and the Kept import. KEPT_TEST_S3_URL, as in `test`: the zip
 # reader's S3 half fails, not skips, when RustFS isn't answering.
 step_portability() {
+  if [[ $server_suite_ran == true ]]; then
+    echo "portability: already covered by the unsharded test step"
+    return
+  fi
   (cd apps/server && KEPT_TEST_S3_URL=http://localhost:9452 pnpm exec vitest run \
     test/portability/round-trip.test.ts \
     src/exports/exports.test.ts \
@@ -527,6 +536,10 @@ step_portability() {
 # restic unless KEPT_TEST_RESTIC=1, which runs the same files against the real binary
 # (KEPT_RESTIC_BIN, else `restic` on PATH) and fails when there is none.
 step_backup() {
+  if [[ $server_suite_ran == true ]]; then
+    echo "backup: already covered by the unsharded test step"
+    return
+  fi
   if [[ ${KEPT_TEST_RESTIC:-} == 1 ]]; then
     local bin=${KEPT_RESTIC_BIN:-restic}
     if ! command -v "$bin" >/dev/null 2>&1; then
@@ -684,8 +697,10 @@ ci_buildx() {
   [[ -n ${RUNNER_TEMP:-} && $cache_dir == "$RUNNER_TEMP/kept-buildx" ]] || return 1
   local from=()
   if [[ -s $cache_dir/index.json ]]; then from=(--cache-from "type=local,src=$cache_dir"); fi
-  docker buildx create --name kept-ci --driver docker-container --use
-  docker buildx build "${from[@]}" --cache-to "type=local,dest=$cache_dir.new,mode=max" "$@"
+  if ! docker buildx inspect kept-ci >/dev/null 2>&1; then
+    docker buildx create --name kept-ci --driver docker-container
+  fi
+  docker buildx build --builder kept-ci "${from[@]}" --cache-to "type=local,dest=$cache_dir.new,mode=max" "$@"
   # Replace the local export only after BuildKit has finished writing the next one.
   rm -rf "$cache_dir"
   mv "$cache_dir.new" "$cache_dir"
@@ -771,6 +786,7 @@ step_release-dry-run() {
 
 results=()
 skipped=0
+server_suite_ran=false
 run_step() {
   local name=$1 start rc
   start=$SECONDS
@@ -793,6 +809,7 @@ run_step() {
   elif [[ $rc == 0 ]]; then
     printf '\033[32m<== %s: ok (%ss)\033[0m\n' "$name" "$took"
     results+=("ok       ${took}s  $name")
+    if [[ $name == test && -z ${CI_VITEST_SHARD:-} ]]; then server_suite_ran=true; fi
   else
     printf '\033[31m<== %s: FAILED with exit %s (%ss)\033[0m\n' "$name" "$rc" "$took"
     results+=("FAILED   ${took}s  $name")

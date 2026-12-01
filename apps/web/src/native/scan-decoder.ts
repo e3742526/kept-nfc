@@ -15,7 +15,7 @@ import { workerDecoder } from '@/camera/worker-detect';
 export const WORKER_ANSWER_MS = 8000;
 
 export function recoverableDecoder(
-  decoder: FrameDecoder,
+  decoder: FrameDecoder & { dispose?: (reason: Error) => void },
   wait: number = WORKER_ANSWER_MS,
 ): FrameDecoder {
   // Set once the worker has no decoder or stops answering: later scans don't ask it again.
@@ -26,6 +26,7 @@ export function recoverableDecoder(
     const silence = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         givenUp = new Error('The scan worker did not answer.');
+        decoder.dispose?.(givenUp);
         reject(givenUp);
       }, wait);
     });
@@ -34,6 +35,7 @@ export function recoverableDecoder(
     } catch (e) {
       if (!(e instanceof ScannerUnavailable)) throw e;
       givenUp = new Error('The scan worker has no decoder.', { cause: e });
+      decoder.dispose?.(givenUp);
       throw givenUp;
     } finally {
       clearTimeout(timer);

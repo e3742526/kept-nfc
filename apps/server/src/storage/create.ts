@@ -31,7 +31,12 @@ export async function createFileStorage(env: Env): Promise<FileStorage> {
   const signer = createUrlSigner(env.authSecret);
   const blobs = await createBlobStore(env, signer);
   if ('ensureBucket' in blobs && typeof blobs.ensureBucket === 'function') {
-    await (blobs as { ensureBucket: () => Promise<void> }).ensureBucket();
+    try {
+      await (blobs as { ensureBucket: () => Promise<void> }).ensureBucket();
+    } catch (error) {
+      blobs.close?.();
+      throw error;
+    }
   }
   const tmpDir = path.join(env.KEPT_DATA_DIR, 'tmp');
   await sweepStaleTemps({

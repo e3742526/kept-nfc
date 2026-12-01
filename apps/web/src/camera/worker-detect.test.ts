@@ -80,6 +80,31 @@ describe('the frame decoder in a worker', () => {
     expect(w.terminate).toHaveBeenCalled();
   });
 
+  it('releases a frame if posting fails, and still accepts the next frame', async () => {
+    const { w, decode } = setup();
+    vi.spyOn(w, 'postMessage').mockImplementationOnce(() => {
+      throw new Error('transfer failed');
+    });
+    const size = { width: 10, height: 10 };
+    await expect(decode(video, size)).rejects.toThrow('transfer failed');
+    expect(bitmap.close).toHaveBeenCalled();
+    const next = decode(video, size);
+    await flush();
+    w.answer({ id: w.asked[0]?.msg.id ?? -1, found: [] });
+    expect(await next).toEqual([]);
+  });
+
+  it('rejects pending frames and terminates the worker when decoding is abandoned', async () => {
+    const { w, decode } = setup();
+    const size = { width: 10, height: 10 };
+    const frame = expect(decode(video, size)).rejects.toThrow('abandoned');
+    await flush();
+    decode.dispose(new Error('abandoned'));
+    await frame;
+    expect(w.terminate).toHaveBeenCalledOnce();
+    await expect(decode(video, size)).rejects.toThrow('abandoned');
+  });
+
   it('is none without Worker or createImageBitmap', () => {
     expect(workerDecoder({ worker: null, createBitmap: async () => bitmap })).toBeNull();
     expect(

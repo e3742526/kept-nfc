@@ -533,10 +533,7 @@ export async function mapView(tx: Tx, client: pg.ClientBase, locationId: string)
   for (const f of tree.floors) levels.push({ id: f, name: tree.places.get(f)?.name ?? null });
 
   // #238: furniture's compartments, and the compartment a place is in (a thing's).
-  const childrenOf = new Map<string, PlaceRow[]>();
-  for (const p of placeList) {
-    if (p.parent_id) childrenOf.set(p.parent_id, [...(childrenOf.get(p.parent_id) ?? []), p]);
-  }
+  const childrenOf = Map.groupBy(placeList, (place) => place.parent_id);
   const furniture = new Map<string, Pick<MapView['nodes'][number], 'grid' | 'compartments'>>();
   for (const p of placeList) {
     if (!nodeIds.has(p.id) || !p.layout) continue;

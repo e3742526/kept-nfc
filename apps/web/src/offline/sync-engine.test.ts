@@ -69,6 +69,39 @@ const sentKeys = () =>
   );
 
 describe('the sync engine', () => {
+  it('aborts a pending HTTP request on stop and can sync again when restarted', async () => {
+    const began = Promise.withResolvers<AbortSignal>();
+    const apply = vi.spyOn(store, 'applySnapshot');
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).startsWith(capturePaths.syncSnapshot)) return mock.fetch(input, init);
+      const signal = init?.signal;
+      if (!signal) throw new Error('No signal on the snapshot request');
+      began.resolve(signal);
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    });
+    const engine = engineFor();
+    const run = engine.run();
+    const signal = await Promise.race([
+      began.promise,
+      run.then(() => {
+        throw new Error('Snapshot never started');
+      }),
+    ]);
+    await engine.stopAndWait();
+    expect(signal.aborted).toBe(true);
+    expect(apply).not.toHaveBeenCalled();
+    expect(await store.cursor()).toBeNull();
+
+    vi.stubGlobal('fetch', mock.fetch);
+    try {
+      await engine.start();
+      expect(apply).toHaveBeenCalledOnce();
+    } finally {
+      await engine.stopAndWait();
+    }
+  });
   it('an offline capture waits, then uploads its photo, applies, and swaps "ID pending" for the code', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const engine = engineFor();

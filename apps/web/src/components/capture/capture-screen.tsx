@@ -507,7 +507,9 @@ export function CaptureScreen({
   useEffect(() => {
     if (phase !== 'camera') return;
     void refreshCounts();
-    const id = setInterval(() => void refreshCounts(), 2000);
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void refreshCounts();
+    }, 2000);
     return () => clearInterval(id);
   }, [phase, refreshCounts]);
 
@@ -1347,18 +1349,27 @@ function SummaryPhase({
   const shotKeys = useMemo(() => shots.map((shot) => shot.idempotencyKey), [shots]);
   useEffect(() => {
     let live = true;
+    let finished = false;
+    let busy = false;
     const read = async () => {
-      const keys = await store.pendingKeys(shotKeys);
-      if (live) {
+      if (finished || busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      try {
+        const keys = await store.pendingKeys(shotKeys);
+        if (!live) return;
+        finished = keys.size === 0;
+        if (finished) clearInterval(id);
         setPending((previous) =>
           previous?.size === keys.size && [...keys].every((key) => previous.has(key))
             ? previous
             : keys,
         );
+      } finally {
+        busy = false;
       }
     };
-    void read();
     const id = setInterval(() => void read(), 2000);
+    void read();
     return () => {
       live = false;
       clearInterval(id);

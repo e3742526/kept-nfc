@@ -23,7 +23,7 @@ import { invalid, notFound } from '../http/errors.js';
 import { filterOf, lowerIds, manyOf, matchOf, notOf, When } from '../http/list-filters.js';
 import { requireMembership } from '../locations/access.js';
 import { shownFilter } from '../locations/hidden.js';
-import { gateFor } from '../serialize/gates.js';
+import { gateFor, gatesFor } from '../serialize/gates.js';
 import { arrangedIds, type NodeName } from './arrange.js';
 import { type Summary, summarise } from './summary.js';
 
@@ -449,18 +449,20 @@ async function viewersOf(
   visible: ReadonlySet<string>,
 ): Promise<Map<string, AuditViewer>> {
   const out = new Map<string, AuditViewer>();
-  for (const id of new Set(locationIds)) {
-    try {
-      const gate = await gateFor(tx, id, scope);
-      out.set(id, {
-        role: gate.role,
-        moneyVisibleToViewers: gate.moneyVisibleToViewers,
-        moneyModule: gate.modules.has('money'),
-        visibleLocationIds: visible,
-      });
-    } catch {
-      out.set(id, { ...CLOSED, visibleLocationIds: visible });
-    }
+  const ids = new Set(locationIds);
+  const gates = await gatesFor(tx, ids, scope, { allowMissing: true });
+  for (const id of ids) {
+    const gate = gates.get(id.toLowerCase());
+    out.set(id, {
+      ...(gate
+        ? {
+            role: gate.role,
+            moneyVisibleToViewers: gate.moneyVisibleToViewers,
+            moneyModule: gate.modules.has('money'),
+          }
+        : CLOSED),
+      visibleLocationIds: visible,
+    });
   }
   return out;
 }
@@ -917,13 +919,12 @@ async function thingChanges(
       WHERE s.event_id = ANY ($1::uuid[]) AND s.thing_id = ANY ($2::uuid[])`,
     [page.items.map((e) => e.id), ids],
   );
-  const about = new Map<string, string[]>();
-  for (const s of subjects) about.set(s.event_id, [...(about.get(s.event_id) ?? []), s.thing_id]);
+  const about = Map.groupBy(subjects, (subject) => subject.event_id);
   for (const e of page.items) {
     const touched = [
       e.entity.type === 'thing' || e.entity.type === 'place' ? e.entity.id : null,
       e.root_thing_id,
-      ...(about.get(e.id) ?? []),
+      ...(about.get(e.id)?.map((subject) => subject.thing_id) ?? []),
     ];
     if (touched.includes(thingId)) continue;
     const from = touched.find((id): id is string => !!id && names.has(id));

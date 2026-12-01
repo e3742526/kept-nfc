@@ -16,7 +16,7 @@ import {
   type SyncOpsResponse,
 } from '@kept/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ApiError, api, ifMatch, written } from '../client';
+import { ApiError, api, ifMatch, request, written } from '../client';
 import { qs } from '../inventory/paths';
 import { nextCursor } from '../inventory/queries';
 import type { FileView } from '../inventory/types';
@@ -165,8 +165,10 @@ async function uploadError(res: Response): Promise<ApiError> {
 
 export const captureApi = {
   // sync
-  snapshot: (params: SnapshotParams = {}) => api.get<SnapshotPage>(p.syncSnapshot + qs(params)),
-  syncOps: (body: SyncOpsRequest) => api.post<SyncOpsResponse>(p.syncOps, body),
+  snapshot: (params: SnapshotParams = {}, signal?: AbortSignal) =>
+    api.get<SnapshotPage>(p.syncSnapshot + qs(params), signal),
+  syncOps: (body: SyncOpsRequest, signal?: AbortSignal) =>
+    request<SyncOpsResponse>(p.syncOps, { method: 'POST', body, signal }),
 
   // capture
   capture: (body: CreateCaptureBody, idempotencyKey: string) =>
@@ -178,7 +180,12 @@ export const captureApi = {
     ),
   undoBatch: (batchId: string) => api.post<BatchUndoResult>(p.captureBatchUndo(batchId)),
   /** The phone-made display JPEG (D34, D36): raw bytes with their SHA-256. */
-  putDisplay: async (fileId: string, jpeg: Blob, sha256: string): Promise<FileView> => {
+  putDisplay: async (
+    fileId: string,
+    jpeg: Blob,
+    sha256: string,
+    signal?: AbortSignal,
+  ): Promise<FileView> => {
     let res: Response;
     try {
       res = await fetch(p.fileDisplay(fileId), {
@@ -186,8 +193,10 @@ export const captureApi = {
         credentials: 'include',
         headers: { 'content-type': 'image/jpeg', 'x-kept-sha256': sha256 },
         body: jpeg,
+        signal,
       });
     } catch {
+      signal?.throwIfAborted();
       throw new ApiError(0, 'offline', 'Needs a connection');
     }
     if (!res.ok) throw await uploadError(res);

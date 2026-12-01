@@ -65,8 +65,13 @@ export function watchForLabels(
   let last: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const canvas = document.createElement('canvas');
+  const isVisible = () => document.visibilityState !== 'hidden';
   const tick = async () => {
     if (stopped) return;
+    if (!isVisible()) {
+      timer = setTimeout(() => void tick(), every);
+      return;
+    }
     const w = video.videoWidth;
     const h = video.videoHeight;
     if (w && h) {
@@ -83,7 +88,7 @@ export function watchForLabels(
           code = null;
         }
       }
-      if (!stopped && code !== last) {
+      if (!stopped && isVisible() && code !== last) {
         last = code;
         onCode(code);
       }

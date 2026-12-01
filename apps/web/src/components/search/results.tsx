@@ -107,7 +107,7 @@ export function SearchResults({ params, onOpen, onSuggest }: SearchResultsProps)
   const online = useOnline();
   const pages = query.data?.pages;
   const first = pages?.[0];
-  const forms = queryForms(params.q ?? '');
+  const forms = useMemo(() => queryForms(params.q ?? ''), [params.q]);
   const locations = useAllLocations();
   const nameOf = useLocationName();
   const store = useOffline()?.store ?? null;

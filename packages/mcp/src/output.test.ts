@@ -106,6 +106,23 @@ describe('fit', () => {
     });
   });
 
+  it('trims a shared property once and breaks equal-sized ties in traversal order', () => {
+    const shared = { id: 'record', notes: 'x'.repeat(6000) };
+    const out = fit(
+      ok(
+        { first: shared, second: shared, earlier: 'a'.repeat(4500), later: 'b'.repeat(4500) },
+        AS_OF,
+      ),
+    );
+    if (isToolError(out)) throw new Error('fitted');
+    expect(out.trimmed).toEqual(['first.notes', 'earlier']);
+    expect(out.data).toEqual({
+      first: { id: 'record' },
+      second: { id: 'record' },
+      later: 'b'.repeat(4500),
+    });
+  });
+
   it('passes errors through', () => {
     const e = toolError('tool_unavailable', 'Call capabilities.');
     expect(fit(e)).toBe(e);

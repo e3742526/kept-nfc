@@ -59,8 +59,11 @@ export const hasCriteria = (params: SearchParams) =>
 export function useSearchPages(params: SearchParams, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: [...k.search(params), 'pages'],
-    queryFn: ({ pageParam }) =>
-      inventoryApi.search(pageParam ? { ...params, kind: 'things', cursor: pageParam } : params),
+    queryFn: ({ pageParam, signal }) =>
+      inventoryApi.search(
+        pageParam ? { ...params, kind: 'things', cursor: pageParam } : params,
+        signal,
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: SearchResponse) => last.things.next_cursor ?? undefined,
     enabled,
@@ -72,7 +75,7 @@ export function useSearchGroup(params: SearchParams, kind: SearchParams['kind'],
   const full = { ...params, kind };
   return useQuery({
     queryKey: k.search(full),
-    queryFn: () => inventoryApi.search(full),
+    queryFn: ({ signal }) => inventoryApi.search(full, signal),
     enabled,
   });
 }
@@ -82,7 +85,7 @@ export function usePaletteSearch(q: string) {
   const params: SearchParams = { q, kind: 'things', limit: 8 };
   return useQuery({
     queryKey: k.search(params),
-    queryFn: () => inventoryApi.search(params),
+    queryFn: ({ signal }) => inventoryApi.search(params, signal),
     enabled: q.trim().length > 0,
     placeholderData: (prev) => prev,
   });

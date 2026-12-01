@@ -10,7 +10,7 @@ import { decodeCursor, encodeCursor, PAGE_MAX } from '../http/conventions.js';
 import { AppError, invalid, toErrorReply } from '../http/errors.js';
 import { callerMembership } from '../locations/access.js';
 import { NATURAL } from '../places/order.js';
-import { type Gate, gateFor, moneyProps } from '../serialize/gates.js';
+import { type Gate, gatesFor, moneyProps } from '../serialize/gates.js';
 import { trashThing } from '../trash/service.js';
 import { typeCapabilities } from './fields.js';
 import { moveThings } from './move.js';
@@ -285,10 +285,11 @@ export async function sheetRowsOf(
   if (ids.length === 0) return [];
   const { client } = ctx;
   const base = await rowsOf(client, null, ids);
-  const gates = new Map<string, Gate>();
-  for (const loc of new Set(base.map((r) => r.locationId))) {
-    gates.set(loc, await gateFor(ctx.tx, loc, ctx.scope));
-  }
+  const gates = await gatesFor(
+    ctx.tx,
+    base.map((row) => row.locationId),
+    ctx.scope,
+  );
   const money = [...gates.values()].filter((g) => g.showMoney).map((g) => g.locationId);
   const warranties = [...gates.values()]
     .filter((g) => g.modules.has('warranties'))

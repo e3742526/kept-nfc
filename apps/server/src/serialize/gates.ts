@@ -60,61 +60,94 @@ export function gateOf(input: GateInput): Gate {
   });
 }
 
-const cache = new WeakMap<Scope, Map<string, Promise<Gate>>>();
+const cache = new WeakMap<Scope, Map<string, Promise<Gate | undefined>>>();
 
-async function loadGate(tx: Tx, locationId: string): Promise<Gate> {
+async function loadGates(tx: Tx, ids: string[]): Promise<Map<string, Gate>> {
   // Read under the caller's own policies: a location they can't see has no membership row for
   // them here, and is a 404 like any row they can't see.
   const { rows } = await tx.execute<{
+    location_id: string;
     role: Role;
     preset: Preset;
     money_visible_to_viewers: boolean;
     module: string | null;
     enabled: boolean | null;
   }>(sql`
-    SELECT m.role, l.preset, l.money_visible_to_viewers, lm.module, lm.enabled
+    SELECT m.location_id, m.role, l.preset, l.money_visible_to_viewers, lm.module, lm.enabled
       FROM public.memberships m
       JOIN public.locations l ON l.id = m.location_id
       LEFT JOIN public.location_modules lm ON lm.location_id = l.id
-     WHERE m.location_id = ${locationId}
+     WHERE m.location_id = ANY (${sql.param(ids)}::uuid[])
        AND m.user_id = kept.current_user_id()
        AND (m.expires_at IS NULL OR m.expires_at > now())`);
-  const row = rows[0];
-  if (!row) throw notFound();
-  const overrides = rows.flatMap((r) =>
-    r.module === null || r.enabled === null ? [] : [{ module: r.module, enabled: r.enabled }],
-  );
-  const modules = effectiveModules(configuredLocationModules(row.preset, overrides), {
-    providerResolved: false,
-  });
-  return gateOf({
-    locationId,
-    role: row.role,
-    modules,
-    moneyVisibleToViewers: row.money_visible_to_viewers,
-  });
+  const gates = new Map<string, Gate>();
+  for (const [locationId, settings] of Map.groupBy(rows, (row) => row.location_id)) {
+    const row = settings[0];
+    if (!row) continue;
+    const overrides = settings.flatMap((r) =>
+      r.module === null || r.enabled === null ? [] : [{ module: r.module, enabled: r.enabled }],
+    );
+    const modules = effectiveModules(configuredLocationModules(row.preset, overrides), {
+      providerResolved: false,
+    });
+    gates.set(
+      locationId,
+      gateOf({
+        locationId,
+        role: row.role,
+        modules,
+        moneyVisibleToViewers: row.money_visible_to_viewers,
+      }),
+    );
+  }
+  return gates;
 }
 
 /**
  * The caller's gate in a location, read in `tx` (the request's scoped transaction) and cached on
  * `scope` for the rest of the request. 404 when the caller can't see the location.
  */
-export function gateFor(tx: Tx, locationId: string, scope: Scope): Promise<Gate> {
-  const id = locationId.toLowerCase();
+export async function gatesFor(
+  tx: Tx,
+  locationIds: Iterable<string>,
+  scope: Scope,
+  { allowMissing = false } = {},
+): Promise<Map<string, Gate>> {
+  const ids = [...new Set(Array.from(locationIds, (id) => id.toLowerCase()))];
   let perScope = cache.get(scope);
   if (!perScope) {
     perScope = new Map();
     cache.set(scope, perScope);
   }
-  const cached = perScope.get(id);
-  if (cached) return cached;
-  const loading = loadGate(tx, id);
-  perScope.set(id, loading);
-  // A failed lookup (a 404, a dropped connection) is not remembered.
-  loading.catch(() => {
-    if (perScope.get(id) === loading) perScope.delete(id);
-  });
-  return loading;
+  const missing = ids.filter((id) => !perScope.has(id));
+  if (missing.length) {
+    const batch = loadGates(tx, missing);
+    for (const id of missing) {
+      const loading = batch.then((gates) => gates.get(id));
+      perScope.set(id, loading);
+      // Neither a missing gate nor a failed lookup should survive in the request cache.
+      const evict = () => {
+        if (perScope.get(id) === loading) perScope.delete(id);
+      };
+      void loading.then((gate) => {
+        if (!gate) evict();
+      }, evict);
+    }
+  }
+  const results = await Promise.all(ids.map((id) => perScope.get(id)));
+  const gates = new Map<string, Gate>();
+  for (const gate of results) {
+    if (gate) gates.set(gate.locationId, gate);
+    else if (!allowMissing) throw notFound();
+  }
+  return gates;
+}
+
+export async function gateFor(tx: Tx, locationId: string, scope: Scope): Promise<Gate> {
+  const id = locationId.toLowerCase();
+  const gate = (await gatesFor(tx, [id], scope, { allowMissing: true })).get(id);
+  if (!gate) throw notFound();
+  return gate;
 }
 
 /** Drops the cached gates of a request: all of them, or one location's. */

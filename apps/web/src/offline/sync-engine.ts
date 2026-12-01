@@ -50,13 +50,13 @@ import { type UploadHttp, uploadEntryFiles, uploadHttp } from './uploader';
 
 export type SyncHttp = UploadHttp & {
   snapshot: SnapshotFetch;
-  syncOps: (body: SyncOpsRequest) => Promise<SyncOpsResponse>;
+  syncOps: (body: SyncOpsRequest, signal?: AbortSignal) => Promise<SyncOpsResponse>;
 };
 
 export const defaultHttp: SyncHttp = {
   ...uploadHttp,
-  snapshot: (params) => captureApi.snapshot(params),
-  syncOps: (body) => captureApi.syncOps(body),
+  snapshot: captureApi.snapshot,
+  syncOps: captureApi.syncOps,
 };
 
 export type SyncPhase = 'idle' | 'uploading' | 'sending' | 'pulling';
@@ -133,6 +133,7 @@ export class SyncEngine {
   };
   private listeners = new Set<(s: SyncStatus) => void>();
   private running: Promise<void> | null = null;
+  private controller: AbortController | null = null;
   private again = false;
   private started = false;
   private stopped = false;
@@ -187,8 +188,15 @@ export class SyncEngine {
   stop(): void {
     this.stopped = true;
     this.started = false;
+    this.controller?.abort();
     this.clearTimer();
     for (const d of this.detach.splice(0)) d();
+  }
+
+  /** Let the cancelled run finish local bookkeeping before its database is cleared. */
+  async stopAndWait(): Promise<void> {
+    this.stop();
+    await this.running?.catch(() => {});
   }
 
   /** Queues a capture (or any op) and syncs soon; asks for persistent storage the first time. */
@@ -240,9 +248,12 @@ export class SyncEngine {
       try {
         do {
           this.again = false;
-          await (this.opts.lock ?? defaultLock)(() => this.runOnce());
+          const controller = new AbortController();
+          this.controller = controller;
+          await (this.opts.lock ?? defaultLock)(() => this.runOnce(controller.signal));
         } while (this.again && !this.stopped);
       } finally {
+        this.controller = null;
         this.running = null;
         this.schedule();
       }
@@ -252,7 +263,8 @@ export class SyncEngine {
 
   // ----- one run -------------------------------------------------------------------------------
 
-  private async runOnce(): Promise<void> {
+  private async runOnce(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       this.set({ problem: 'offline' });
       await this.refresh();
@@ -263,17 +275,22 @@ export class SyncEngine {
       if (this.blockedAt !== null && this.now() - this.blockedAt >= this.blockedRetry())
         await this.unblock();
       await this.upgradeQueue();
+      signal.throwIfAborted();
       this.set({ phase: 'uploading' });
-      await this.uploadAll();
+      await this.uploadAll(signal);
+      signal.throwIfAborted();
       this.set({ phase: 'sending' });
-      problem = await this.sendAll();
+      problem = await this.sendAll(signal);
+      signal.throwIfAborted();
       this.set({ phase: 'pulling' });
       const pullStart = this.now();
-      const pull = await this.pull();
+      const pull = await this.pull(signal);
+      signal.throwIfAborted();
       if (pull.complete) await this.store.pruneApplied(pullStart);
       await this.store.setMeta('lastSyncAt', this.now());
       this.failures = 0;
     } catch (e) {
+      if (signal.aborted) return;
       if (errStatus(e) === 401) {
         await this.signedOut();
         return;
@@ -285,7 +302,7 @@ export class SyncEngine {
         this.failures += 1;
       }
     } finally {
-      if (!this.stopped) {
+      if (!signal.aborted && !this.stopped) {
         this.set({ phase: 'idle', problem });
         await this.refresh();
       }
@@ -303,20 +320,23 @@ export class SyncEngine {
     }
   }
 
-  private async uploadAll() {
+  private async uploadAll(signal: AbortSignal) {
     const needs = await this.store.unuploadedSeqs();
     if (needs.size === 0) return;
     for (const e of await this.store.pending()) {
       if (!needs.has(e.seq)) continue;
-      const outcome = await uploadEntryFiles(this.store, e, this.http);
+      signal.throwIfAborted();
+      const outcome = await uploadEntryFiles(this.store, e, this.http, signal);
+      signal.throwIfAborted();
       // The server refused the file itself: the op can't apply. Visible, never silent (D35).
       if (outcome === 'refused') await this.store.settle(localDrop(e, 'invalid'));
     }
   }
 
   /** Sends ready ops in order (send-queue.ts). Answers the blocking problem, if any. */
-  private sendAll(): Promise<SyncProblem | null> {
-    return sendQueue(this.store, this.http.syncOps, {
+  private sendAll(signal: AbortSignal): Promise<SyncProblem | null> {
+    return sendQueue(this.store, (body) => this.http.syncOps(body, signal), {
+      signal,
       clientVersion: this.opts.clientVersion ?? KEPT_VERSION,
       blockedCode: () => this.blockedCode,
       onBlocked: (code) => {
@@ -336,13 +356,14 @@ export class SyncEngine {
    * the queue stays, and a full pass follows at once. A 400 on that full pass is a server
    * problem, never another reset.
    */
-  private async pull(): Promise<PullResult> {
+  private async pull(signal: AbortSignal): Promise<PullResult> {
     try {
-      return await pullSnapshot(this.store, this.http.snapshot);
+      return await pullSnapshot(this.store, this.http.snapshot, undefined, signal);
     } catch (e) {
+      signal.throwIfAborted();
       if (errStatus(e) !== 400 || (await this.store.cursor()) === null) throw e;
       await this.store.resetSnapshot();
-      return pullSnapshot(this.store, this.http.snapshot);
+      return pullSnapshot(this.store, this.http.snapshot, undefined, signal);
     }
   }
 
@@ -467,44 +488,41 @@ export const defaultLock: SyncLock = async (fn) => {
       lock ? fn() : undefined,
     )) as Awaited<ReturnType<typeof fn>> | undefined;
   }
-  if (typeof BroadcastChannel !== 'undefined') return channelLock()(fn);
+  if (typeof BroadcastChannel !== 'undefined') return channelLock(fn);
   return fn();
 };
 
-let sharedChannelLock: SyncLock | null = null;
+let channelBusy = false;
 
 /**
  * The fallback: a tab about to sync posts a claim and listens 80 ms. A tab that is syncing
  * answers "busy"; of two tabs claiming at once, the lower id goes first. The loser skips this
  * run; its timer or the next trigger tries again.
  */
-function channelLock(): SyncLock {
-  if (sharedChannelLock) return sharedChannelLock;
-  const ch = new BroadcastChannel('kept-sync');
+const channelLock: SyncLock = async (fn) => {
+  if (channelBusy) return undefined;
+  channelBusy = true;
+  let ch: BroadcastChannel | undefined;
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   let held = false;
-  let claiming = false;
   let lost = false;
-  ch.onmessage = (m: MessageEvent<{ type: string; id: string; to?: string }>) => {
-    const msg = m.data;
-    if (msg.type === 'claim') {
-      if (held) ch.postMessage({ type: 'busy', id, to: msg.id });
-      else if (claiming && msg.id < id) lost = true;
-    } else if (msg.type === 'busy' && msg.to === id) lost = true;
-  };
-  sharedChannelLock = async (fn) => {
-    claiming = true;
-    lost = false;
+  try {
+    ch = new BroadcastChannel('kept-sync');
+    const channel = ch;
+    channel.onmessage = (m: MessageEvent<{ type: string; id: string; to?: string }>) => {
+      const msg = m.data;
+      if (msg.type === 'claim') {
+        if (held) channel.postMessage({ type: 'busy', id, to: msg.id });
+        else if (msg.id < id) lost = true;
+      } else if (msg.type === 'busy' && msg.to === id) lost = true;
+    };
     ch.postMessage({ type: 'claim', id });
     await new Promise((r) => setTimeout(r, 80));
-    claiming = false;
     if (lost) return undefined;
     held = true;
-    try {
-      return await fn();
-    } finally {
-      held = false;
-    }
-  };
-  return sharedChannelLock;
-}
+    return await fn();
+  } finally {
+    ch?.close();
+    channelBusy = false;
+  }
+};

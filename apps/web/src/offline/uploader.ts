@@ -38,8 +38,9 @@ export type UploadHttp = {
     cls: FileClass,
     blob: Blob,
     sha256: string,
+    signal?: AbortSignal,
   ) => Promise<void>;
-  putDisplay: (fileId: string, blob: Blob, sha256: string) => Promise<void>;
+  putDisplay: (fileId: string, blob: Blob, sha256: string, signal?: AbortSignal) => Promise<void>;
 };
 
 async function errorOf(res: Response): Promise<ApiError> {
@@ -65,7 +66,7 @@ async function errorOf(res: Response): Promise<ApiError> {
 }
 
 export const uploadHttp: UploadHttp = {
-  async putFile(fileId, locationId, cls, blob, sha256) {
+  async putFile(fileId, locationId, cls, blob, sha256, signal) {
     const url = `${inventoryPaths.file(fileId)}?${new URLSearchParams({ locationId, class: cls })}`;
     let res: Response;
     try {
@@ -79,14 +80,16 @@ export const uploadHttp: UploadHttp = {
           'content-length': String(blob.size),
         },
         body: blob,
+        signal,
       });
     } catch {
+      signal?.throwIfAborted();
       throw new ApiError(0, 'offline', 'Needs a connection');
     }
     if (!res.ok) throw await errorOf(res);
   },
-  async putDisplay(fileId, blob, sha256) {
-    await captureApi.putDisplay(fileId, blob, sha256);
+  async putDisplay(fileId, blob, sha256, signal) {
+    await captureApi.putDisplay(fileId, blob, sha256, signal);
   },
 };
 
@@ -109,19 +112,22 @@ export async function uploadEntryFiles(
   store: SyncStore,
   entry: QueueEntry,
   http: UploadHttp = uploadHttp,
+  signal?: AbortSignal,
 ): Promise<'uploaded' | 'refused'> {
   const left = (await store.blobsOf(entry.seq)).filter((b) => !b.uploaded);
   if (left.length === 0) return 'uploaded';
   const blocked = entry.state === 'blocked';
+  signal?.throwIfAborted();
   if (!blocked) await store.setState([entry.seq], 'uploading');
   const ordered = [...left].sort(
     (a, b) => Number(a.kind === 'display') - Number(b.kind === 'display'),
   );
   try {
     for (const b of ordered) {
+      signal?.throwIfAborted();
       if (b.kind === 'original') {
         try {
-          await http.putFile(b.id, entry.locationId, fileClassFor(entry), b.blob, b.sha256);
+          await http.putFile(b.id, entry.locationId, fileClassFor(entry), b.blob, b.sha256, signal);
         } catch (e) {
           if (isPermanent(e)) return 'refused';
           throw e;
@@ -130,13 +136,14 @@ export async function uploadEntryFiles(
         const parent = displayParentOf(entry, b.id);
         if (parent) {
           try {
-            await http.putDisplay(parent, b.blob, b.sha256);
+            await http.putDisplay(parent, b.blob, b.sha256, signal);
           } catch (e) {
             if (!isPermanent(e)) throw e;
             // Refused (too old, not an image…): "preview unavailable" on the server (D36).
           }
         }
       }
+      signal?.throwIfAborted();
       await store.markUploaded(b.id);
     }
   } finally {

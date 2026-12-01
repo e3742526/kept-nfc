@@ -1,5 +1,5 @@
 import type { ModuleId, Role } from '@kept/shared';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { testDb } from '../../test/db.js';
 import { addMember, ownerTx, seedTenant, seedUser, type Tenant } from '../../test/tenancy.js';
 import { type Scope, withScope } from '../db/scope.js';
@@ -9,6 +9,7 @@ import {
   type Gate,
   gateFor,
   gateOf,
+  gatesFor,
   mayRevealSecret,
   moneyOf,
   moneyProps,
@@ -195,6 +196,27 @@ describe('gateFor (the database)', () => {
     await expect(read({ userId: stranger, mfa: false })).rejects.toMatchObject({
       code: 'not_found',
       status: 404,
+    });
+  });
+
+  it('loads a batch once, reuses its gates, and withholds an unrelated location', async () => {
+    const other = await seedTenant(db, 'gates-second');
+    const hidden = await seedTenant(db, 'gates-hidden');
+    await addMember(db, other.locationId, member.userId, 'viewer');
+    const scope = { ...member };
+    await withScope(db.pools.app, scope, async (tx) => {
+      const execute = vi.spyOn(tx, 'execute');
+      const batch = await gatesFor(
+        tx,
+        [home.locationId, other.locationId, hidden.locationId],
+        scope,
+        { allowMissing: true },
+      );
+      expect([...batch.keys()]).toEqual([home.locationId, other.locationId]);
+      expect(batch.get(other.locationId)?.role).toBe('viewer');
+      expect(await gateFor(tx, home.locationId, scope)).toBe(batch.get(home.locationId));
+      expect(execute).toHaveBeenCalledOnce();
+      await expect(gateFor(tx, hidden.locationId, scope)).rejects.toMatchObject({ status: 404 });
     });
   });
 });

@@ -13,7 +13,7 @@ import { whenDays } from '../meters/when.js';
 import { createItem } from '../registries/service.js';
 import type { Ctx } from '../schedules/service.js';
 import { thumbKeysOf, thumbUrlOf } from '../search/service.js';
-import { gateFor } from '../serialize/gates.js';
+import { gateFor, gatesFor } from '../serialize/gates.js';
 import { requireRole } from '../things/service.js';
 import { moneyOff, requireCurrencies } from '../things/validate.js';
 import { fillMeter, liveThingOf } from '../vehicles/meters.js';
@@ -134,8 +134,14 @@ export async function fuelRowsOf(
   records: readonly EntryRecord[],
 ): Promise<FuelRow[]> {
   const shows = new Map<string, boolean>();
-  for (const loc of new Set(records.map((r) => r.location_id))) {
-    shows.set(loc, (await gateFor(ctx.tx, loc, ctx.scope)).showMoney);
+  for (const gate of (
+    await gatesFor(
+      ctx.tx,
+      records.map((r) => r.location_id),
+      ctx.scope,
+    )
+  ).values()) {
+    shows.set(gate.locationId, gate.showMoney);
   }
   const receipts = records.flatMap((r) =>
     shows.get(r.location_id) && r.receipt_file_id ? [r.receipt_file_id] : [],

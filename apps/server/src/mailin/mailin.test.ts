@@ -424,6 +424,40 @@ describe('the mail-in job', () => {
       last_error: 'auth_failed',
     });
   });
+
+  it('skips a second worker while the first holds the mailbox cursor', async () => {
+    ok(await connect(bruce));
+    await run();
+    box.add(
+      eml({
+        subject: 'One receipt',
+        text: 'See attached.',
+        attach: [{ name: 'receipt.jpg', type: 'image/jpeg', bytes: await photo() }],
+      }),
+    );
+    await due();
+    const began = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const first = runMailIn({
+      ...deps(),
+      source: async (...args) => {
+        began.resolve();
+        await resume.promise;
+        return box.source(...args);
+      },
+    });
+    await began.promise;
+    let overlapping: Awaited<ReturnType<typeof runMailIn>>;
+    try {
+      overlapping = await runMailIn(deps());
+    } finally {
+      resume.resolve();
+      await first;
+    }
+    expect(overlapping).toEqual([]);
+    expect(await first).toEqual([expect.objectContaining({ read: 1, receipts: 1 })]);
+    expect(await messages()).toEqual([expect.objectContaining({ subject: 'One receipt' })]);
+  });
 });
 
 describe('reading a message', () => {

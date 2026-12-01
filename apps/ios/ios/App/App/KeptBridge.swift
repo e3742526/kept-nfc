@@ -955,6 +955,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                     return try await KeptPhotos.files.withSource(assetId, scope: connection.id) { source, asset in
                         guard asset.size <= PhotoProcessor.maxQueryBytes else { throw KeptNativeError.invalidVisualPhoto }
                         return try await KeptPhotos.jpeg(source) { url, bytes in
+                            try Task.checkCancellation()
                             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
                             var body = request
                             body.setValue(String(bytes), forHTTPHeaderField: "Content-Length")
@@ -980,8 +981,13 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             defer { self.visualUploads[id] = nil }
             let (data, response): (Data, HTTPURLResponse)
             do { (data, response) = try await task.value }
+            catch where task.isCancelled {
+                call.reject("Visual search upload cancelled.", "cancelled")
+                return
+            }
             catch is OutboxError { throw KeptNativeError.invalidVisualPhoto }
-            if task.isCancelled || (try? KeptKeychain.read()) != connection {
+            let cancelled = task.isCancelled
+            if cancelled || (try? KeptKeychain.read()) != connection {
                 struct Input: Decodable { let inputId: UUID }
                 if response.statusCode == 201,
                    let input = try? JSONDecoder().decode(Input.self, from: data),
@@ -990,6 +996,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                        method: "DELETE", connection: connection
                    ) {
                     _ = try? await KeptHTTP.send(cancel)
+                }
+                if cancelled {
+                    call.reject("Visual search upload cancelled.", "cancelled")
+                    return
                 }
                 throw KeptNativeError.missingSession
             }

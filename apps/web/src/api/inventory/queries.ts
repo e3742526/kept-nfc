@@ -260,7 +260,8 @@ export const inventoryApi = {
   thingAttachments: (id: string, role?: string, cursor?: string) =>
     api.get<Page<AttachmentView>>(p.thingAttachments(id) + qs({ role, cursor })),
 
-  search: (params: SearchParams) => api.get<SearchResponse>(p.search + qs(params)),
+  search: (params: SearchParams, signal?: AbortSignal) =>
+    api.get<SearchResponse>(p.search + qs(params), signal),
   /**
    * Every page of one list's saved views (a person has at most 100 of their own), with your
    * default and pinned views there (D205).
@@ -350,7 +351,10 @@ export const useSheet = (params: SheetParams, enabled = true) =>
 export const useThing = (id: string) =>
   useQuery({ queryKey: k.things.detail(id), queryFn: () => inventoryApi.thing(id) });
 export const useSearch = (params: SearchParams) =>
-  useQuery({ queryKey: k.search(params), queryFn: () => inventoryApi.search(params) });
+  useQuery({
+    queryKey: k.search(params),
+    queryFn: ({ signal }) => inventoryApi.search(params, signal),
+  });
 export const useSavedViews = (surface: ListSurface, enabled = true) =>
   useQuery({
     queryKey: [...k.savedViews, surface],

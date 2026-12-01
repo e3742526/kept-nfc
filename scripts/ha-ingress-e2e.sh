@@ -92,6 +92,7 @@ ready "$fresh_token" "$fresh"
 ready "$demo_token" "$demo"
 deadline=$((SECONDS + BOOT_TIMEOUT))
 until docker logs "$demo" 2>&1 | grep -q 'TEST ONLY: demo data loaded'; do
+  [[ $(docker inspect -f '{{.State.Running}}' "$demo") == true ]] || fail "$demo exited before demo seeding finished"
   ((SECONDS < deadline)) || fail "the demo data didn't load in ${BOOT_TIMEOUT}s"
   sleep 2
 done

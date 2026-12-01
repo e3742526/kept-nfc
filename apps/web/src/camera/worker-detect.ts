@@ -26,6 +26,8 @@ type CreateBitmap = (source: HTMLVideoElement, options: ImageBitmapOptions) => P
 const defaultWorker = () =>
   new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module', name: 'scan' });
 
+type WorkerDecoder = FrameDecoder & { dispose: (reason: Error) => void };
+
 export function workerDecoder({
   worker = typeof Worker === 'function' ? defaultWorker : null,
   createBitmap = typeof createImageBitmap === 'function'
@@ -34,7 +36,7 @@ export function workerDecoder({
 }: {
   worker?: (() => Worker) | null;
   createBitmap?: CreateBitmap | null;
-} = {}): FrameDecoder | null {
+} = {}): WorkerDecoder | null {
   if (!worker || !createBitmap) return null;
   let w: Worker | null = null;
   let broken: Error | null = null;
@@ -43,6 +45,13 @@ export function workerDecoder({
     number,
     { resolve: (d: Detected[]) => void; reject: (e: Error) => void }
   >();
+  function dispose(reason: Error) {
+    broken = reason;
+    w?.terminate();
+    w = null;
+    for (const p of waiting.values()) p.reject(reason);
+    waiting.clear();
+  }
   const start = (): Worker => {
     if (w) return w;
     const made = worker();
@@ -55,16 +64,11 @@ export function workerDecoder({
       else if ('unavailable' in a) p.reject(new ScannerUnavailable());
       else p.resolve([]);
     };
-    made.onerror = () => {
-      broken = new Error('The scan worker stopped.');
-      made.terminate();
-      for (const p of waiting.values()) p.reject(broken);
-      waiting.clear();
-    };
+    made.onerror = () => dispose(new Error('The scan worker stopped.'));
     w = made;
     return made;
   };
-  return async (video, size) => {
+  const decode: FrameDecoder = async (video, size) => {
     if (broken) throw broken;
     const target = start();
     const bitmap = await createBitmap(video, {
@@ -72,11 +76,22 @@ export function workerDecoder({
       resizeHeight: size.height,
       resizeQuality: 'low',
     });
+    if (broken) {
+      bitmap.close();
+      throw broken;
+    }
     const id = next++;
     return new Promise<Detected[]>((resolve, reject) => {
       waiting.set(id, { resolve, reject });
       const ask: ScanWorkerAsk = { id, bitmap, formats: SCAN_FORMATS };
-      target.postMessage(ask, [bitmap]);
+      try {
+        target.postMessage(ask, [bitmap]);
+      } catch (error) {
+        waiting.delete(id);
+        bitmap.close();
+        reject(error);
+      }
     });
   };
+  return Object.assign(decode, { dispose });
 }

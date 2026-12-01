@@ -26,7 +26,7 @@ import type { Scope, Tx } from '../db/scope.js';
 import { decodeCursor, encodeCursor, PAGE_DEFAULT, PAGE_MAX } from '../http/conventions.js';
 import { invalid, notFound } from '../http/errors.js';
 import { manyOf, notOf } from '../http/list-filters.js';
-import { gateFor } from '../serialize/gates.js';
+import { gateFor, gatesFor } from '../serialize/gates.js';
 import { amount, type Who } from './api-kit.js';
 
 const Uuid = z.uuid().transform((v) => v.toLowerCase());
@@ -387,13 +387,13 @@ async function moneyLocationIds(tx: Tx, client: pg.ClientBase, scope: Scope): Pr
   const { rows } = await client.query<{ id: string }>(
     'SELECT id FROM public.locations WHERE id IN (SELECT kept.visible_location_ids())',
   );
-  const out: string[] = [];
-  for (const r of rows) {
-    try {
-      if ((await gateFor(tx, r.id, scope)).showMoney) out.push(r.id);
-    } catch {}
-  }
-  return out;
+  const gates = await gatesFor(
+    tx,
+    rows.map((row) => row.id),
+    scope,
+    { allowMissing: true },
+  );
+  return [...gates.values()].filter((gate) => gate.showMoney).map((gate) => gate.locationId);
 }
 
 /** The scope's own rows (the visibility table, narrowed to the scope asked for). */

@@ -36,12 +36,14 @@ import { bossQueue, createRequestQueues } from './jobs/queue.js';
 import { nightlyBackupTime, systemJobs } from './jobs/system.js';
 import { authMail } from './mail/mailer.js';
 import { createMailer, defaultFrom, profileLocaleLookup } from './mail/transport.js';
-import { guardedFetch } from './net/ssrf.js';
+import { closeGuardedFetchDispatchers, guardedFetch } from './net/ssrf.js';
 import { checkConfigNotices, smtpFacts } from './notices/transparency.js';
+import { closePushTransport } from './notify/push.js';
 import { createChannelSenders } from './notify/senders.js';
 import { createPushSource } from './notify/vapid.js';
 import { packageRoot } from './package-root.js';
 import { ensureSetupCode, setupCodeLine } from './setup/setup-code.js';
+import type { FileStorage } from './storage/blob-store.js';
 import { createFileStorage } from './storage/create.js';
 import { syncCursorKey } from './sync/cursor.js';
 import { revokeTokensOnClaim } from './tokens/service.js';
@@ -119,6 +121,7 @@ export async function startKept(env: Env, opts: StartOptions = {}): Promise<Runn
   const mail = createMailer(env, { localeOf: profileLocaleLookup(pools.system), logger });
 
   let stopHeartbeat: (() => void) | null = null;
+  let fileStorage: FileStorage | undefined;
   const visualReport = new AbortController();
   const stop = async () => {
     // Stop taking requests and let in-flight ones finish, then let running jobs finish, then
@@ -128,6 +131,9 @@ export async function startKept(env: Env, opts: StartOptions = {}): Promise<Runn
     await app?.close();
     setWebhookFanout(null);
     await boss?.stop({ graceful: true, timeout: 30_000 });
+    fileStorage?.blobs.close?.();
+    closePushTransport();
+    await closeGuardedFetchDispatchers();
     mail.close();
     await closePools(pools);
   };
@@ -188,6 +194,7 @@ export async function startKept(env: Env, opts: StartOptions = {}): Promise<Runn
     // web serves files with it; the worker's purge deletes blobs with it, and without it
     // would skip purging deleted locations and unattached files.
     const files = await createFileStorage(env);
+    fileStorage = files;
     // The AI provider layer on the database (ai/runtime.ts): the extraction job's and the
     // AI routes'. KEPT_AI_MOCK answers every model call from the mock (refused in production).
     const secretKeys = secretKeysOf(env);

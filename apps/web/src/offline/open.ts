@@ -55,7 +55,7 @@ export async function currentOffline(): Promise<Offline | null> {
 }
 
 /**
- * Opens (once) the user's store and starts the engine. Another user in the same tab stops the
+ * Opens (once) the user's store. The signed-in provider owns running the engine. Another user in the same tab stops the
  * previous engine; their database stays until their own sign-out or 401 (it's theirs).
  */
 export function loadOffline(
@@ -65,7 +65,7 @@ export function loadOffline(
   if (current?.userId === userId) return current.offline;
   const previous = current;
   const offline = (async (): Promise<Offline> => {
-    if (previous) (await previous.offline.catch(() => null))?.engine.stop();
+    if (previous) await (await previous.offline.catch(() => null))?.engine.stopAndWait();
     const [{ createDexieStore }, { SyncEngine }, { ThumbCache }] = await Promise.all([
       import('./dexie-store'),
       import('./sync-engine'),
@@ -81,7 +81,6 @@ export function loadOffline(
         void lockOffline().finally(() => opts.onSignedOut?.());
       },
     });
-    void engine.start();
     return { userId, store, engine, thumbs: new ThumbCache(store.db) };
   })();
   current = { userId, offline };
@@ -99,7 +98,7 @@ export async function lockOffline(): Promise<void> {
   current = null;
   const o = loaded ? await loaded.offline.catch(() => null) : null;
   if (o) {
-    o.engine.stop();
+    await o.engine.stopAndWait();
     o.thumbs.revokeAll();
     await o.store.wipeCache();
     return;
@@ -118,7 +117,7 @@ export async function wipeOffline(userId: string | null): Promise<void> {
   const o = loaded ? await loaded.offline.catch(() => null) : null;
   if (o && (userId === null || o.userId === userId)) {
     current = null;
-    o.engine.stop();
+    await o.engine.stopAndWait();
     o.thumbs.revokeAll();
     await o.store.wipe();
     return;

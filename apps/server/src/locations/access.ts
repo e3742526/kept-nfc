@@ -37,6 +37,22 @@ export async function requireMembership(
   return found;
 }
 
+/** Assert membership in each named location under the caller's existing RLS scope. */
+export async function requireMemberships(
+  client: pg.ClientBase,
+  locationIds: readonly string[],
+): Promise<void> {
+  const ids = [...new Set(locationIds.map((id) => id.toLowerCase()))];
+  if (ids.length === 0) return;
+  const { rows } = await client.query(
+    `SELECT m.location_id FROM public.memberships m
+      WHERE m.location_id = ANY ($1::uuid[]) AND m.user_id = kept.current_user_id()
+        AND (m.expires_at IS NULL OR m.expires_at > now())`,
+    [ids],
+  );
+  if (rows.length !== ids.length) throw notFound();
+}
+
 /** 403 unless `role` may do `action`. */
 export function requireCan(role: Role, action: Action, hint?: string): void {
   if (!can(role, action)) throw forbidden(hint);

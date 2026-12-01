@@ -47,6 +47,7 @@ public actor PhotoFiles {
     private var exports: [UUID: (scope: String, image: Export)] = [:]
     private var rendering: [Preview: Render] = [:]
     private var prepared = false
+    private var launchPrepared = false
     private var coverDownloads: [CoverLocation: UUID] = [:]
 
     public init(root: URL, diskLimit: Int = 32 * 1024 * 1024) {
@@ -274,7 +275,7 @@ public actor PhotoFiles {
     }
 
     public func prepareForLaunch(scope: String?) throws {
-        guard !prepared else { return }
+        guard !launchPrepared else { return }
         try prepare()
         let prefix = scope.map { "cover-" + digest($0) + "-" }
         for path in try fs.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
@@ -282,6 +283,7 @@ public actor PhotoFiles {
                     (prefix.map { !path.lastPathComponent.hasPrefix($0) } ?? true) {
             try? fs.removeItem(at: path)
         }
+        launchPrepared = true
     }
 
     public func clear(scope: String) throws {

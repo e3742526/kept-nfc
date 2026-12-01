@@ -253,8 +253,7 @@ export type Explain = z.infer<typeof ExplainSchema>;
  * the dated reference figures (costed only with a current price for the scope's model: no price,
  * no cost); and the 30 days' calls, tokens and cost per currency. */
 export function explainFrom(rows: UsageRow[], price: Price | null): Explain {
-  const byTask = new Map<string, UsageRow[]>();
-  for (const r of rows) byTask.set(r.key, [...(byTask.get(r.key) ?? []), r]);
+  const byTask = Map.groupBy(rows, (row) => row.key);
   const actions = EXPLAIN_TASKS.map((task) => {
     const mine = byTask.get(task) ?? [];
     const sent = mine.reduce((n, r) => n + r.sent_calls, 0);

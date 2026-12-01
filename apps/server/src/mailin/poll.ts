@@ -41,6 +41,7 @@ export const MAX_PER_POLL = 20;
 export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
 /** A mailbox polled more recently than this is left for the next run. */
 const POLL_GAP_MINUTES = 9;
+const MAIL_IN_LOCK = 0x6b6d6169; // kmai
 
 export type MailInDeps = {
   pools: Pick<Pools, 'app' | 'system'>;
@@ -225,7 +226,8 @@ async function captureMail(
 }
 
 /** Polls one mailbox. Never throws: a failure is the mailbox's `last_error`. */
-export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome> {
+async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promise<PollOutcome> {
+  signal.throwIfAborted();
   const out: PollOutcome = { mailbox: m.id, read: 0, receipts: 0 };
   const scope: Scope = { userId: m.created_by, mfa: false };
   // The creator still administers the location: the mailbox is visible to them (0120).
@@ -253,6 +255,7 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
     const config = openMailboxConfig(deps.keyring, m.id, sealed);
     session = await deps.source(config, { allowPrivate: await allowPrivateAddresses(deps.pools) });
   } catch (e) {
+    signal.throwIfAborted();
     const code = e instanceof MailSourceError ? e.code : 'failed';
     if (code === 'failed') deps.log.error({ err: e, mailbox: m.id }, 'mail-in: connection failed');
     await setMailbox(deps, m.id, {
@@ -263,9 +266,12 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
     return { ...out, error: code };
   }
 
-  await mkdir(files.tmpDir, { recursive: true });
-  const dir = await mkdtemp(path.join(files.tmpDir, 'mail-in-'));
+  let dir: string | undefined;
   try {
+    signal.throwIfAborted();
+    await mkdir(files.tmpDir, { recursive: true });
+    dir = await mkdtemp(path.join(files.tmpDir, 'mail-in-'));
+    signal.throwIfAborted();
     const folder = session.folder();
     if (m.uid_validity !== folder.uidValidity || m.last_uid === null) {
       // The first poll, or the folder was recreated: from now on.
@@ -279,6 +285,7 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
     }
     const refs = (await session.list(m.last_uid)).slice(0, MAX_PER_POLL);
     for (const ref of refs) {
+      signal.throwIfAborted();
       out.read += 1;
       let mail: ReadMail | null = null;
       let outcome: Parameters<typeof record>[5] = 'failed';
@@ -295,6 +302,7 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
             ) {
               outcome = 'sender_not_allowed';
             } else {
+              signal.throwIfAborted();
               purchaseId = await captureMail({ ...deps, files }, scope, m, mail, dir);
               outcome = purchaseId ? 'receipt' : 'no_receipt';
               if (purchaseId) out.receipts += 1;
@@ -302,6 +310,7 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
           } else outcome = 'no_receipt';
         }
       } catch (e) {
+        signal.throwIfAborted();
         if (e instanceof AppError && (e.status === 403 || e.status === 404)) {
           // The creator lost the location between the check and the capture.
           await setMailbox(deps, m.id, {
@@ -313,24 +322,46 @@ export async function pollMailbox(deps: MailInDeps, m: Due): Promise<PollOutcome
         }
         deps.log.error({ err: e, mailbox: m.id, uid: ref.uid }, 'mail-in: a message failed');
       }
+      signal.throwIfAborted();
       await record(deps, m, folder.uidValidity, ref.uid, mail, outcome, purchaseId);
       await setMailbox(deps, m.id, { lastUid: ref.uid });
     }
     await setMailbox(deps, m.id, { error: null, polled: true });
     return out;
   } catch (e) {
+    signal.throwIfAborted();
     const code = e instanceof MailSourceError ? e.code : 'failed';
     deps.log.error({ err: e, mailbox: m.id }, 'mail-in: the poll failed');
     await setMailbox(deps, m.id, { error: code, polled: true });
     return { ...out, error: code };
   } finally {
     await session.close().catch(() => {});
-    await rm(dir, { recursive: true, force: true });
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 
 /** One run: every active mailbox due a poll, one at a time; then the old records go. */
 export async function runMailIn(deps: MailInDeps): Promise<PollOutcome[]> {
+  // Job expiry does not stop an already running handler. Hold a database session lock from
+  // the due scan through the last UID update, across processes and worker restarts.
+  const lock = await deps.pools.system.connect();
+  const controller = new AbortController();
+  const onError = (error: Error) => controller.abort(error);
+  lock.on('error', onError);
+  try {
+    const { rows } = await lock.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [
+      MAIL_IN_LOCK,
+    ]);
+    if (!rows[0]?.ok) return [];
+    return await pollDueMailboxes(deps, controller.signal);
+  } finally {
+    // Destroy the dedicated lock connection so it cannot return to the pool holding a lock.
+    lock.release(true);
+    lock.off('error', onError);
+  }
+}
+
+async function pollDueMailboxes(deps: MailInDeps, signal: AbortSignal): Promise<PollOutcome[]> {
   const due = await withSystem(deps.pools.system, async (_tx, c) => {
     const { rows } = await c.query<Due>(
       `SELECT m.id, m.location_id, m.created_by, m.allowed_senders,
@@ -346,7 +377,8 @@ export async function runMailIn(deps: MailInDeps): Promise<PollOutcome[]> {
     return rows;
   });
   const outcomes: PollOutcome[] = [];
-  for (const m of due) outcomes.push(await pollMailbox(deps, m));
+  for (const m of due) outcomes.push(await pollMailbox(deps, m, signal));
+  signal.throwIfAborted();
   await withSystem(deps.pools.system, (_tx, c) =>
     c.query(`DELETE FROM public.mailbox_messages WHERE created_at < now() - interval '90 days'`),
   );

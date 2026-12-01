@@ -3,7 +3,7 @@ import type pg from 'pg';
 import type { Scope, Tx } from '../db/scope.js';
 import { MONEY_ROLES } from '../files/views.js';
 import { type Many, matchOf } from '../http/list-filters.js';
-import { gateFor } from '../serialize/gates.js';
+import { gatesFor } from '../serialize/gates.js';
 import { Params, singleLocation, type Terms, termsCte } from './query.js';
 
 // The `documents` group of GET /api/v1/search (D77):
@@ -127,8 +127,14 @@ async function moneySplit(
     'SELECT id FROM kept.visible_location_ids() AS v(id)',
   );
   const out = { shown: [] as string[], hidden: [] as string[] };
-  for (const { id } of rows) {
-    const gate = await gateFor(tx, id, scope);
+  for (const gate of (
+    await gatesFor(
+      tx,
+      rows.map((row) => row.id),
+      scope,
+    )
+  ).values()) {
+    const id = gate.locationId;
     (gate.showMoney ? out.shown : out.hidden).push(id);
   }
   return out;

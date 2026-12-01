@@ -46,8 +46,9 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     CI=true
 RUN corepack enable
 WORKDIR /src
-COPY --from=manifests /src/ ./
+COPY package.json ./
 RUN corepack install
+COPY --from=manifests /src/ ./
 RUN --mount=type=cache,id=kept-pnpm-store,target=/pnpm-store \
     --mount=type=cache,id=kept-pnpm-cache,target=/pnpm-cache \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --config.cache-dir=/pnpm-cache
@@ -87,8 +88,9 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     CI=true
 RUN corepack enable
 WORKDIR /src
-COPY --from=manifests /src/ ./
+COPY package.json ./
 RUN corepack install
+COPY --from=manifests /src/ ./
 RUN --mount=type=cache,id=kept-pnpm-store,target=/pnpm-store \
     --mount=type=cache,id=kept-pnpm-cache,target=/pnpm-cache \
     pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /pnpm-store \
@@ -161,6 +163,7 @@ RUN chmod 0644 /usr/share/keyrings/pgdg.asc \
       postgresql-client-common=294.pgdg12+2 \
       openssh-client=1:9.2p1-2+deb12u10 \
       ca-certificates=20250419~deb12u2 \
+      tini=0.19.0-1+b3 \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /var/log/dpkg.log
 
 COPY --from=restic /restic /usr/local/bin/restic
@@ -396,4 +399,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 
 # The tracing preload (D84) loads no OpenTelemetry package unless OTEL_EXPORTER_OTLP_ENDPOINT
 # is set; it has to run before fastify and pg load, so it is an --import, not an import.
-ENTRYPOINT ["node", "--import", "/app/apps/server/dist/observability/tracing.js", "/app/apps/server/dist/main.js"]
+# Reap orphaned tool descendants and forward container shutdown to Node.
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "--import", "/app/apps/server/dist/observability/tracing.js", "/app/apps/server/dist/main.js"]

@@ -171,9 +171,17 @@ rm -rf /run/kept-owner
 # 7. Kept. As Postgres above: $! is node itself, so TERM reaches it.
 setpriv --reuid="$KEPT_USER" --regid="$KEPT_USER" --init-groups -- node --import /app/apps/server/dist/observability/tracing.js /app/apps/server/dist/main.js &
 kept_pid=$!
+demo_pid=
 
 stop() {
+  trap '' TERM INT
   log "stopping"
+  if [[ -n $demo_pid ]]; then
+    if jobs -pr | grep -Fxq "$demo_pid"; then
+      kill -TERM -- "-$demo_pid" 2>/dev/null || true
+    fi
+    wait "$demo_pid" 2>/dev/null || true
+  fi
   kill -TERM "$kept_pid" 2>/dev/null || true
   wait "$kept_pid" 2>/dev/null || true
   # The dump a backup of the stopped app will hold (no backup_pre runs then), while Postgres still
@@ -188,15 +196,27 @@ trap 'stop; exit 0' TERM INT
 
 # The test-only demo data: once, on a database this start made.
 if [[ ${KEPT_HA_DEMO:-} == households && -n $fresh && -z $restore ]]; then
+  # Give the test-only seed and its children a process group that shutdown can stop together.
+  set -m
   (
+    ready=false
     for _ in $(seq 120); do
-      node -e 'fetch("http://127.0.0.1:8080/readyz").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' && break
+      if node -e 'fetch("http://127.0.0.1:8080/readyz", { signal: AbortSignal.timeout(900) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'; then
+        ready=true
+        break
+      fi
       sleep 1
     done
+    if [[ $ready != true ]]; then
+      log "TEST ONLY: demo seeding skipped because Kept never became ready"
+      exit 1
+    fi
     log "TEST ONLY: loading the households demo data (KEPT_HA_DEMO)"
     as_kept env NODE_ENV=development kept admin seed --scenario households >/dev/null &&
       log "TEST ONLY: demo data loaded; every password is kept-seed-password"
   ) &
+  demo_pid=$!
+  set +m
 fi
 
 # 8. Until either process exits, or the Supervisor stops the app.

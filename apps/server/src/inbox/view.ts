@@ -22,7 +22,7 @@ import { requireCan, requireMembership } from '../locations/access.js';
 import { namedOrShown } from '../locations/hidden.js';
 import { RoomViewSchema, roomViews } from '../room/view.js';
 import { thumbKeysOf, thumbUrlOf } from '../search/service.js';
-import { type Gate, gateFor } from '../serialize/gates.js';
+import { gatesFor } from '../serialize/gates.js';
 import type { FileStorage } from '../storage/blob-store.js';
 import { type PathStep, rowsOf, type ThingRow, ThingRowSchema } from '../things/view.js';
 
@@ -508,10 +508,11 @@ export async function itemsOf(
   items: readonly ItemRow[],
 ): Promise<InboxItem[]> {
   if (items.length === 0) return [];
-  const gates = new Map<string, Gate>();
-  for (const loc of new Set(items.map((i) => i.location_id))) {
-    gates.set(loc, await gateFor(tx, loc, scope));
-  }
+  const gates = await gatesFor(
+    tx,
+    items.map((item) => item.location_id),
+    scope,
+  );
   const showMoney = (loc: string) => gates.get(loc)?.showMoney === true;
 
   // Things: the draft (or the item's own) and the other of a duplicate pair.
@@ -591,7 +592,7 @@ export async function itemsOf(
         ORDER BY pl.purchase_id, pl.sort, pl.id`,
       [purchaseIds],
     );
-    for (const l of ls) lines.set(l.purchase_id, [...(lines.get(l.purchase_id) ?? []), l]);
+    for (const [id, group] of Map.groupBy(ls, (line) => line.purchase_id)) lines.set(id, group);
     const { rows: rp } = await client.query<{ purchase_id: string; file_id: string }>(
       `SELECT a.purchase_id, a.file_id FROM public.attachments a
         WHERE a.purchase_id = ANY ($1::uuid[]) AND a.file_id IS NOT NULL

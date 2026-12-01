@@ -34,6 +34,7 @@ export type OutdatedCode = 'client_outdated' | 'server_outdated';
 
 export type SendOptions = {
   clientVersion: string;
+  signal?: AbortSignal;
   /** Why entries left blocked by an earlier run are held, when the caller knows. */
   blockedCode?: () => OutdatedCode | null;
   /** The server refused this build or itself is too old: the batch is blocked. */
@@ -92,6 +93,7 @@ export async function sendQueue(
 ): Promise<OutdatedCode | null> {
   let max: number | undefined;
   for (;;) {
+    opts.signal?.throwIfAborted();
     const all = await store.entries();
     const byKey = new Map(all.map((e) => [e.idempotencyKey, e.state]));
     const needs = await store.unuploadedSeqs();
@@ -103,6 +105,7 @@ export async function sendQueue(
     );
     let send = batch.send;
     const dropped = batch.parentDropped.map((e) => localDrop(e, 'parent_dropped'));
+    opts.signal?.throwIfAborted();
     if (dropped.length) await settleMany(store, dropped);
     if (send.length === 0) {
       const blocked = all.some((e) => e.state === 'blocked');
@@ -121,8 +124,10 @@ export async function sendQueue(
     const seqs = send.map((e) => e.seq);
     let res: SyncOpsResponse;
     try {
+      opts.signal?.throwIfAborted();
       res = await syncOps({ clientVersion: opts.clientVersion, ops: send.map(toItem) });
     } catch (e) {
+      opts.signal?.throwIfAborted();
       const outdated = outdatedCode(e);
       if (outdated) {
         // Nothing in the batch was applied; the queue stays, blocked, never dropped (D148).
@@ -147,6 +152,7 @@ export async function sendQueue(
       // again next run with the same keys; the server answers a replay from its ledger.
       throw e;
     }
+    opts.signal?.throwIfAborted();
     opts.onAnswered?.();
     await store.clearOutdated();
     await settleMany(store, res.results);

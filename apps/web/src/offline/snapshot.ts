@@ -12,7 +12,7 @@ import type { SyncStore } from './sync-store';
 /** A bound on pages per run, so a server bug can't loop the phone forever. */
 export const MAX_SNAPSHOT_PAGES = 200;
 
-export type SnapshotFetch = (params: SnapshotParams) => Promise<SnapshotPage>;
+export type SnapshotFetch = (params: SnapshotParams, signal?: AbortSignal) => Promise<SnapshotPage>;
 
 export type PullResult = { pages: number; complete: boolean; truncated: boolean };
 
@@ -21,17 +21,22 @@ export async function pullSnapshot(
   store: SyncStore,
   fetchPage: SnapshotFetch,
   maxPages: number = MAX_SNAPSHOT_PAGES,
+  signal?: AbortSignal,
 ): Promise<PullResult> {
   let truncated = false;
   for (let i = 0; i < maxPages; i++) {
+    signal?.throwIfAborted();
     const cursor = await store.cursor();
     const typesHash = (await store.meta('typesHash')) as string | undefined;
     const tagsHash = (await store.meta('tagsHash')) as string | undefined;
-    const page = await fetchPage({
+    const params = {
       ...(cursor ? { cursor } : {}),
       ...(typesHash ? { typesHash } : {}),
       ...(tagsHash ? { tagsHash } : {}),
-    });
+    };
+    signal?.throwIfAborted();
+    const page = await (signal ? fetchPage(params, signal) : fetchPage(params));
+    signal?.throwIfAborted();
     await store.applySnapshot(page);
     truncated ||= page.truncated === true;
     if (page.complete) return { pages: i + 1, complete: true, truncated };

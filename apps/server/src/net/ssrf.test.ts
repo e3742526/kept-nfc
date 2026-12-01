@@ -103,4 +103,27 @@ describe('guardedFetch', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [] });
   });
+
+  it('reuses the connection across independent fetchers with the same policy', async () => {
+    const peers = new Set<number>();
+    const endpoint = createServer((req, res) => {
+      peers.add(req.socket.remotePort ?? 0);
+      res.end('ok');
+    });
+    await new Promise<void>((done) => endpoint.listen(0, '127.0.0.1', done));
+    const url = `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}/`;
+    try {
+      for (let i = 0; i < 3; i++) {
+        const response = await guardedFetch({ allowPrivate: true })(url);
+        expect(await response.text()).toBe('ok');
+        await new Promise<void>((done) => setImmediate(done));
+      }
+      expect(peers.size).toBe(1);
+      await expect(guardedFetch({ allowPrivate: false })(url)).rejects.toBeInstanceOf(
+        PrivateAddressError,
+      );
+    } finally {
+      await new Promise<void>((done) => endpoint.close(() => done()));
+    }
+  });
 });

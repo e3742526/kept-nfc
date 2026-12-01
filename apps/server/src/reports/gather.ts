@@ -1,7 +1,7 @@
 import { builtinTypeName, type Digits } from '@kept/shared';
 import type pg from 'pg';
 import type { Scope, Tx } from '../db/scope.js';
-import { gateFor } from '../serialize/gates.js';
+import { gatesFor } from '../serialize/gates.js';
 import { typeKeySql } from '../types/graph.js';
 import type { ReportLocale } from './labels.js';
 
@@ -271,8 +271,8 @@ export async function gather(
   const ids = locations.map((l) => l.id);
   const moneyIds: string[] = [];
   let moneyHidden = false;
-  for (const id of ids) {
-    const gate = await gateFor(tx, id, scope);
+  for (const gate of (await gatesFor(tx, ids, scope)).values()) {
+    const id = gate.locationId;
     if (run.options.include.money && gate.showMoney) moneyIds.push(id);
     else if (run.options.include.money) moneyHidden = true;
   }

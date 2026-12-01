@@ -308,7 +308,9 @@ function LogServiceForm({
   const refetchRecord = record.refetch;
   useEffect(() => {
     if (read.state !== 'reading') return;
-    const id = setInterval(() => void refetchRecord(), 2000);
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void refetchRecord();
+    }, 2000);
     return () => clearInterval(id);
   }, [read.state, refetchRecord]);
   /** Indexes of the read's lines already taken into the form. */

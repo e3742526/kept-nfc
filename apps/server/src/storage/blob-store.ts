@@ -55,6 +55,8 @@ export type BlobStore = {
   hash?(key: string): Promise<{ sha256: string; bytes: number }>;
   /** A URL the browser can fetch without a session: local → /f/<token>; S3 → presigned. */
   signedUrl(key: string, opts: SignedUrlOptions): Promise<string>;
+  /** Releases process-owned transport connections after request and job draining. */
+  close?(): void;
 };
 
 /** What the file routes get from the app (http/routes.ts InventoryDeps.files). */

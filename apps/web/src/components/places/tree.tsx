@@ -68,7 +68,11 @@ export function treeEntries(
   options: Parameters<typeof flattenTree>[1] = {},
 ): TreeEntry[] {
   const byPlace = new Map<string, BoxNode[]>();
-  for (const b of boxes) byPlace.set(b.placeId, [...(byPlace.get(b.placeId) ?? []), b]);
+  for (const box of boxes) {
+    const contents = byPlace.get(box.placeId);
+    if (contents) contents.push(box);
+    else byPlace.set(box.placeId, [box]);
+  }
   const out: TreeEntry[] = [];
   const open: TreeRow[] = [];
   const close = (row: TreeRow) => {

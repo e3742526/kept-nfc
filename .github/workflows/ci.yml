@@ -46,9 +46,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # What this run needs to test. Fail-open: every job below runs unless this job said, in so many
-  # words, that it needn't (`!cancelled()` and `!= 'false'`), so a decide step that fails, or a
-  # changes job that fails outright, runs everything.
+  # What this run needs to test. When the comparison fails, log it and run the full gate.
   #   reused  on a push to main: the commit's tree is the tree its pull request's ci run passed
   #           (strict up-to-date + squash make them identical), so nothing runs twice
   #   unit    fast's unit tests and evaluations (scripts/ci-changes.sh: false for prose only)
@@ -73,15 +71,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: decide
-        continue-on-error: true
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
+          full_gate() { printf 'reused=false\nunit=true\nheavy=true\ndocs=false\n' >>"$GITHUB_OUTPUT"; }
+          trap 'echo "::warning::Could not determine changed paths or prior CI reuse. Running the full gate."; full_gate; exit 0' ERR
           if [[ $EVENT == schedule || $EVENT == workflow_dispatch ]]; then
-            printf 'reused=false\nunit=true\nheavy=true\n' >>"$GITHUB_OUTPUT"
+            full_gate
             exit 0
           fi
           if [[ $EVENT == push ]]; then
@@ -91,7 +91,9 @@ jobs:
               git fetch -q origin "refs/pull/$pr/head"
               passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
                 --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-              if [[ $(git rev-parse "$head^{tree}") == $(git rev-parse "HEAD^{tree}") && $passed -gt 0 ]]; then
+              pr_tree=$(git rev-parse "$head^{tree}")
+              current_tree=$(git rev-parse 'HEAD^{tree}')
+              if [[ $pr_tree == "$current_tree" && $passed -gt 0 ]]; then
                 echo "main's tree is #$pr's ${head:0:12}, whose ci run passed: nothing to run again"
                 printf 'reused=true\nunit=false\nheavy=false\n' >>"$GITHUB_OUTPUT"
                 exit 0
@@ -100,7 +102,8 @@ jobs:
             fi
           fi
           git diff --name-only "$BASE...$HEAD" | tee "$RUNNER_TEMP/changed.txt"
-          bash scripts/ci-changes.sh <"$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+          decision=$(bash scripts/ci-changes.sh <"$RUNNER_TEMP/changed.txt")
+          printf 'reused=false\n%s\n' "$decision" >>"$GITHUB_OUTPUT"
 
   fast:
     needs: changes
