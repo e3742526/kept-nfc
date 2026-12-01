@@ -59,7 +59,7 @@ struct NiimbotFrames {
 }
 
 public struct NiimbotPage: Sendable {
-    public static let maximumWidth = 567
+    public static let maximumWidth = 576
     public static let maximumHeight = 591
     public static let maximumPages = 40
     public static let maximumCopies = 20

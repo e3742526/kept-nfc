@@ -5,7 +5,6 @@ import {
   isThermalLabelStock,
   MICRO_THERMAL_STOCK,
   type PrinterProfile,
-  printerOnStock,
   profileForBatch,
   savePrinterStock,
   supportsDrawerTemplate,
@@ -44,6 +43,7 @@ import {
   NIIMBOT_PAGE_LIMIT,
   type NiimbotOutput,
   niimbotJob,
+  thermalPrinterOnStock,
 } from './niimbot';
 import { isNiimbotError, NiimbotSettings, useNiimbotErrorText } from './niimbot-settings';
 import {
@@ -223,11 +223,11 @@ export function ThermalStudio({
           const requestedStock = reprintStock ?? batch?.stock ?? row?.stock;
           const nextStock =
             requestedStock && isNiimbotStock(requestedStock) ? requestedStock : saved.stock;
-          setProfile(printerOnStock(saved, nextStock));
+          setProfile(thermalPrinterOnStock(saved, nextStock));
           setStock(nextStock);
           setLayout('single');
         } else if (reprintStock) {
-          if (saved) setProfile(printerOnStock(saved, reprintStock));
+          if (saved) setProfile(thermalPrinterOnStock(saved, reprintStock));
         } else if (batch?.thermal) {
           const rendering = profileForBatch(batch.stock, batch.thermal);
           setProfile(
@@ -236,9 +236,9 @@ export function ThermalStudio({
               : rendering,
           );
         } else if (batch && saved && isNiimbotStock(batch.stock)) {
-          setProfile(printerOnStock(saved, batch.stock));
+          setProfile(thermalPrinterOnStock(saved, batch.stock));
         } else if (row && isThermalLabelStock(row.stock)) {
-          const printer = saved && printerOnStock(saved, row.stock);
+          const printer = saved && thermalPrinterOnStock(saved, row.stock);
           if (printer) setProfile(printer);
           if (!batch) {
             setStock(row.stock);
@@ -493,7 +493,7 @@ export function ThermalStudio({
   }
 
   function applyDestination(printer: PrinterProfile, nextStock: string) {
-    const next = printerOnStock(printer, nextStock);
+    const next = thermalPrinterOnStock(printer, nextStock);
     const nextLayout = stocksMatch(nextStock, next.layout);
     setProfile(next);
     setSystemSelected(!next.id);
@@ -615,7 +615,7 @@ export function ThermalStudio({
       useSelectedStock || (bluetoothSelected && !isNiimbotStock(job.stock)) ? stock : job.stock;
     const printer =
       useSelectedStock || bluetoothSelected
-        ? printerOnStock(profile, physicalStock)
+        ? thermalPrinterOnStock(profile, physicalStock)
         : profileForBatch(job.stock, job.spec);
     const doc = render(
       physicalStock,
@@ -788,7 +788,7 @@ export function ThermalStudio({
               unselectedPrinter={!destinationChosen}
               stock={stock}
               setStock={(value) => {
-                const next = printerOnStock(profile, value);
+                const next = thermalPrinterOnStock(profile, value);
                 setProfile(next);
                 setStock(value);
                 setLayout(stocksMatch(value, next.layout));
@@ -876,7 +876,7 @@ export function ThermalStudio({
             unselectedPrinter={!destinationChosen}
             stock={stock}
             setStock={(value) => {
-              const printer = printerOnStock(profile, value);
+              const printer = thermalPrinterOnStock(profile, value);
               setProfile(printer);
               setStock(value);
               setLayout(stocksMatch(value, printer.layout));

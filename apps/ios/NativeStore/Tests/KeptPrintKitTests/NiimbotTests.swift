@@ -25,7 +25,9 @@ final class NiimbotTests: XCTestCase {
             NiimbotPacket(0x84, [0, 0, 200]),
             NiimbotPacket(0x84, [0, 200, 1]),
         ])
-        XCTAssertThrowsError(try NiimbotPage(width: 568, height: 1, bitmap: Data()))
+        let fullHeadRow = Data(repeating: 0, count: 72)
+        XCTAssertNoThrow(try NiimbotPage(width: 576, height: 1, bitmap: fullHeadRow))
+        XCTAssertThrowsError(try NiimbotPage(width: 577, height: 1, bitmap: Data(repeating: 0, count: 73)))
         XCTAssertThrowsError(try NiimbotPage(width: 9, height: 1, bitmap: Data([0x80, 0x01])))
     }
 

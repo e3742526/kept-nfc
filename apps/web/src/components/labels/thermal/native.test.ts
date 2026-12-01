@@ -4,6 +4,7 @@ import { defaultPrinterProfile, MICRO_THERMAL_STOCK, type PrinterProfile } from 
 import { encode } from 'uqr';
 import { expect, it } from 'vitest';
 import {
+  calibrationDocument,
   DEFAULT_THERMAL_OPTIONS,
   type ThermalContent,
   type ThermalOptions,
@@ -31,6 +32,7 @@ type Case = {
   options?: Partial<ThermalOptions>;
   labels: ThermalContent[];
   niimbot?: boolean;
+  calibrationUrl?: string;
   code128?: string;
 };
 
@@ -58,6 +60,14 @@ const cases: Case[] = [
       { identifier: 'TOL-A09Z-0001', url: url('TOL-A09Z-0001'), name: 'Hammer', uhf: true },
       { identifier: 'TOL-A09Z-0002', url: url('TOL-A09Z-0002'), name: 'Level' },
     ],
+    niimbot: true,
+  },
+  {
+    name: 'b1pro-2x1-calibration',
+    stock: 'thermal_2x1in',
+    profile: niimbotProfile(device, 'thermal_2x1in'),
+    labels: [],
+    calibrationUrl: 'https://example.org/calibration',
     niimbot: true,
   },
   {
@@ -95,16 +105,18 @@ const cases: Case[] = [
 ];
 
 it.each(cases)('keeps the $name native fixture in step with the layout', (entry) => {
-  const doc = thermalDocument(
-    entry.stock,
-    entry.layout ?? 'single',
-    entry.profile,
-    { ...DEFAULT_THERMAL_OPTIONS, ...entry.options },
-    entry.labels,
-    encode,
-  );
+  const doc = entry.calibrationUrl
+    ? calibrationDocument(entry.stock, entry.profile, entry.calibrationUrl, encode)
+    : thermalDocument(
+        entry.stock,
+        entry.layout ?? 'single',
+        entry.profile,
+        { ...DEFAULT_THERMAL_OPTIONS, ...entry.options },
+        entry.labels,
+        encode,
+      );
   const fixture = {
-    qr: entry.labels.map((label) => label.url),
+    qr: entry.calibrationUrl ? [entry.calibrationUrl] : entry.labels.map((label) => label.url),
     ...(entry.code128 ? { code128: entry.code128 } : {}),
     document: nativeThermalDocument(doc),
     ...(entry.niimbot ? { niimbot: niimbotJob(entry.stock, doc, 1, doc.pages.length, 1, 3) } : {}),
