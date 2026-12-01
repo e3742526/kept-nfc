@@ -87,6 +87,7 @@ type PreparedJob = Prepared & {
   queue?: string | undefined;
   render: RenderLabel;
   printerId: string;
+  layoutError?: string | undefined;
 };
 
 function receiptKey(prepared: Prepared) {
@@ -167,14 +168,16 @@ export function ThermalStudio({
   const destinationChosen = !bluetooth || !!profile.id || systemSelected;
   const bluetoothSelected = profile.adapter === 'niimbot-b1-pro';
   const bluetoothId = bluetoothSelected ? profile.bluetoothId : undefined;
+  const selectedDocument = selected?.layoutError ? undefined : selected?.doc;
   const bluetoothReady = !!(
     bluetooth &&
     bluetoothId &&
     selected &&
     selected.printerId === profile.id &&
-    fitsNiimbotStock(selected.stock, selected.doc)
+    selectedDocument &&
+    fitsNiimbotStock(selected.stock, selectedDocument)
   );
-  const pageCount = selected?.doc.pages.length ?? 0;
+  const pageCount = selectedDocument?.pages.length ?? 0;
   const validPageRange =
     Number.isInteger(firstPage) &&
     Number.isInteger(lastPage) &&
@@ -185,7 +188,6 @@ export function ThermalStudio({
   const validCopies = Number.isInteger(copies) && copies >= 1 && copies <= NIIMBOT_COPY_LIMIT;
 
   const selectedJobId = selected?.kind === 'local' ? selected.job.id : undefined;
-  const selectedDocument = selected?.doc;
   const locationId = source.locationId;
   const newNumbered = source.kind === 'blank' && !batch;
   const seriesPrefix = mode === 'temporary' ? 'TMP' : prefix;
@@ -498,7 +500,8 @@ export function ThermalStudio({
     setStock(nextStock);
     setLayout(nextLayout);
     setPrinterReady(true);
-    if (!selected || selected.printerId === next.id) return;
+    if (!selected) return;
+    setPdf(null);
     try {
       // A prepared batch retains the labels and layout options it was created with.
       const doc = selected.render(nextStock, nextLayout, next);
@@ -508,11 +511,17 @@ export function ThermalStudio({
         stock: nextStock,
         queue: next.queue?.trim(),
         printerId: next.id,
+        layoutError: undefined,
       });
-      setFirstPage(1);
-      setLastPage(Math.min(doc.pages.length, NIIMBOT_PAGE_LIMIT));
+      if (selected.printerId !== next.id || selected.doc.pages.length !== doc.pages.length) {
+        setFirstPage(1);
+        setLastPage(Math.min(doc.pages.length, NIIMBOT_PAGE_LIMIT));
+      }
     } catch {
-      setProblem(t`The QR and complete identifier need more printable space.`);
+      setSelected({
+        ...selected,
+        layoutError: t`The QR and complete identifier need more printable space.`,
+      });
     }
   }
 
@@ -661,7 +670,13 @@ export function ThermalStudio({
   }
 
   async function print() {
-    if (!selected || !printerReady || !destinationChosen || selected.printerId !== profile.id)
+    if (
+      !selected ||
+      !selectedDocument ||
+      !printerReady ||
+      !destinationChosen ||
+      selected.printerId !== profile.id
+    )
       return;
     if (!(await outputAllowed())) return;
     if (
@@ -678,7 +693,7 @@ export function ThermalStudio({
       if (!bluetooth || !bluetoothId || !bluetoothReady || !validPageRange || !validCopies) return;
       const job = niimbotJob(
         selected.stock,
-        selected.doc,
+        selectedDocument,
         firstPage,
         lastPage,
         copies,
@@ -712,7 +727,7 @@ export function ThermalStudio({
     let state: PrintState;
     try {
       if (nativeOutput) {
-        const result = await nativeOutput(nativeThermalDocument(selected.doc), false);
+        const result = await nativeOutput(nativeThermalDocument(selectedDocument), false);
         state = result === 'cancelled' ? 'cancelled' : 'submitted';
       } else {
         window.print();
@@ -965,9 +980,14 @@ export function ThermalStudio({
           className="grid gap-3 rounded-lg border border-line p-3"
           aria-label={t`Prepared print job`}
         >
-          <ThermalPreview doc={selected.doc} />
+          {selectedDocument && <ThermalPreview doc={selectedDocument} />}
           {selected.kind === 'local' && <RegistrationStatus job={selected.job} />}
-          <DocumentWarnings doc={selected.doc} />
+          <DocumentWarnings doc={selectedDocument} />
+          {selected.layoutError && (
+            <Notice tone="warn">
+              <span role="alert">{selected.layoutError}</span>
+            </Notice>
+          )}
           {usesNativePrinter && (
             <div className="flex flex-wrap items-center gap-2">
               {destinationChosen && (
@@ -1027,13 +1047,15 @@ export function ThermalStudio({
                 )}
               </div>
             ) : (
-              <Notice tone="warn">
-                {!bluetooth ? (
-                  <Trans>Bluetooth printing is unavailable.</Trans>
-                ) : (
-                  <Trans>Prepare this job on a supported B1 Pro stock.</Trans>
-                )}
-              </Notice>
+              !selected.layoutError && (
+                <Notice tone="warn">
+                  {!bluetooth ? (
+                    <Trans>Bluetooth printing is unavailable.</Trans>
+                  ) : (
+                    <Trans>Prepare this job on a supported B1 Pro stock.</Trans>
+                  )}
+                </Notice>
+              )
             )
           ) : (
             destinationChosen && (
@@ -1052,6 +1074,7 @@ export function ThermalStudio({
                   isDisabled={
                     busy ||
                     !printerReady ||
+                    !selectedDocument ||
                     selected.printerId !== profile.id ||
                     (bluetoothSelected && (!bluetoothReady || !validPageRange || !validCopies))
                   }
@@ -1067,11 +1090,12 @@ export function ThermalStudio({
             )}
             {canOutput && (
               <PdfButton
-                isDisabled={busy || (!nativeOutput && !pdf)}
+                isDisabled={busy || !selectedDocument || (!nativeOutput && !pdf)}
                 onPress={() =>
                   void run(async () => {
-                    if (!selected || !(await outputAllowed())) return;
-                    if (nativeOutput) await nativeOutput(nativeThermalDocument(selected.doc), true);
+                    if (!selectedDocument || !(await outputAllowed())) return;
+                    if (nativeOutput)
+                      await nativeOutput(nativeThermalDocument(selectedDocument), true);
                     else if (pdf) await saveThermalPdf(pdf);
                   })
                 }
@@ -1160,9 +1184,11 @@ export function ThermalStudio({
                 )}
               </div>
             )}
-          {canOutput && !bluetoothSelected && !nativeOutput && canBrowserPrint() && (
-            <BrowserPrintPages doc={selected.doc} />
-          )}
+          {canOutput &&
+            selectedDocument &&
+            !bluetoothSelected &&
+            !nativeOutput &&
+            canBrowserPrint() && <BrowserPrintPages doc={selectedDocument} />}
         </section>
       )}
       {jobs.length > 0 && !batch && (
