@@ -56,6 +56,9 @@ and the [upgrade runbook](docs/runbooks/upgrade.md).
 - Set up the development database and run focused checks. [Contributor guide](CONTRIBUTING.md)
 - Follow inventory capture, sync, search, labels, and storage through the app. [Mermaid workflow diagrams](docs/IMPLEMENTATION_DIAGRAMS.md)
 - Find specifications, design references, and qualification records. [Documentation index](docs/README.md)
+- Run the checkout-only **experimental UHF RFID simulator** and review Intel RSP H3000
+  commissioning requirements. Reader integration is inactive in SheepKeep.
+  [UHF RFID staging](docs/rfid/README.md)
 
 ## Repository layout
 

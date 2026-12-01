@@ -46,7 +46,12 @@ vi.mock('./open', () => {
       notices: async () => open.notices,
       setMeta: open.setMeta,
     },
-    engine: { getStatus: () => status, subscribe: () => () => {} },
+    engine: {
+      start: async () => {},
+      stop: () => {},
+      getStatus: () => status,
+      subscribe: () => () => {},
+    },
   } as unknown as Offline;
   open.loadOffline.mockImplementation(async () => offline);
   return {

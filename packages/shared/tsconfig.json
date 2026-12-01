@@ -2,7 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "types": ["node"]
+    "types": ["node"],
+    "rewriteRelativeImportExtensions": true
   },
-  "include": ["src", "vitest.config.ts"]
+  "include": ["src", "experimental", "vitest.config.ts"]
 }
