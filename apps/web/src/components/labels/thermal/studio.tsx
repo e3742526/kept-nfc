@@ -15,7 +15,7 @@ import {
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { liveQuery } from 'dexie';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CreateLabelBatchBody, LabelBatch, LabelCellContent } from '@/api/capture/types';
 import { isApiError } from '@/api/client';
 import { ErrorState, Notice, useErrorText } from '@/components/page';
@@ -71,12 +71,23 @@ const initialStock = COMPACT_THERMAL_STOCK;
 const stocksMatch = (stock: string, layout: ThermalLayout) =>
   stock === 'thermal_4x6in' ? layout : 'single';
 
-type Prepared = { queue?: string | undefined; stock?: string } & (
+type RenderLabel = (
+  stock: string,
+  layout: ThermalLayout,
+  profile: PrinterProfile,
+) => ThermalDocument;
+
+type Prepared =
   | { kind: 'calibration'; doc: ThermalDocument }
   | { kind: 'cached'; doc: ThermalDocument; label: LabelCellContent }
   | { kind: 'local'; job: PrintManifest; doc: ThermalDocument }
-  | { kind: 'server'; batch: LabelBatch; doc: ThermalDocument }
-);
+  | { kind: 'server'; batch: LabelBatch; doc: ThermalDocument };
+type PreparedJob = Prepared & {
+  stock: string;
+  queue?: string | undefined;
+  render: RenderLabel;
+  printerId: string;
+};
 
 function receiptKey(prepared: Prepared) {
   if (prepared.kind === 'server') return `batch:${prepared.batch.id}`;
@@ -118,9 +129,13 @@ export function ThermalStudio({
   const confirmDialog = useConfirm();
   const encode = useQrEncoder();
   const online = useOnline();
+  const hasNativeOutput = !!nativeOutput;
+  const usesNativePrinter = !!bluetooth || hasNativeOutput;
   const [address, setAddress] = useState('');
   const [profile, setProfile] = useState(defaultPrinterProfile);
   const [profiles, setProfiles] = useState<PrinterProfile[]>([]);
+  const [systemSelected, setSystemSelected] = useState(false);
+  const [printerReady, setPrinterReady] = useState(!usesNativePrinter);
   const [stock, setStock] = useState(reprintStock ?? batch?.stock ?? initialStock);
   const [layout, setLayout] = useState(() =>
     stocksMatch(stock, batch?.thermal?.layout ?? 'single'),
@@ -136,7 +151,7 @@ export function ThermalStudio({
   );
   const [previewRetry, setPreviewRetry] = useState(0);
   const [jobs, setJobs] = useState<PrintManifest[]>([]);
-  const [selected, setSelected] = useState<Prepared | null>(null);
+  const [selected, setSelected] = useState<PreparedJob | null>(null);
   const [pdf, setPdf] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [attempt, setAttempt] = useState<PrintState | null>(null);
   const [outputNotRecorded, setOutputNotRecorded] = useState(false);
@@ -149,11 +164,14 @@ export function ThermalStudio({
   const [lastPage, setLastPage] = useState(1);
   const [copies, setCopies] = useState(1);
   const [reported, setReported] = useState<number>();
-  const bluetoothId =
-    bluetooth && profile.adapter === 'niimbot-b1-pro' ? profile.bluetoothId : undefined;
+  const destinationChosen = !bluetooth || !!profile.id || systemSelected;
+  const bluetoothSelected = profile.adapter === 'niimbot-b1-pro';
+  const bluetoothId = bluetoothSelected ? profile.bluetoothId : undefined;
   const bluetoothReady = !!(
+    bluetooth &&
     bluetoothId &&
-    selected?.stock &&
+    selected &&
+    selected.printerId === profile.id &&
     fitsNiimbotStock(selected.stock, selected.doc)
   );
   const pageCount = selected?.doc.pages.length ?? 0;
@@ -182,6 +200,7 @@ export function ThermalStudio({
     [bluetooth],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: language changes must preserve the current destination.
   useEffect(() => {
     let active = true;
     void printStore.preferences
@@ -192,21 +211,23 @@ export function ThermalStudio({
           setProfiles(row.profiles);
           if (row.address) setAddress((current) => current || row.address || '');
         }
+        setPrinterReady(true);
+        setSystemSelected(row?.systemSelected === true);
         const saved = row?.profiles.find(
-          (item) => item.id === row.profileId && (item.adapter !== 'niimbot-b1-pro' || bluetooth),
+          (item) =>
+            item.id === row.profileId && (item.adapter !== 'niimbot-b1-pro' || usesNativePrinter),
         );
-        if (reprintStock) {
-          if (saved && (saved.adapter !== 'niimbot-b1-pro' || isNiimbotStock(reprintStock))) {
-            setProfile(printerOnStock(saved, reprintStock));
-          }
+        if (saved?.adapter === 'niimbot-b1-pro') {
+          const requestedStock = reprintStock ?? batch?.stock ?? row?.stock;
+          const nextStock =
+            requestedStock && isNiimbotStock(requestedStock) ? requestedStock : saved.stock;
+          setProfile(printerOnStock(saved, nextStock));
+          setStock(nextStock);
+          setLayout('single');
+        } else if (reprintStock) {
+          if (saved) setProfile(printerOnStock(saved, reprintStock));
         } else if (batch?.thermal) {
           const rendering = profileForBatch(batch.stock, batch.thermal);
-          if (saved?.adapter === 'niimbot-b1-pro') {
-            setProfile(
-              isNiimbotStock(batch.stock) ? printerOnStock(saved, batch.stock) : rendering,
-            );
-            return;
-          }
           setProfile(
             saved
               ? { ...saved, ...rendering, id: saved.id, name: saved.name, media: saved.media }
@@ -223,7 +244,9 @@ export function ThermalStudio({
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setProblem(t`Could not load printer settings.`);
+      });
     void api
       .address()
       .then(knownLabelAddress)
@@ -245,7 +268,7 @@ export function ThermalStudio({
     return () => {
       active = false;
     };
-  }, [api, owner, batch, reprintStock, bluetooth]);
+  }, [api, owner, batch, reprintStock, usesNativePrinter]);
 
   useEffect(() => {
     let active = true;
@@ -379,7 +402,7 @@ export function ThermalStudio({
   ]);
 
   // The iPhone app draws its own PDF from the document, so only the web renders one here.
-  const nativePdf = !!nativeOutput;
+  const nativePdf = hasNativeOutput;
   useEffect(() => {
     const controller = new AbortController();
     setPdf(null);
@@ -395,11 +418,17 @@ export function ThermalStudio({
     return () => controller.abort();
   }, [selectedDocument, nativePdf, t]);
 
-  const show = async (prepared: Prepared, physicalStock = stock) => {
+  const show = async (prepared: Prepared, render: RenderLabel, physicalStock = stock) => {
     const key = receiptKey(prepared);
     const latest = bluetooth && key ? await printStore.receipts.get([owner, key]) : undefined;
     setPdf(null);
-    setSelected({ ...prepared, stock: physicalStock, queue: profile.queue?.trim() });
+    setSelected({
+      ...prepared,
+      stock: physicalStock,
+      queue: profile.queue?.trim(),
+      render,
+      printerId: profile.id,
+    });
     setAttempt(observedAttempt(latest?.state));
     setOutputNotRecorded(false);
     setConfirmed(false);
@@ -427,50 +456,100 @@ export function ThermalStudio({
     }
   }
 
-  async function remember(saved?: PrinterProfile, physicalStock = stock) {
-    await printStore.transaction('rw', printStore.preferences, async () => {
-      const prior = await printStore.preferences.get(owner);
-      const list = prior?.profiles ?? [];
-      // Preparing a job with a different output should not replace the saved Bluetooth default.
-      if (
-        !saved &&
-        prior?.profileId !== profile.id &&
-        list.some((item) => item.id === prior?.profileId && item.adapter === 'niimbot-b1-pro')
-      )
-        return;
-      const next = saved ? [...list.filter((item) => item.id !== saved.id), saved] : list;
-      await printStore.preferences.put({
-        owner,
-        stock: physicalStock,
-        profileId: saved?.id ?? profile.id,
-        profiles: next,
-        address: address || prior?.address,
+  async function remember(saved?: PrinterProfile, physicalStock = stock, chosenId?: string) {
+    const profilesAfterSave = await printStore.transaction(
+      'rw',
+      printStore.preferences,
+      async () => {
+        const prior = await printStore.preferences.get(owner);
+        const list = prior?.profiles ?? [];
+        // Preparing a job with a different output should not replace the saved Bluetooth default.
+        if (
+          !saved &&
+          chosenId === undefined &&
+          prior?.profileId !== profile.id &&
+          list.some((item) => item.id === prior?.profileId && item.adapter === 'niimbot-b1-pro')
+        )
+          return;
+        const next = saved ? [...list.filter((item) => item.id !== saved.id), saved] : list;
+        await printStore.preferences.put({
+          owner,
+          stock: physicalStock,
+          profileId: chosenId ?? saved?.id ?? profile.id,
+          systemSelected:
+            chosenId === '' || (chosenId === undefined && !saved && prior?.systemSelected === true),
+          profiles: next,
+          address: address || prior?.address,
+        });
+        return next;
+      },
+    );
+    if (saved && profilesAfterSave) {
+      setProfiles(profilesAfterSave);
+      applyDestination(saved, physicalStock);
+    }
+  }
+
+  function applyDestination(printer: PrinterProfile, nextStock: string) {
+    const next = printerOnStock(printer, nextStock);
+    const nextLayout = stocksMatch(nextStock, next.layout);
+    setProfile(next);
+    setSystemSelected(!next.id);
+    setStock(nextStock);
+    setLayout(nextLayout);
+    setPrinterReady(true);
+    if (!selected || selected.printerId === next.id) return;
+    try {
+      // A prepared batch retains the labels and layout options it was created with.
+      const doc = selected.render(nextStock, nextLayout, next);
+      setSelected({
+        ...selected,
+        doc,
+        stock: nextStock,
+        queue: next.queue?.trim(),
+        printerId: next.id,
       });
-      if (saved) {
-        setProfiles(next);
-        setProfile(saved);
-      }
-    });
+      setFirstPage(1);
+      setLastPage(Math.min(doc.pages.length, NIIMBOT_PAGE_LIMIT));
+    } catch {
+      setProblem(t`The QR and complete identifier need more printable space.`);
+    }
+  }
+
+  function destinationStock(printer: PrinterProfile) {
+    if (printer.adapter === 'niimbot-b1-pro') {
+      const requestedStock = selected?.stock ?? stock;
+      return isNiimbotStock(requestedStock) ? requestedStock : printer.stock;
+    }
+    return printer.id ? printer.stock : (selected?.stock ?? stock);
   }
 
   function restore(id: string) {
-    const saved = profiles.find((entry) => entry.id === id) ?? defaultPrinterProfile();
-    const next = printerOnStock(saved, saved.stock);
-    setProfile(next);
-    setStock(next.stock);
-    setLayout(stocksMatch(next.stock, next.layout));
+    const printer = profiles.find((entry) => entry.id === id) ?? defaultPrinterProfile();
+    const nextStock = destinationStock(printer);
+    void run(async () => {
+      await remember(undefined, nextStock, printer.id);
+      applyDestination(printer, nextStock);
+    });
   }
 
-  function applyPrinterSettings(next: PrinterProfile[], selected?: PrinterProfile) {
+  function applyPrinterSettings(next: PrinterProfile[], selectedPrinter?: PrinterProfile) {
     setProfiles(next);
-    if (selected) {
-      const nextStock = isNiimbotStock(stock) ? stock : selected.stock;
-      setProfile(printerOnStock(selected, nextStock));
-      setStock(nextStock);
-      setLayout('single');
-    } else if (bluetoothId && !next.some((item) => item.id === profile.id)) {
-      setProfile(printerOnStock(defaultPrinterProfile(), stock));
+    if (selectedPrinter) {
+      applyDestination(selectedPrinter, destinationStock(selectedPrinter));
+    } else if (bluetoothSelected && !next.some((item) => item.id === profile.id)) {
+      applyDestination(defaultPrinterProfile(), stock);
+      setSystemSelected(false);
     }
+  }
+
+  function labelRenderer(
+    labels: ReturnType<typeof batchLabels>,
+    qr: NonNullable<typeof encode>,
+    settings = options,
+  ): RenderLabel {
+    return (stock, layout, profile) =>
+      thermalDocument(stock, layout, profile, settings, labels, qr);
   }
 
   async function prepare() {
@@ -493,53 +572,48 @@ export function ThermalStudio({
         count,
       );
       setJobs((old) => [job, ...old]);
-      const doc = thermalDocument(stock, layout, profile, options, manifestLabels(job), encode);
+      const render = labelRenderer(manifestLabels(job), encode);
+      const doc = render(stock, layout, profile);
       if (online) job = await syncPrintManifest(job, api);
       setJobs((old) => old.map((row) => (row.id === job.id ? job : row)));
-      await show({ kind: 'local', doc, job });
+      await show({ kind: 'local', doc, job }, render);
       return;
     }
     if (offlineLabel) {
-      const doc = thermalDocument(
-        stock,
-        layout,
-        profile,
-        options,
-        batchLabels({ labels: [offlineLabel] }),
-        encode,
+      const render = labelRenderer(batchLabels({ labels: [offlineLabel] }), encode);
+      await show(
+        { kind: 'cached', doc: render(stock, layout, profile), label: offlineLabel },
+        render,
       );
-      await show({ kind: 'cached', doc, label: offlineLabel });
       return;
     }
     const ready = batch ?? (await api.create({ ...source, stock, thermal: settings })).batch;
-    const doc = thermalDocument(
-      stock,
-      layout,
-      profile,
-      options,
-      batchLabels({
-        labels: ready.labels,
-        category: settings.category,
-        contents: settings.contents,
-      }),
-      encode,
-    );
-    await show({ kind: 'server', doc, batch: ready });
+    const contents = batchLabels({
+      labels: ready.labels,
+      category: settings.category,
+      contents: settings.contents,
+    });
+    const render = labelRenderer(contents, encode);
+    await show({ kind: 'server', doc: render(stock, layout, profile), batch: ready }, render);
     onSaved?.(ready);
   }
 
   async function openJob(job: PrintManifest, useSelectedStock = false) {
     if (!encode) return;
     job = (await printStore.jobs.get(job.id)) ?? { ...job, registration: 'blocked' };
-    const doc = thermalDocument(
-      useSelectedStock ? stock : job.stock,
-      useSelectedStock ? layout : job.spec.layout,
-      useSelectedStock ? profile : profileForBatch(job.stock, job.spec),
-      job.spec.options,
-      manifestLabels(job),
-      encode,
+    const render = labelRenderer(manifestLabels(job), encode, job.spec.options);
+    const physicalStock =
+      useSelectedStock || (bluetoothSelected && !isNiimbotStock(job.stock)) ? stock : job.stock;
+    const printer =
+      useSelectedStock || bluetoothSelected
+        ? printerOnStock(profile, physicalStock)
+        : profileForBatch(job.stock, job.spec);
+    const doc = render(
+      physicalStock,
+      useSelectedStock ? layout : stocksMatch(physicalStock, printer.layout),
+      printer,
     );
-    await show({ kind: 'local', doc, job }, useSelectedStock ? stock : job.stock);
+    await show({ kind: 'local', doc, job }, render, physicalStock);
     setAttempt(observedAttempt(job.prints.at(-1)?.state));
   }
 
@@ -587,7 +661,8 @@ export function ThermalStudio({
   }
 
   async function print() {
-    if (!selected) return;
+    if (!selected || !printerReady || !destinationChosen || selected.printerId !== profile.id)
+      return;
     if (!(await outputAllowed())) return;
     if (
       (outputNotRecorded || attempt === 'uncertain' || attempt === 'partial') &&
@@ -599,8 +674,8 @@ export function ThermalStudio({
     )
       return;
 
-    if (bluetooth && bluetoothId && selected.stock) {
-      if (!bluetoothReady || !validPageRange || !validCopies) return;
+    if (bluetoothSelected) {
+      if (!bluetooth || !bluetoothId || !bluetoothReady || !validPageRange || !validCopies) return;
       const job = niimbotJob(
         selected.stock,
         selected.doc,
@@ -629,7 +704,8 @@ export function ThermalStudio({
       } finally {
         bluetoothActive.current = false;
       }
-      if (await recordOutput(state)) setProblem(printerError);
+      await recordOutput(state);
+      setProblem(printerError);
       return;
     }
 
@@ -674,6 +750,66 @@ export function ThermalStudio({
     !!selected &&
     (selected.kind !== 'local' || ['registered', 'pending'].includes(selected.job.registration));
   const queue = selected?.queue;
+
+  const printerSettings = (label: ReactNode) => (
+    <DialogTrigger>
+      <Button variant="secondary" isDisabled={busy} className="justify-self-start">
+        {label}
+      </Button>
+      <Modal>
+        <Dialog title={<Trans>Printer settings</Trans>}>
+          <div className="grid gap-4">
+            {bluetooth && (
+              <NiimbotSettings
+                owner={owner}
+                output={bluetooth}
+                selectedProfileId={profile.id}
+                stock={stock}
+                onChange={applyPrinterSettings}
+              />
+            )}
+            <ThermalSettings
+              mode="printer"
+              unselectedPrinter={!destinationChosen}
+              stock={stock}
+              setStock={(value) => {
+                const next = printerOnStock(profile, value);
+                setProfile(next);
+                setStock(value);
+                setLayout(stocksMatch(value, next.layout));
+              }}
+              layout={layout}
+              setLayout={setLayout}
+              profile={profile}
+              setProfile={setProfile}
+              profiles={profiles.filter(
+                (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
+              )}
+              selectProfile={restore}
+              saveProfile={() =>
+                void run(async () => {
+                  ThermalBatchSpecSchema.parse(spec);
+                  await remember(
+                    savePrinterStock(
+                      {
+                        ...profile,
+                        id: profile.id || crypto.randomUUID(),
+                        name: profile.name.trim(),
+                      },
+                      stock,
+                      layout,
+                    ),
+                  );
+                })
+              }
+              options={options}
+              setOptions={setOptions}
+            />
+          </div>
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
+  );
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -721,63 +857,8 @@ export function ThermalStudio({
             </p>
           )}
           <ThermalSettings
-            printerSettings={
-              <DialogTrigger>
-                <Button variant="secondary" isDisabled={busy} className="justify-self-start">
-                  <Trans>Printer settings</Trans>
-                </Button>
-                <Modal>
-                  <Dialog title={<Trans>Printer settings</Trans>}>
-                    <div className="grid gap-4">
-                      {bluetooth && (
-                        <NiimbotSettings
-                          owner={owner}
-                          output={bluetooth}
-                          stock={stock}
-                          onChange={applyPrinterSettings}
-                        />
-                      )}
-                      <ThermalSettings
-                        mode="printer"
-                        stock={stock}
-                        setStock={(value) => {
-                          const next = printerOnStock(profile, value);
-                          setProfile(next);
-                          setStock(value);
-                          setLayout(stocksMatch(value, next.layout));
-                        }}
-                        layout={layout}
-                        setLayout={setLayout}
-                        profile={profile}
-                        setProfile={setProfile}
-                        profiles={profiles.filter(
-                          (entry) => bluetooth || entry.adapter !== 'niimbot-b1-pro',
-                        )}
-                        selectProfile={restore}
-                        saveProfile={() =>
-                          void run(async () => {
-                            ThermalBatchSpecSchema.parse(spec);
-                            await remember(
-                              savePrinterStock(
-                                {
-                                  ...profile,
-                                  id: profile.id || crypto.randomUUID(),
-                                  name: profile.name.trim(),
-                                },
-                                stock,
-                                layout,
-                              ),
-                            );
-                          })
-                        }
-                        options={options}
-                        setOptions={setOptions}
-                      />
-                    </div>
-                  </Dialog>
-                </Modal>
-              </DialogTrigger>
-            }
+            printerSettings={printerSettings(<Trans>Printer settings</Trans>)}
+            unselectedPrinter={!destinationChosen}
             stock={stock}
             setStock={(value) => {
               const printer = printerOnStock(profile, value);
@@ -789,7 +870,9 @@ export function ThermalStudio({
             setLayout={setLayout}
             profile={profile}
             setProfile={setProfile}
-            profiles={profiles.filter((entry) => bluetooth || entry.adapter !== 'niimbot-b1-pro')}
+            profiles={profiles.filter(
+              (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
+            )}
             selectProfile={restore}
             saveProfile={() =>
               void run(async () => {
@@ -852,24 +935,22 @@ export function ThermalStudio({
             </Notice>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button isPending={busy} isDisabled={!canPrepare} onPress={() => void run(prepare)}>
+            <Button
+              isPending={busy}
+              isDisabled={!printerReady || !canPrepare}
+              onPress={() => void run(prepare)}
+            >
               <Trans>Prepare labels</Trans>
             </Button>
             <Button
               variant="secondary"
-              isDisabled={!encode || busy}
+              isDisabled={!printerReady || !encode || busy}
               onPress={() =>
                 void run(async () => {
-                  if (encode)
-                    await show({
-                      kind: 'calibration',
-                      doc: calibrationDocument(
-                        stock,
-                        profile,
-                        'https://example.org/calibration',
-                        encode,
-                      ),
-                    });
+                  if (!encode) return;
+                  const render: RenderLabel = (stock, _layout, profile) =>
+                    calibrationDocument(stock, profile, 'https://example.org/calibration', encode);
+                  await show({ kind: 'calibration', doc: render(stock, layout, profile) }, render);
                 })
               }
             >
@@ -887,12 +968,22 @@ export function ThermalStudio({
           <ThermalPreview doc={selected.doc} />
           {selected.kind === 'local' && <RegistrationStatus job={selected.job} />}
           <DocumentWarnings doc={selected.doc} />
-          {queue && !bluetoothId && (
+          {usesNativePrinter && (
+            <div className="flex flex-wrap items-center gap-2">
+              {destinationChosen && (
+                <span>
+                  {profile.name ? <bdi>{profile.name}</bdi> : <Trans>System print dialog</Trans>}
+                </span>
+              )}
+              {printerSettings(<Trans>Select printer</Trans>)}
+            </div>
+          )}
+          {queue && !bluetoothSelected && (
             <p className="m-0">
               <Trans>Choose {queue} in the print dialog.</Trans>
             </p>
           )}
-          {bluetoothId ? (
+          {bluetoothSelected ? (
             bluetoothReady ? (
               <div className="grid gap-2">
                 <p className="m-0 text-small text-ink-2">
@@ -937,27 +1028,38 @@ export function ThermalStudio({
               </div>
             ) : (
               <Notice tone="warn">
-                <Trans>Prepare this job on a supported B1 Pro stock.</Trans>
+                {!bluetooth ? (
+                  <Trans>Bluetooth printing is unavailable.</Trans>
+                ) : (
+                  <Trans>Prepare this job on a supported B1 Pro stock.</Trans>
+                )}
               </Notice>
             )
           ) : (
-            <p className="m-0 text-small text-ink-2">
-              <Trans>
-                Use the matching paper size, actual size (100%), and no headers or footers.
-              </Trans>
-            </p>
+            destinationChosen && (
+              <p className="m-0 text-small text-ink-2">
+                <Trans>
+                  Use the matching paper size, actual size (100%), and no headers or footers.
+                </Trans>
+              </p>
+            )
           )}
           <div className="flex flex-wrap gap-2">
-            {canOutput && (bluetoothId || nativeOutput || canBrowserPrint()) && (
-              <Button
-                isDisabled={
-                  busy || (bluetoothId ? !bluetoothReady || !validPageRange || !validCopies : false)
-                }
-                onPress={() => void run(print)}
-              >
-                {bluetoothId ? <Trans>Print on B1 Pro</Trans> : <Trans>Print</Trans>}
-              </Button>
-            )}
+            {canOutput &&
+              destinationChosen &&
+              (bluetoothSelected || nativeOutput || canBrowserPrint()) && (
+                <Button
+                  isDisabled={
+                    busy ||
+                    !printerReady ||
+                    selected.printerId !== profile.id ||
+                    (bluetoothSelected && (!bluetoothReady || !validPageRange || !validCopies))
+                  }
+                  onPress={() => void run(print)}
+                >
+                  {bluetoothSelected ? <Trans>Print on B1 Pro</Trans> : <Trans>Print</Trans>}
+                </Button>
+              )}
             {attempt === 'connecting' && busy && bluetooth && (
               <Button variant="secondary" onPress={() => void bluetooth.cancel().catch(() => {})}>
                 <Trans>Cancel print</Trans>
@@ -1058,7 +1160,7 @@ export function ThermalStudio({
                 )}
               </div>
             )}
-          {canOutput && !nativeOutput && canBrowserPrint() && (
+          {canOutput && !bluetoothSelected && !nativeOutput && canBrowserPrint() && (
             <BrowserPrintPages doc={selected.doc} />
           )}
         </section>
@@ -1086,7 +1188,7 @@ export function ThermalStudio({
                   {job.registration !== 'collision' && (
                     <Button
                       variant="secondary"
-                      isDisabled={!encode || busy}
+                      isDisabled={!printerReady || !encode || busy}
                       onPress={() => void run(async () => openJob(job))}
                     >
                       <Trans>Open batch for reprint</Trans>
@@ -1096,7 +1198,7 @@ export function ThermalStudio({
                     job.registration !== 'collision' && (
                       <Button
                         variant="secondary"
-                        isDisabled={!encode || busy}
+                        isDisabled={!printerReady || !encode || busy}
                         onPress={() => void run(async () => openJob(job, true))}
                       >
                         <Trans>Reprint on selected stock</Trans>
@@ -1125,7 +1227,11 @@ export function ThermalStudio({
           api={api}
         />
       )}
-      {problem && <Notice tone="danger">{problem}</Notice>}
+      {problem && (
+        <Notice tone="danger">
+          <span role="alert">{problem}</span>
+        </Notice>
+      )}
     </div>
   );
 }

@@ -252,3 +252,106 @@ it('saves a printer profile and calibration from printer settings', async () => 
     ),
   );
 });
+
+it('selects a discovered printer from a prepared job and sends the same labels only over BLE', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const owner = 'niimbot-select-after-prepare';
+  const device = { id: '075A6BA9-D3C0-4D44-B28D-466C4DB21040', name: 'B1-5678' };
+  const bluetooth = {
+    discover: vi.fn(async () => [device]),
+    identify: vi.fn(async () => ({ modelId: 4097, dpi: 300 })),
+    print: vi.fn().mockRejectedValue({ code: 'niimbot_disconnected' }),
+    cancel: vi.fn(),
+  } satisfies NiimbotOutput;
+  const nativeOutput = vi.fn().mockResolvedValue('submitted');
+  const api = {
+    address: vi.fn(async () => 'https://labels.example.org'),
+    preview: vi.fn(),
+    create: vi.fn(),
+    replace: vi.fn(),
+    registerTag: vi.fn(),
+    confirm: vi.fn(),
+  } satisfies PrintApi;
+  const source = { kind: 'blank', locationId: '4f12b285-9dcf-4e3c-b6b4-5e545278f26a' } as const;
+  const editor = (output?: NiimbotOutput) => (
+    <I18nProvider i18n={i18n}>
+      <ConfirmProvider>
+        <ThermalStudio
+          owner={owner}
+          source={source}
+          api={api}
+          bluetooth={output}
+          nativeOutput={nativeOutput}
+        />
+      </ConfirmProvider>
+    </I18nProvider>
+  );
+  const view = render(editor(bluetooth));
+  const user = userEvent.setup();
+  const prepare = screen.getByRole('button', { name: 'Prepare labels' });
+  await waitFor(() => expect(prepare).toBeEnabled());
+  await user.click(prepare);
+  const job = await screen.findByRole('region', { name: 'Prepared print job' });
+  expect(within(job).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+  await user.click(within(job).getByRole('button', { name: 'Select printer' }));
+  const selector = await screen.findByRole('dialog', { name: 'Printer settings' });
+
+  await user.click(within(selector).getByRole('button', { name: 'Find nearby printers' }));
+  const nearby = await within(selector).findByRole('button', { name: device.name });
+  expect(bluetooth.discover).toHaveBeenCalledExactlyOnceWith(false);
+  expect(bluetooth.identify).not.toHaveBeenCalled();
+  expect(bluetooth.print).not.toHaveBeenCalled();
+
+  await user.click(nearby);
+  expect(await within(selector).findByText(/B1 Pro verified at 300 DPI/)).toBeVisible();
+  expect(bluetooth.identify).toHaveBeenCalledExactlyOnceWith(device.id);
+  expect(bluetooth.print).not.toHaveBeenCalled();
+  expect(await printStore.preferences.get(owner)).toMatchObject({
+    profileId: `niimbot:${device.id}`,
+  });
+
+  await user.click(within(selector).getByRole('button', { name: 'Close' }));
+  await user.click(within(job).getByRole('button', { name: 'Print on B1 Pro' }));
+  expect(await screen.findByText(/Could not communicate with the printer/)).toBeVisible();
+  expect(bluetooth.print).toHaveBeenCalledExactlyOnceWith(
+    device.id,
+    expect.objectContaining({ width: 567, height: 236, pages: [expect.any(Object)] }),
+    expect.any(Function),
+  );
+  expect(nativeOutput).not.toHaveBeenCalled();
+  const manifests = await printStore.jobs
+    .where('[owner+locationId]')
+    .equals([owner, source.locationId])
+    .toArray();
+  expect(manifests).toHaveLength(1);
+  expect(manifests[0]?.prints.at(-1)?.state).toBe('failed');
+
+  view.unmount();
+  const reopenedView = render(editor(bluetooth));
+  await user.click(await screen.findByRole('button', { name: 'Open batch for reprint' }));
+  const reopened = await screen.findByRole('button', { name: 'Print on B1 Pro' });
+  await waitFor(() => expect(reopened).toBeEnabled());
+  expect(bluetooth.discover).toHaveBeenCalledTimes(1);
+
+  reopenedView.rerender(editor());
+  expect(await screen.findByText('Bluetooth printing is unavailable.')).toBeVisible();
+  expect(reopened).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+  expect(nativeOutput).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Export PDF' }));
+  await waitFor(() =>
+    expect(nativeOutput).toHaveBeenCalledExactlyOnceWith(expect.any(Object), true),
+  );
+  reopenedView.rerender(editor(bluetooth));
+  await user.click(screen.getByRole('button', { name: 'Select printer' }));
+  const reopenedSelector = await screen.findByRole('dialog', { name: 'Printer settings' });
+  await user.click(within(reopenedSelector).getByRole('button', { name: /Printer profile$/ }));
+  await user.click(await screen.findByRole('option', { name: 'System print dialog' }));
+  await waitFor(async () =>
+    expect(await printStore.preferences.get(owner)).toMatchObject({ profileId: '' }),
+  );
+  await user.click(within(reopenedSelector).getByRole('button', { name: 'Close' }));
+  await user.click(screen.getByRole('button', { name: 'Print' }));
+  await waitFor(() => expect(nativeOutput).toHaveBeenLastCalledWith(expect.any(Object), false));
+  expect(bluetooth.print).toHaveBeenCalledTimes(1);
+});

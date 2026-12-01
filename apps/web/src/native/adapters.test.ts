@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import type { NiimbotProgress } from '@/components/labels/thermal/niimbot';
 import { capacitorAdapters } from './adapters';
 import { type Connection, native } from './bridge';
 
@@ -11,6 +12,8 @@ vi.mock('./bridge', async (importOriginal) => ({
     assistantPhotoTurn: vi.fn(),
     uploadVisualQuery: vi.fn(),
     addListener: vi.fn(),
+    discoverNiimbot: vi.fn(),
+    identifyNiimbot: vi.fn(),
     cancelNiimbot: vi.fn(),
     printNiimbot: vi.fn(),
   },
@@ -81,6 +84,28 @@ it('parses the body of native photo details and propagates HTTP errors', async (
   ).rejects.toMatchObject({ status: 403 });
 });
 
+it('discovers nearby printers through the scoped native scan', async () => {
+  const devices = [{ id: 'printer-id', name: 'B1-5678' }];
+  vi.mocked(native.discoverNiimbot).mockResolvedValue({ devices });
+  await expect(capacitorAdapters.niimbot?.(connection).discover(false)).resolves.toEqual(devices);
+  expect(native.discoverNiimbot).toHaveBeenCalledExactlyOnceWith({
+    context: connection.id,
+    showOtherDevices: false,
+  });
+});
+
+it('connects and reads the hardware identity through the native bridge', async () => {
+  const identity = { modelId: 4097, dpi: 300, protocolGeneration: 5 };
+  vi.mocked(native.identifyNiimbot).mockResolvedValue(identity);
+  await expect(capacitorAdapters.niimbot?.(connection).identify('printer-id')).resolves.toEqual(
+    identity,
+  );
+  expect(native.identifyNiimbot).toHaveBeenCalledExactlyOnceWith({
+    context: connection.id,
+    deviceId: 'printer-id',
+  });
+});
+
 it('cancels a print before dispatch when its progress listener is still being installed', async () => {
   const output = capacitorAdapters.niimbot?.(connection);
   const listener = Promise.withResolvers<Awaited<ReturnType<typeof native.addListener>>>();
@@ -96,6 +121,42 @@ it('cancels a print before dispatch when its progress listener is still being in
   listener.resolve({ remove });
   await expect(result).resolves.toEqual({ state: 'cancelled', completed: 0 });
   expect(native.printNiimbot).not.toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledOnce();
+});
+
+it('submits dot pages to the BLE bridge and reports progress from that job', async () => {
+  const job = {
+    width: 567,
+    height: 236,
+    pages: [{ ink: [1, 2, 3, 4], text: [] }],
+    copies: 2,
+    density: 3,
+  };
+  const progress = vi.fn();
+  const remove = vi.fn(async () => {});
+  let notify: ((event: NiimbotProgress & { jobId?: string }) => void) | undefined;
+  vi.mocked(native.addListener).mockImplementationOnce(async (_event, listener) => {
+    notify = listener;
+    return { remove };
+  });
+  vi.mocked(native.printNiimbot).mockImplementationOnce(async ({ jobId }) => {
+    notify?.({ jobId: 'other-job', completed: 1, total: 2 });
+    notify?.({ jobId, completed: 2, total: 2 });
+    return { state: 'completed', completed: 2 };
+  });
+  await expect(
+    capacitorAdapters.niimbot?.(connection).print('printer-id', job, progress),
+  ).resolves.toEqual({
+    state: 'completed',
+    completed: 2,
+  });
+  expect(native.printNiimbot).toHaveBeenCalledWith({
+    ...job,
+    context: connection.id,
+    deviceId: 'printer-id',
+    jobId: expect.any(String),
+  });
+  expect(progress).toHaveBeenCalledExactlyOnceWith({ completed: 2, total: 2 });
   expect(remove).toHaveBeenCalledOnce();
 });
 

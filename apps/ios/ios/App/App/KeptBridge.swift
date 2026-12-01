@@ -1412,7 +1412,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             else { throw KeptNativeError.invalidRequest }
             let info = try await self.niimbot.identify(id)
             guard try KeptKeychain.read() == connection else { throw KeptNativeError.missingSession }
-            var result: JSObject = ["modelId": info.modelId]
+            var result: JSObject = ["modelId": info.modelId, "dpi": info.dpi]
             if let generation = info.protocolGeneration { result["protocolGeneration"] = generation }
             if let firmware = info.firmware { result["firmware"] = firmware }
             if let lidOpen = info.lidOpen { result["lidOpen"] = lidOpen }

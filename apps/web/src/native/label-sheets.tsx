@@ -204,7 +204,8 @@ export function LabelSheets({
         request={queue}
         scanLabel={{ read: scanQueueTarget, disabled: !online }}
         printerSettings={
-          bluetooth && (
+          bluetooth &&
+          !thermal && (
             <DialogTrigger>
               <Button variant="secondary">
                 <Trans>Printer settings</Trans>

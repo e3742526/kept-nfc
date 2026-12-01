@@ -30,7 +30,7 @@ export function Choices<T extends string>({
   change,
 }: {
   label: string;
-  value: T;
+  value: T | null;
   items: { id: T; name: string }[];
   change: (value: T) => void;
 }) {
@@ -74,6 +74,7 @@ export function PrintNumber({
 
 export function ThermalSettings({
   printerSettings,
+  unselectedPrinter,
   mode = 'editor',
   stock,
   setStock,
@@ -89,6 +90,7 @@ export function ThermalSettings({
   suggestIcon,
 }: {
   printerSettings?: ReactNode;
+  unselectedPrinter?: boolean;
   mode?: 'editor' | 'printer';
   stock: string;
   setStock: (stock: string) => void;
@@ -154,7 +156,7 @@ export function ThermalSettings({
         <div className="grid content-start gap-2">
           <Choices
             label={t`Printer profile`}
-            value={profile.id || 'system'}
+            value={unselectedPrinter ? null : profile.id || 'system'}
             items={[
               { id: 'system', name: t`System print dialog` },
               ...profiles.map((item) => ({ id: item.id, name: item.name })),

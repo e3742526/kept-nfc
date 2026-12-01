@@ -3,6 +3,7 @@ import Foundation
 public enum NiimbotError: String, Error {
     case busy, cancelled, bluetoothOff, bluetoothDenied, bluetoothUnavailable
     case unavailable, unsupportedPrinter, timeout, disconnected, rejected, invalidImage
+    case lidOpen, paperOut
 }
 
 struct NiimbotPacket: Equatable {
@@ -114,6 +115,7 @@ public struct NiimbotPage: Sendable {
 
 public struct NiimbotIdentity: Equatable {
     public let modelId: Int
+    public let dpi: Int
     public let protocolGeneration: Int?
     public let firmware: String?
     public let lidOpen: Bool?
@@ -175,17 +177,22 @@ struct NiimbotV4 {
             ? Self.generation(major: printerStatus[11], minor: printerStatus[12]) : nil
         let version = details ? try await optional(0x40, [0x09], 0x49) : []
         let firmware = version.count == 2 ? "\(version[0]).\(String(format: "%02d", version[1]))" : nil
-        let heartbeat = details ? try await optional(0xDC, [4], 0xD9) : []
-        let status = heartbeat.count == 13 ? heartbeat : nil
+        let status = details ? try await consumableStatus() : nil
         let battery = details ? try await optional(0x40, [0x0A], 0x4A) : []
         let charge = battery.count == 1 && battery[0] <= 100 ? Int(battery[0]) : nil
         return NiimbotIdentity(
-            modelId: Self.modelId, protocolGeneration: generation, firmware: firmware,
+            modelId: Self.modelId, dpi: 300, protocolGeneration: generation, firmware: firmware,
             lidOpen: status.flatMap { $0[4] <= 1 ? $0[4] == 1 : nil },
             paperOut: status.flatMap { $0[5] <= 1 ? $0[5] == 1 : nil },
             rollRecognized: status.flatMap { $0[6] <= 1 ? $0[6] == 1 : nil },
             batteryPercent: charge
         )
+    }
+
+    private func consumableStatus() async throws -> [UInt8]? {
+        let heartbeat = try await optional(0xDC, [4], 0xD9)
+        // Lid and paper offsets are verified for this 13-byte B1 Pro reply.
+        return heartbeat.count == 13 ? heartbeat : nil
     }
 
     private static func generation(major: UInt8, minor: UInt8) -> Int? {
@@ -214,6 +221,10 @@ struct NiimbotV4 {
         var completed = 0
         do {
             _ = try await identify(details: false, greet: greet)
+            if let status = try await consumableStatus() {
+                if status[4] == 1 { throw NiimbotError.lidOpen }
+                if status[5] == 1 { throw NiimbotError.paperOut }
+            }
             _ = try await request(0x21, [UInt8(density)], 0x31)
             _ = try await request(0x23, [1], 0x33) // Gap stock.
             started = true

@@ -24,6 +24,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
   const errorTextRef = useRef(errorText);
   errorTextRef.current = errorText;
   const [profile, setProfile] = useState(defaultPrinterProfile);
+  const [systemSelected, setSystemSelected] = useState(false);
   const [profiles, setProfiles] = useState<PrinterProfile[]>([]);
   const [stock, setStock] = useState(COMPACT_THERMAL_STOCK);
   const [layout, setLayout] = useState<ThermalLayout>('single');
@@ -44,6 +45,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
         if (!active) return;
         if (saved) {
           setProfiles(saved.profiles);
+          setSystemSelected(saved.systemSelected === true);
           const selected = saved.profiles.find((item) => item.id === saved.profileId);
           choose(selected ?? defaultPrinterProfile(), saved.stock);
         }
@@ -59,6 +61,28 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
       active = false;
     };
   }, [owner, choose]);
+  async function select(id: string) {
+    const next = profiles.find((item) => item.id === id) ?? defaultPrinterProfile();
+    try {
+      setError('');
+      await printStore.transaction('rw', printStore.preferences, async () => {
+        const prior = await printStore.preferences.get(owner);
+        await printStore.preferences.put({
+          ...prior,
+          owner,
+          profiles: prior?.profiles ?? [],
+          stock: next.stock,
+          profileId: next.id,
+          systemSelected: !next.id,
+        });
+      });
+      choose(next);
+      setSystemSelected(!next.id);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   async function save() {
     try {
       setError('');
@@ -75,6 +99,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
           owner,
           stock,
           profileId: saved.id,
+          systemSelected: false,
           profiles: [...(prior?.profiles ?? []).filter((item) => item.id !== saved.id), saved],
         };
         await printStore.preferences.put(next);
@@ -82,6 +107,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
       });
       setProfiles(next.profiles);
       setProfile(saved);
+      setSystemSelected(false);
     } catch (err) {
       setError(errorText(err));
     }
@@ -94,15 +120,21 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
           owner={owner}
           output={output}
           stock={stock}
+          selectedProfileId={profile.id}
           onChange={(next, selected) => {
             setProfiles(next);
-            if (selected) choose(selected);
-            else if (!next.some((item) => item.id === profile.id)) choose(defaultPrinterProfile());
+            if (selected) {
+              choose(selected);
+              setSystemSelected(false);
+            } else if (profile.id && !next.some((item) => item.id === profile.id)) {
+              choose(defaultPrinterProfile());
+            }
           }}
         />
       )}
       <ThermalSettings
         mode="printer"
+        unselectedPrinter={!!output && !profile.id && !systemSelected}
         stock={stock}
         setStock={(value) => choose(profile, value)}
         layout={layout}
@@ -110,9 +142,7 @@ export function PrinterSettingsPanel({ owner, output }: { owner: string; output?
         profile={profile}
         setProfile={setProfile}
         profiles={profiles}
-        selectProfile={(id) =>
-          choose(profiles.find((item) => item.id === id) ?? defaultPrinterProfile())
-        }
+        selectProfile={(id) => void select(id)}
         saveProfile={() => void save()}
         options={options}
         setOptions={setOptions}

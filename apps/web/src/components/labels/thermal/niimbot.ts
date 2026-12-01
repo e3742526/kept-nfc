@@ -8,6 +8,7 @@ import {
 import type { ThermalDocument } from './document';
 import { type NativeDotPage, nativeDotPage } from './native';
 
+export const NIIMBOT_MODEL_ID = 4097;
 export const NIIMBOT_DPI = 300;
 export const NIIMBOT_WIDTH = 567;
 export const NIIMBOT_PAGE_LIMIT = 40;
@@ -24,6 +25,7 @@ export const NIIMBOT_STOCKS = [
 export type NiimbotDevice = { id: string; name: string };
 export type NiimbotIdentity = {
   modelId: number;
+  dpi?: number;
   protocolGeneration?: number;
   firmware?: string;
   lidOpen?: boolean;
