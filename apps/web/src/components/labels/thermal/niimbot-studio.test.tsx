@@ -346,7 +346,15 @@ it('selects a discovered printer from a prepared job and sends the same labels o
 
   view.unmount();
   const reopenedView = render(editor(bluetooth));
+  const history = within(await screen.findByRole('region', { name: 'Device batch history' }));
+  const batchRow = history.getByText(/^TMP-/);
+  expect(batchRow.closest('details')).not.toHaveAttribute('open');
+  await user.click(batchRow);
+  expect(batchRow.closest('details')).toHaveAttribute('open');
+  expect(screen.queryByRole('region', { name: 'Prepared print job' })).not.toBeInTheDocument();
   await user.click(await screen.findByRole('button', { name: 'Open batch for reprint' }));
+  expect(await screen.findByRole('region', { name: 'Prepared print job' })).toHaveFocus();
+  expect(bluetooth.print).toHaveBeenCalledTimes(1);
   const reopened = await screen.findByRole('button', { name: 'Print on B1 Pro' });
   await waitFor(() => expect(reopened).toBeEnabled());
   expect(bluetooth.discover).toHaveBeenCalledTimes(1);

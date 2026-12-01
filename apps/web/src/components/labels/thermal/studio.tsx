@@ -14,7 +14,7 @@ import {
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { liveQuery } from 'dexie';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CreateLabelBatchBody, LabelBatch, LabelCellContent } from '@/api/capture/types';
 import { isApiError } from '@/api/client';
 import { ErrorState, Notice, useErrorText } from '@/components/page';
@@ -159,6 +159,9 @@ export function ThermalStudio({
   const [previewRetry, setPreviewRetry] = useState(0);
   const [jobs, setJobs] = useState<PrintManifest[]>([]);
   const [selected, setSelected] = useState<PreparedJob | null>(null);
+  const historyGroup = useId();
+  const preparedRegion = useRef<HTMLElement>(null);
+  const focusReprint = useRef(false);
   const [pdf, setPdf] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [attempt, setAttempt] = useState<PrintState | null>(null);
   const [outputNotRecorded, setOutputNotRecorded] = useState(false);
@@ -459,6 +462,12 @@ export function ThermalStudio({
     return { target, previousAttempt };
   };
 
+  useEffect(() => {
+    if (!selected || !focusReprint.current) return;
+    focusReprint.current = false;
+    preparedRegion.current?.focus();
+  }, [selected]);
+
   async function run(task: () => Promise<void>) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -645,6 +654,7 @@ export function ThermalStudio({
       useSelectedStock ? layout : stocksMatch(physicalStock, printer.layout),
       printer,
     );
+    focusReprint.current = true;
     await show({ kind: 'local', doc, job }, render, physicalStock);
     setAttempt(observedAttempt(job.prints.at(-1)?.state));
   }
@@ -1098,6 +1108,8 @@ export function ThermalStudio({
       )}
       {selected && (
         <section
+          ref={preparedRegion}
+          tabIndex={-1}
           className="grid gap-3 rounded-lg border border-line p-3"
           aria-label={t`Prepared print job`}
         >
@@ -1322,50 +1334,57 @@ export function ThermalStudio({
               <Trans>Device batch history</Trans>
             </h2>
           )}
-          <ul className="m-0 grid list-none gap-2 p-0">
+          <ul className="m-0 list-none divide-y divide-line rounded-lg border border-line p-0">
             {jobs.map((job) => (
-              <li key={job.id} className="grid gap-2 rounded-lg border border-line p-3">
-                <bdi className="font-mono">
-                  {job.codes[0]}
-                  {sep()}
-                  {job.codes.length}
-                </bdi>
-                <RegistrationStatus job={job} />
-                {job.confirmedAt && (
-                  <p className="m-0 text-small">
-                    <Trans>Print confirmed.</Trans>
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {job.registration !== 'collision' && (
-                    <Button
-                      variant="secondary"
-                      isDisabled={!printerReady || !encode || busy}
-                      onPress={() => void run(async () => openJob(job))}
-                    >
-                      <Trans>Open batch for reprint</Trans>
-                    </Button>
-                  )}
-                  {(job.stock !== stock || (bluetoothId && job.spec.profile.dpi !== profile.dpi)) &&
-                    job.registration !== 'collision' && (
-                      <Button
-                        variant="secondary"
-                        isDisabled={!printerReady || !encode || busy}
-                        onPress={() => void run(async () => openJob(job, true))}
-                      >
-                        <Trans>Reprint on selected stock</Trans>
-                      </Button>
+              <li key={job.id}>
+                <details name={historyGroup}>
+                  <summary className="min-h-11 cursor-pointer px-3 py-3 text-small">
+                    <bdi className="font-mono">
+                      {job.codes[0]}
+                      {sep()}
+                      {job.codes.length}
+                    </bdi>
+                  </summary>
+                  <div className="grid gap-2 px-3 pb-3">
+                    <RegistrationStatus job={job} />
+                    {job.confirmedAt && (
+                      <p className="m-0 text-small">
+                        <Trans>Print confirmed.</Trans>
+                      </p>
                     )}
-                  {job.registration !== 'registered' && job.registration !== 'collision' && (
-                    <Button
-                      variant="secondary"
-                      isDisabled={busy || !online}
-                      onPress={() => void run(() => sync(job))}
-                    >
-                      <Trans>Retry registration</Trans>
-                    </Button>
-                  )}
-                </div>
+                    <div className="flex flex-wrap gap-2">
+                      {job.registration !== 'collision' && (
+                        <Button
+                          variant="secondary"
+                          isDisabled={!printerReady || !encode || busy}
+                          onPress={() => void run(async () => openJob(job))}
+                        >
+                          <Trans>Open batch for reprint</Trans>
+                        </Button>
+                      )}
+                      {(job.stock !== stock ||
+                        (bluetoothId && job.spec.profile.dpi !== profile.dpi)) &&
+                        job.registration !== 'collision' && (
+                          <Button
+                            variant="secondary"
+                            isDisabled={!printerReady || !encode || busy}
+                            onPress={() => void run(async () => openJob(job, true))}
+                          >
+                            <Trans>Reprint on selected stock</Trans>
+                          </Button>
+                        )}
+                      {job.registration !== 'registered' && job.registration !== 'collision' && (
+                        <Button
+                          variant="secondary"
+                          isDisabled={busy || !online}
+                          onPress={() => void run(() => sync(job))}
+                        >
+                          <Trans>Retry registration</Trans>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </details>
               </li>
             ))}
           </ul>
