@@ -308,7 +308,7 @@ function CandidateRow({
   names: LocationNames;
 }) {
   const { t } = useLingui();
-  const { num } = useFormat();
+  const { num, sep } = useFormat();
   const reasons = {
     identifier: t`Exact identifier`,
     name: t`Exact name`,
@@ -335,7 +335,7 @@ function CandidateRow({
         </Link>
         {details.length ? (
           <div className="text-small text-ink-2">
-            <bdi>{details.join(' · ')}</bdi>
+            <bdi>{details.join(sep)}</bdi>
           </div>
         ) : null}
       </div>

@@ -2,7 +2,7 @@ import type { PurchaseProject, PurchaseWish } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useLocations } from '@/api/queries';
+import { useAllLocations } from '@/api/queries';
 import {
   ErrorState,
   LinkButton,
@@ -27,9 +27,11 @@ export function PurchaseListsScreen() {
   const { t } = useLingui();
   const { locationId, projectId } = route.useSearch();
   const navigate = route.useNavigate();
-  const locations = useLocations();
+  const locations = useAllLocations();
   const locationName = useLocationName();
-  const loc = locations.data?.find((location) => location.id === locationId) ?? locations.data?.[0];
+  const locationOptions =
+    locations.data?.filter((location) => !location.hidden || location.id === locationId) ?? [];
+  const loc = locationOptions.find((location) => location.id === locationId) ?? locationOptions[0];
   const lists = usePurchaseLists(loc?.id ?? '');
   const projects = lists.data?.projects ?? [];
   const active = projects.find((project) => project.id === projectId) ?? projects[0];
@@ -63,7 +65,7 @@ export function PurchaseListsScreen() {
           <div className="grid items-end gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-[1fr_1fr_auto]">
             <Select
               label={t`Location`}
-              items={locations.data ?? []}
+              items={locationOptions}
               value={loc.id}
               onChange={(key) => {
                 if (key) void navigate({ search: { locationId: String(key) } });
