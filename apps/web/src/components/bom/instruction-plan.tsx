@@ -323,7 +323,7 @@ function Requirement({
   pageLabel: string | null;
 }) {
   const { t } = useLingui();
-  const { num } = useFormat();
+  const { num, sep } = useFormat();
   const categories = {
     tool: t`Tool`,
     material: t`Material`,
@@ -357,19 +357,24 @@ function Requirement({
         )}
         {item.measure ? (
           <>
-            {' '}
-            · <bdi>{item.measure}</bdi>
+            {sep}
+            <bdi>{item.measure}</bdi>
           </>
         ) : null}
         {item.partNumber && !item.name.includes(item.partNumber) ? (
           <>
-            {' '}
-            · <bdi>{item.partNumber}</bdi>
+            {sep}
+            <bdi>{item.partNumber}</bdi>
           </>
         ) : null}
       </p>
       <p className="text-small text-ink-2">
-        {pageLabel ? <>{pageLabel} · </> : null}
+        {pageLabel ? (
+          <>
+            {pageLabel}
+            {sep}
+          </>
+        ) : null}
         <q>
           <bdi>{item.evidence}</bdi>
         </q>
@@ -418,7 +423,7 @@ function AlternativeMatch({
   alternative: Alternative;
   locationId: string;
 }) {
-  const { num } = useFormat();
+  const { num, sep } = useFormat();
   const checkAlternative = useMutation({
     networkMode: 'always',
     gcTime: 0,
@@ -437,8 +442,8 @@ function AlternativeMatch({
       <p>
         <strong>
           <bdi>{alternative.name}</bdi>
-        </strong>{' '}
-        ·{' '}
+        </strong>
+        {sep}
         {alternative.evidence ? <Trans>From the instructions</Trans> : <Trans>AI suggestion</Trans>}
       </p>
       <p>
@@ -453,7 +458,8 @@ function AlternativeMatch({
         <p className="text-ink-2">
           {alternative.page !== null ? (
             <>
-              <Trans>PDF page {num(alternative.page)}</Trans> ·{' '}
+              <Trans>PDF page {num(alternative.page)}</Trans>
+              {sep}
             </>
           ) : null}
           <q>
@@ -481,7 +487,7 @@ function AlternativeMatch({
 
 function InventoryMatch({ match, countKnown }: { match: Match; countKnown: boolean }) {
   const { t } = useLingui();
-  const { num } = useFormat();
+  const { num, sep } = useFormat();
   const shortage = num(match.shortage ?? 0);
   const labels = {
     covered: countKnown ? t`In stock` : t`Found in inventory`,
@@ -509,8 +515,8 @@ function InventoryMatch({ match, countKnown }: { match: Match; countKnown: boole
               </Link>
               {candidate.path.length ? (
                 <>
-                  {' '}
-                  · <bdi>{candidate.path.join(' / ')}</bdi>
+                  {sep}
+                  <bdi>{candidate.path.join(' / ')}</bdi>
                 </>
               ) : null}
             </li>
