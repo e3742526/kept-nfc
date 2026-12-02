@@ -1,6 +1,6 @@
 /**
- * "Export first" (D149): before a location is deleted, its owner can take a copy of
- * everything in it, its files and a readable copy. It starts an export and follows it here;
+ * "Export first" (D149): before a location is deleted, its owner can export
+ * its inventory, files and a readable copy. It starts an export and follows it here;
  * once ready, Download (a fresh link per click). Optional: deleting doesn't wait for it.
  */
 import { newId } from '@kept/shared';
@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast';
 import { useFormat } from '@/lib/format';
 import { useOnline } from '@/lib/online';
 import { downloadExport, useExportErrorText, useExportFailure } from './labels';
+import { PurchaseListExportWarning } from './purchase-list-export-warning';
 
 export function ExportFirst({ locationId, name }: { locationId: string; name: string }) {
   const f = useFormat();
@@ -46,9 +47,11 @@ export function ExportFirst({ locationId, name }: { locationId: string; name: st
       </h3>
       <p className="m-0 text-small text-ink-2">
         <Trans>
-          A copy of everything in <bdi>{name}</bdi>, its files and a readable copy, before it goes.
+          Download the inventory and files for <bdi>{name}</bdi>, with a copy you can read without
+          SheepKeep.
         </Trans>
       </p>
+      <PurchaseListExportWarning />
       {start.isError ? <Notice tone="danger">{errorText(start.error)}</Notice> : null}
       {!runId ? (
         <Button

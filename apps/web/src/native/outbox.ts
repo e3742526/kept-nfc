@@ -26,7 +26,7 @@ import type {
 } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import { capForUpload } from '@/camera/image';
-import { LOCAL_INVALID_REQUEST } from '@/offline/send-queue';
+import { LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type {
   Capture,
@@ -134,6 +134,7 @@ export const ACTION_REQUIRED_FAILURES = new Set([
   // The server couldn't parse the op (the shared sender drops just that one, D35).
   'invalid',
   LOCAL_INVALID_REQUEST,
+  LOCAL_REQUEST_TOO_LARGE,
   // Older/rolled-back server that cannot accept this capture shape. Held, never
   // retried in a loop and never fixed by stripping fields such as reviewSuggestions.
   'compatibility_hold',

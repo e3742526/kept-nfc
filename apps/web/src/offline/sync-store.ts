@@ -4,7 +4,7 @@
  * none of this is on the interface they code against, and `MemoryStore` (tests, the demo) doesn't
  * have to implement it. `DexieStore` does.
  */
-import type { SyncOpResult } from '@kept/shared';
+import type { QueueItem, SyncOpResult } from '@kept/shared';
 import type { MetaKey } from './db';
 import type { LocalBlob, OfflineStore, QueueEntry, QueueState, SyncNotice } from './store';
 
@@ -14,6 +14,8 @@ export type StoredBlob = LocalBlob & { uploaded: boolean };
 export interface SyncStore extends OfflineStore {
   /** Every entry, answered or not, in queue order. */
   entries(): Promise<QueueEntry[]>;
+  /** One ordered snapshot of unanswered ops and keys of previously dropped parents. */
+  sendSnapshot(): Promise<{ entries: QueueEntry[]; droppedKeys: Set<string> }>;
   blobsOf(seq: number): Promise<StoredBlob[]>;
   /** The queue positions that still have a file to upload. */
   unuploadedSeqs(): Promise<Set<number>>;
@@ -28,7 +30,8 @@ export interface SyncStore extends OfflineStore {
    */
   settle(result: SyncOpResult, state?: QueueState): Promise<void>;
   addNotice(notice: Omit<SyncNotice, 'id' | 'at'>): Promise<void>;
-  /** A recovery notice with local files requires explicit discard. */
+  oversizedNoticeItem(id: number): Promise<QueueItem | undefined>;
+  /** A recovery notice with local files or an oversized change requires explicit discard. */
   noticeFiles(id: number): Promise<LocalBlob[]>;
   dismissNotice(id: number, discardFiles?: boolean): Promise<void>;
   /** A build or server that accepts the queue again: "Update SheepKeep to finish syncing" goes. */

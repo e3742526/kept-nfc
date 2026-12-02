@@ -103,6 +103,28 @@ describe('a 401 and the next sign-in', () => {
     expect(notice?.hasLocalFiles).toBe(true);
     expect(await store.noticeFiles(notice?.id ?? -1)).toMatchObject([{ id: photo.id }]);
   });
+  it('keeps a locally refused oversized change locked and recoverable after a 401', async () => {
+    const idb = fakeIdb();
+    const userId = newId();
+    const store = makeDexieStore(userId, idb);
+    const item = move();
+    await store.enqueue(item, []);
+    await store.settle({
+      clientId: item.clientId,
+      idempotencyKey: item.idempotencyKey,
+      outcome: 'dropped',
+      reason: 'local_request_too_large',
+    });
+    await store.wipeCache();
+    expect(await store.meta('lockedAt')).toEqual(expect.any(Number));
+    const [notice] = await store.notices();
+    expect(await store.oversizedNoticeItem(notice?.id ?? -1)).toMatchObject(item);
+    store.db.close();
+    expect(await orphans(newId(), null, idb)).toEqual([
+      { userId, captures: 0, photos: 0, others: 1 },
+    ]);
+  });
+
   it('a 401 on a store this tab never opened clears the cache and keeps the unsent queue', async () => {
     const idb = fakeIdb();
     const a = newId();

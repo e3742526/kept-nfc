@@ -114,7 +114,8 @@ export function DeleteLocationSheet({
           />
           <p className="m-0 text-small text-ink-2">
             <Trans>
-              <bdi>{name}</bdi> stays restorable for 30 days, then it's gone with its files.
+              <bdi>{name}</bdi> stays restorable for 30 days. After that, SheepKeep permanently
+              deletes it, including its project purchase lists.
             </Trans>
           </p>
           {remove.isError ? (

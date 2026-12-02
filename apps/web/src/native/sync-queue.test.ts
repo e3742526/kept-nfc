@@ -54,6 +54,37 @@ const applied = (body: SyncOpsRequest) => ({
 });
 
 describe('the iPhone sync queue', () => {
+  it('shrinks a refused request, retains an oversized op, and replays a lost reply unchanged', async () => {
+    let loseReply = true;
+    const { queue, request, run } = setup((body) => {
+      if (body.ops.length > 1 || body.ops[0]?.idempotencyKey === 'too-large') {
+        throw new ApiError(413, 'payload_too_large', 'Request too large');
+      }
+      if (loseReply) {
+        loseReply = false;
+        throw new ApiError(0, 'offline', 'No connection');
+      }
+      return applied(body);
+    });
+    const first = item('first');
+    const big = item('too-large');
+    const last = item('last');
+    const capture = newId();
+    await queue.enqueue(capture, [first, big, last]);
+    await expect(run()).rejects.toMatchObject({ status: 0 });
+    const attemptedBody = request.mock.calls.at(-1)?.[2]?.body;
+    expect((await queue.entries())[0]).toMatchObject({ ...first, state: 'sent' });
+    await expect(run()).resolves.toBeNull();
+    expect(request.mock.calls.map((call) => call[2]?.body)).toContainEqual(attemptedBody);
+    expect(await queue.entries()).toMatchObject([
+      { ...first, state: 'applied' },
+      { ...big, state: 'dropped', result: { reason: 'local_request_too_large' } },
+      { ...last, state: 'applied' },
+    ]);
+    await queue.retryLocalRefusals(capture);
+    expect((await queue.entries())[1]).toMatchObject({ ...big, state: 'pending' });
+  });
+
   it('keeps the first item queued under a key, whatever a replay builds', async () => {
     const { queue } = setup(applied);
     const capture = newId();
@@ -76,6 +107,31 @@ describe('the iPhone sync queue', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('lists a native backlog once and marks each of its selected rows once', async () => {
+    const { queue, request, memory, adapters } = setup(applied);
+    const items = Array.from({ length: 1_000 }, (_, i) => item(`backlog:${i}`));
+    await queue.enqueue(newId(), items);
+    const list = vi.spyOn(memory.queue, 'list');
+    const markSent = vi.spyOn(memory.queue, 'markSent');
+    const sender = new NativeSyncQueue(connection, adapters);
+    await expect(
+      sendNativeQueue(sender, connection, adapters, isCompatibilityFailure),
+    ).resolves.toBeNull();
+    expect(list).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(20);
+    expect(
+      request.mock.calls.flatMap(([, , options]) => {
+        const body = options?.body as SyncOpsRequest | undefined;
+        return body?.ops.map((op) => op.idempotencyKey) ?? [];
+      }),
+    ).toEqual(items.map((op) => op.idempotencyKey));
+    expect(memory.rowsOf(connection.id).filter((row) => row.state === 'applied')).toHaveLength(
+      1_000,
+    );
+    expect(markSent.mock.calls.flatMap(([, seqs]) => seqs)).toHaveLength(1_000);
+    expect(new Set(markSent.mock.calls.flatMap(([, seqs]) => seqs)).size).toBe(1_000);
+  });
+
   it('sends the surviving native selection without re-reading the whole queue', async () => {
     const { queue, memory, adapters, request } = setup(applied);
     const capture = newId();
@@ -92,7 +148,7 @@ describe('the iPhone sync queue', () => {
       sendNativeQueue(nativeQueue, connection, adapters, isCompatibilityFailure),
     ).resolves.toBeNull();
     expect(memory.queue.markSent).toHaveBeenCalledWith(connection, [removed.seq, remaining.seq]);
-    expect(list).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledOnce();
     expect(request.mock.calls[0]?.[2]?.body).toMatchObject({
       ops: [{ idempotencyKey: remaining.idempotencyKey }],
     });

@@ -36,6 +36,7 @@ import {
 } from './db';
 import { indexWord, matchesAll, queryWords } from './local-search';
 import { isQuotaError, StorageFullError } from './persist';
+import { LOCAL_REQUEST_TOO_LARGE, toItem } from './send-queue';
 import {
   applyOptimistic,
   type CodeHit,
@@ -486,6 +487,34 @@ export class DexieStore implements SyncStore {
     return (await this.db.queue.orderBy('seq').toArray()).map(toEntry);
   }
 
+  async sendSnapshot() {
+    const { db } = this;
+    return db.transaction('r', db.queue, async () => {
+      const [entries, dropped] = await Promise.all([
+        this.pending(),
+        db.queue.where('state').equals('dropped').toArray(),
+      ]);
+      return { entries, droppedKeys: new Set(dropped.map((row) => row.idempotencyKey)) };
+    });
+  }
+
+  async hasEntry(seq: number) {
+    return (await this.db.queue.where('seq').equals(seq).count()) > 0;
+  }
+
+  /** Mark only live unanswered rows, in the same transaction as taking the wire selection. */
+  async markSent(seqs: number[]): Promise<QueueEntry[]> {
+    const { db } = this;
+    return db.transaction('rw', db.queue, async () => {
+      const rows = (await db.queue.bulkGet(seqs))
+        .filter((row) => row !== undefined)
+        .filter((row) => UNANSWERED.has(row.state) && row.state !== 'blocked')
+        .map((row) => ({ ...row, state: 'sent' as const }));
+      await db.queue.bulkPut(rows);
+      return rows.map(toEntry);
+    });
+  }
+
   async blobsOf(seq: number): Promise<StoredBlob[]> {
     const rows = await this.db.blobs.where('queueSeq').equals(seq).toArray();
     return rows.map((r) => ({
@@ -567,11 +596,22 @@ export class DexieStore implements SyncStore {
     return entry?.seq === undefined ? [] : this.blobsOf(entry.seq);
   }
 
+  async oversizedNoticeItem(id: number) {
+    const { db } = this;
+    return db.transaction('r', db.notices, db.queue, async () => {
+      const notice = await db.notices.get(id);
+      if (notice?.result?.reason !== LOCAL_REQUEST_TOO_LARGE || !notice.idempotencyKey) return;
+      const row = await db.queue.where('idempotencyKey').equals(notice.idempotencyKey).first();
+      return row && toItem(toEntry(row));
+    });
+  }
+
   async dismissNotice(id: number, discardFiles = false) {
     const db = this.db;
     await db.transaction('rw', [db.notices, db.queue, db.blobs], async () => {
       const n = await db.notices.get(id);
-      if (n?.hasLocalFiles && !discardFiles) return;
+      if (!discardFiles && (n?.hasLocalFiles || n?.result?.reason === LOCAL_REQUEST_TOO_LARGE))
+        return;
       await db.notices.delete(id);
       if (!n?.idempotencyKey) return;
       // The person has seen the answer: the entry leaves "needs attention".

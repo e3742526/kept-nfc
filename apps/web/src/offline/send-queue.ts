@@ -3,7 +3,7 @@
  * from where the queue is kept, so the iPhone app's SQLite queue (native/sync-queue.ts) sends by
  * the same rules as the web app's Dexie one.
  *
- * - Ops go strictly in queue order, 50 at a time, stopping at the first entry whose files aren't
+ * - Ops go strictly in queue order, up to 50 and 1 MiB at a time, stopping at the first entry whose files aren't
  *   up yet (`nextBatch`, queue.ts). An entry whose `dependsOn` parent was dropped on this phone
  *   is dropped without being sent.
  * - An entry is marked `sent` before the request. With no answer (offline, 5xx, a dropped
@@ -11,19 +11,28 @@
  *   server answers a replay from its ledger.
  * - A 409 `client_outdated` or `server_outdated` blocks the batch and keeps the queue.
  * - A 400 finds the op that doesn't parse by sending one at a time, and drops only that one.
+ * - A 413 halves the batch or keeps the refused op with a recovery notice.
  * - A partial answer (a 500 in one op) puts the unanswered ones back to `pending`.
  */
-import type { QueueItem, SyncOpResult, SyncOpsRequest, SyncOpsResponse } from '@kept/shared';
+import {
+  type QueueItem,
+  SYNC_LIMITS,
+  type SyncOpResult,
+  type SyncOpsRequest,
+  type SyncOpsResponse,
+} from '@kept/shared';
 import { ApiError } from '@/api/client';
 import { nextBatch } from './queue';
-import type { QueueEntry, SyncNotice } from './store';
+import { LOCAL_REQUEST_TOO_LARGE, type QueueEntry, type SyncNotice } from './store';
 import type { SyncStore } from './sync-store';
 
 /** What sending needs from a store: a subset of `SyncStore`. */
 export type SendStore = Pick<
   SyncStore,
-  'entries' | 'unuploadedSeqs' | 'setState' | 'settle' | 'clearOutdated'
+  'entries' | 'sendSnapshot' | 'unuploadedSeqs' | 'setState' | 'settle' | 'clearOutdated'
 > & {
+  /** Checks a held entry which may have been cancelled during the run. */
+  hasEntry?(seq: number): Promise<boolean>;
   /** Durably marks the selection and returns only its surviving sent entries, in queue order. */
   markSent?(seqs: number[]): Promise<QueueEntry[]>;
   settleMany?(results: SyncOpResult[]): Promise<void>;
@@ -44,6 +53,10 @@ export type SendOptions = {
 };
 
 export const LOCAL_INVALID_REQUEST = 'local_invalid_request';
+export { LOCAL_REQUEST_TOO_LARGE } from './store';
+
+const encoder = new TextEncoder();
+const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 
 function isRequestSchemaRefusal(error: unknown): boolean {
   // Fastify names the rejected fields. A generic 400 gives no information about the op.
@@ -91,25 +104,44 @@ export async function sendQueue(
   syncOps: (body: SyncOpsRequest) => Promise<SyncOpsResponse>,
   opts: SendOptions,
 ): Promise<OutdatedCode | null> {
-  let max: number | undefined;
-  for (;;) {
+  opts.signal?.throwIfAborted();
+  const { entries, droppedKeys } = await store.sendSnapshot();
+  const needs = await store.unuploadedSeqs();
+  const envelopeBytes = jsonBytes({ clientVersion: opts.clientVersion, ops: [] });
+  let max: number = SYNC_LIMITS.opsPerBatch;
+  let start = 0;
+  while (start < entries.length) {
     opts.signal?.throwIfAborted();
-    const all = await store.entries();
-    const byKey = new Map(all.map((e) => [e.idempotencyKey, e.state]));
-    const needs = await store.unuploadedSeqs();
+    let bytes = envelopeBytes;
     const batch = nextBatch(
-      all,
+      entries,
+      start,
       (seq) => !needs.has(seq),
-      (k) => byKey.get(k),
+      droppedKeys,
       max,
+      (e) => {
+        bytes += jsonBytes(toItem(e)) + Number(bytes > envelopeBytes);
+        return bytes <= SYNC_LIMITS.opsBodyBytes;
+      },
     );
     let send = batch.send;
-    const dropped = batch.parentDropped.map((e) => localDrop(e, 'parent_dropped'));
-    opts.signal?.throwIfAborted();
-    if (dropped.length) await settleMany(store, dropped);
+    if (batch.parentDropped.length) {
+      await settleMany(
+        store,
+        batch.parentDropped.map((e) => localDrop(e, 'parent_dropped')),
+      );
+      for (const e of batch.parentDropped) droppedKeys.add(e.idempotencyKey);
+    }
     if (send.length === 0) {
-      const blocked = all.some((e) => e.state === 'blocked');
-      return blocked ? (opts.blockedCode?.() ?? 'client_outdated') : null;
+      const held = entries[batch.end];
+      if (!held) break;
+      if (store.hasEntry && !(await store.hasEntry(held.seq))) {
+        start = batch.end + 1;
+        continue;
+      }
+      return entries.slice(batch.end).some((e) => e.state === 'blocked')
+        ? (opts.blockedCode?.() ?? 'client_outdated')
+        : null;
     }
     const selected = send.map((e) => e.seq);
     if (store.markSent) {
@@ -120,12 +152,19 @@ export async function sendQueue(
       const marked = new Set(selected);
       send = (await store.entries()).filter((e) => marked.has(e.seq) && e.state === 'sent');
     }
-    if (send.length === 0) continue;
+    if (send.length === 0) {
+      start = batch.end;
+      continue;
+    }
     const seqs = send.map((e) => e.seq);
+    const body = { clientVersion: opts.clientVersion, ops: send.map(toItem) };
     let res: SyncOpsResponse;
     try {
       opts.signal?.throwIfAborted();
-      res = await syncOps({ clientVersion: opts.clientVersion, ops: send.map(toItem) });
+      if (jsonBytes(body) > SYNC_LIMITS.opsBodyBytes) {
+        throw new ApiError(413, 'payload_too_large', 'Sync request exceeds the body limit.');
+      }
+      res = await syncOps(body);
     } catch (e) {
       opts.signal?.throwIfAborted();
       const outdated = outdatedCode(e);
@@ -136,15 +175,25 @@ export async function sendQueue(
         opts.onBlocked?.(outdated);
         return outdated;
       }
-      if (isRequestSchemaRefusal(e)) {
-        // The batch didn't parse. Find the one op that doesn't, by sending one at a time.
+      const tooLarge = e instanceof ApiError && e.status === 413;
+      if (tooLarge || isRequestSchemaRefusal(e)) {
         if (send.length > 1) {
-          await store.setState(seqs, 'pending');
-          max = 1;
+          if (tooLarge) {
+            // Keep possibly applied rows frozen while retrying a smaller prefix.
+            max = Math.floor(send.length / 2);
+          } else {
+            await store.setState(seqs, 'pending');
+            max = 1;
+          }
           continue;
         }
         const [only] = send;
-        if (only) await store.settle(localDrop(only, LOCAL_INVALID_REQUEST));
+        if (only) {
+          const reason = tooLarge ? LOCAL_REQUEST_TOO_LARGE : LOCAL_INVALID_REQUEST;
+          await store.settle(localDrop(only, reason));
+          droppedKeys.add(only.idempotencyKey);
+        }
+        start = batch.end;
         continue;
       }
       // No answer (offline, 5xx, a dropped connection): the server may have applied them, so
@@ -156,6 +205,10 @@ export async function sendQueue(
     opts.onAnswered?.();
     await store.clearOutdated();
     await settleMany(store, res.results);
+    for (const result of res.results) {
+      if (result.outcome === 'dropped') droppedKeys.add(result.idempotencyKey);
+    }
+    start = batch.end;
     const answered = new Set(res.results.map((r) => r.idempotencyKey));
     const unanswered = send.filter((e) => !answered.has(e.idempotencyKey));
     if (unanswered.length > 0) {
@@ -167,6 +220,7 @@ export async function sendQueue(
       throw new ApiError(500, 'internal', 'The server answered part of the batch.');
     }
   }
+  return null;
 }
 
 async function settleMany(store: SendStore, results: SyncOpResult[]): Promise<void> {

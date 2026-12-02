@@ -138,7 +138,7 @@ tabs, through `navigator.locks`. Each run:
 
 1. upgrades payloads an older build queued (D148);
 2. uploads each entry's files with `PUT /api/v1/files/:fileId`, idempotent on id and SHA-256;
-3. sends ops with `POST /api/v1/sync/ops`, at most 50 a batch, strictly in queue order, stopping
+3. sends ops with `POST /api/v1/sync/ops`, at most 50 ops and 1 MiB of UTF-8 JSON per batch, strictly in queue order, stopping
    at the first entry whose files aren't up yet;
 4. pulls the snapshot until complete.
 
@@ -181,6 +181,10 @@ tabs, through `navigator.locks`. Each run:
 </svg>
 <figcaption>The engine uploads an entry's files first, then sends its ops; each op gets its own answer, and the pull refreshes the read-only copy.</figcaption>
 </figure>
+
+If an intermediary or server replies with HTTP 413, the sender retries a smaller prefix with the
+same keys and payloads. A refused single change stays on the device for recovery, and independent
+changes behind it can sync.
 
 On the server, `POST /api/v1/sync/ops` first checks payload versions for the whole batch: below
 `MIN_PAYLOAD_VERSION` is 409 `client_outdated`, above `PAYLOAD_VERSION` is 409

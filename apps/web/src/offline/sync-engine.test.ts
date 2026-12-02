@@ -4,15 +4,17 @@
  * dependency order, a replay after a network error that doesn't duplicate, a conflict notice,
  * payload-version refusal and upgrade, a full phone, and a 401 that wipes.
  */
-import { newId, type QueueItem, type UpgraderTable } from '@kept/shared';
+import { BoxCheckPayload, newId, type QueueItem, type UpgraderTable } from '@kept/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { capturePaths } from '@/api/capture/paths';
+import { ApiError } from '@/api/client';
 import { INV_IDS } from '@/api/inventory/mock/fixtures';
 import { inventoryPaths } from '@/api/inventory/paths';
 import { ownerScenario } from '@/api/mock/fixtures';
 import { createMockApi, type MockApi, MockReply } from '@/api/mock/server';
 import { makeDexieStore } from '@/test/dexie';
 import type { DexieStore } from './dexie-store';
+import { sendQueue } from './send-queue';
 import { SyncEngine } from './sync-engine';
 import { localBlob, type UploadHttp, uploadEntryFiles } from './uploader';
 
@@ -69,6 +71,87 @@ const sentKeys = () =>
   );
 
 describe('the sync engine', () => {
+  it('drains a backlog within the UTF-8 body and operation limits while keeping applied overlays', async () => {
+    const lines = Array.from({ length: 500 }, () => ({
+      thingId: newId(),
+      expectedQty: '1',
+      foundQty: '1',
+    }));
+    const containerId = newId();
+    const items: Item[] = Array.from({ length: 105 }, (_, i) => {
+      const id = newId();
+      return {
+        ...capture({ name: 'Small' }),
+        clientId: id,
+        idempotencyKey: `box:🧰:${id}`,
+        op: 'box_check',
+        payload: BoxCheckPayload.parse({
+          id,
+          containerId,
+          lines: i < 50 ? lines : [],
+          foundElsewhereIds: [],
+        }),
+      };
+    });
+    for (const item of items) await store.enqueue(item, []);
+    const entries = vi.spyOn(store, 'entries');
+    const snapshot = vi.spyOn(store, 'sendSnapshot');
+    const batches: string[][] = [];
+    await sendQueue(
+      store,
+      async (body) => {
+        expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThanOrEqual(
+          1_048_576,
+        );
+        expect(body.ops.length).toBeLessThanOrEqual(50);
+        batches.push(body.ops.map((op) => op.idempotencyKey));
+        return {
+          results: body.ops.map(({ clientId, idempotencyKey }) => ({
+            clientId,
+            idempotencyKey,
+            outcome: 'applied',
+          })),
+        };
+      },
+      { clientVersion: '0.1.0' },
+    );
+    expect(batches.flat()).toEqual(items.map((item) => item.idempotencyKey));
+    expect(entries).not.toHaveBeenCalled();
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(await store.db.queue.where('state').equals('applied').count()).toBe(items.length);
+  });
+
+  it('keeps a singly refused change downloadable while independent work continues', async () => {
+    const refused = capture({ name: 'Recover me' });
+    const following = capture({ name: 'Keep syncing' });
+    await store.enqueue(refused, []);
+    await store.enqueue(following, []);
+    await sendQueue(
+      store,
+      async (body) => {
+        if (body.ops.some((op) => op.idempotencyKey === refused.idempotencyKey)) {
+          throw new ApiError(413, 'payload_too_large', 'Request too large');
+        }
+        return {
+          results: body.ops.map(({ clientId, idempotencyKey }) => ({
+            clientId,
+            idempotencyKey,
+            outcome: 'applied',
+          })),
+        };
+      },
+      { clientVersion: '0.1.0' },
+    );
+    const [notice] = await store.notices();
+    expect(notice?.result).toMatchObject({ reason: 'local_request_too_large' });
+    if (!notice) throw new Error('Missing recovery notice');
+    await store.dismissNotice(notice.id);
+    expect(await store.oversizedNoticeItem(notice.id)).toMatchObject(refused);
+    expect(await store.db.queue.where('state').equals('applied').count()).toBe(1);
+    await store.dismissNotice(notice.id, true);
+    expect(await store.oversizedNoticeItem(notice.id)).toBeUndefined();
+  });
+
   it('aborts a pending HTTP request on stop and can sync again when restarted', async () => {
     const began = Promise.withResolvers<AbortSignal>();
     const apply = vi.spyOn(store, 'applySnapshot');

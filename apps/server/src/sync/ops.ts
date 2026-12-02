@@ -6,6 +6,7 @@ import {
   OUTCOMES,
   PAYLOAD_VERSION,
   type QueueItem,
+  SYNC_LIMITS,
   type SyncOpResult,
   type SyncOpsRequest,
   SyncOpsRequestSchema,
@@ -379,7 +380,10 @@ export async function syncOpsRoutes(app: KeptApp, deps: InventoryDeps): Promise<
   registerSyncReplayers();
   app.post(
     '/api/v1/sync/ops',
-    { schema: { body: SyncOpsRequestSchema, response: { 200: SyncOpsResponseSchema } } },
+    {
+      bodyLimit: SYNC_LIMITS.opsBodyBytes,
+      schema: { body: SyncOpsRequestSchema, response: { 200: SyncOpsResponseSchema } },
+    },
     (req) => {
       if (req.body.ops.some(usesNativePayloadVersion)) requireNativeContext(req);
       return applyOps(

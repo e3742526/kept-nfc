@@ -108,3 +108,31 @@ it('requires authentication and a positive quantity and item text', async () => 
       .statusCode,
   ).toBe(400);
 });
+
+it('keeps a large check responsive and reports limited fuzzy rows without a shortage', async () => {
+  const room = await place(db, home, 'Workshop');
+  await own(
+    db,
+    `INSERT INTO public.things (location_id, place_id, name, place_path)
+     SELECT $1, $2, 'Common red steel screw ' || i, 'Workshop'
+       FROM generate_series(1, 1200) i`,
+    [home.id, room],
+  );
+  const body = {
+    locationId: home.id,
+    lines: Array.from({ length: 50 }, (_, i) => ({
+      description: `Common red steel bolt ${i}`,
+      quantity: 1,
+    })),
+  };
+  const checking = call(app, path, { as: talia, body });
+  const liveness = app.app.inject('/healthz');
+  expect(await Promise.race([checking.then(() => 'bom'), liveness.then(() => 'health')])).toBe(
+    'health',
+  );
+  expect((await liveness).statusCode).toBe(200);
+  const response = BomCheckResult.parse(ok(await checking));
+  expect(response.rows).toHaveLength(50);
+  expect(response.rows[0]).toMatchObject({ status: 'missing', shortage: 1 });
+  expect(response.rows.at(-1)).toMatchObject({ status: 'review', shortage: null, limited: true });
+});

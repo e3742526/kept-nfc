@@ -58,7 +58,8 @@ you sold or lost don't show.
 ### It stays current
 
 The page shows the box, place or search as it is when it's opened. A search's link matches its
-words and its place, type and tag filters.
+words and its place, type and tag filters. Each link accepts up to 60 requests per minute.
+During heavy public share traffic, the server may ask visitors to try again shortly.
 
 ### Managing links
 

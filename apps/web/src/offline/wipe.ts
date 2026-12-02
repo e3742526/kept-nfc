@@ -3,8 +3,8 @@
  *
  * - **A 401** (the session ended): the cached inventory goes at once (the snapshot, thumbnails,
  *   the tray, notices, shares, and answered ops, since all of it may show other people's
- *   things). The person's unanswered ops and all retained capture files stay locked, with
- *   generic recovery notices for the refused files. The database
+ *   things). Unanswered ops, locally refused oversized changes and retained files stay locked,
+ *   with recovery notices. The database
  *   file itself is never deleted on this path. Nothing opens it until someone signs in:
  *   - the same person: the store opens as before and the engine sends the queue;
  *   - someone else: `orphans()` finds it, the frame says how many captures and photos it holds,
@@ -14,10 +14,18 @@
  */
 import Dexie, { type DexieOptions } from 'dexie';
 import { dbName, EXTRAS_TABLES, KeptDb, type MetaKey } from './db';
-import { UNANSWERED } from './store';
+import { LOCAL_REQUEST_TOO_LARGE, type QueueEntry, UNANSWERED } from './store';
 
 /** Meta the kept queue still needs after a 401: whether persistence was granted (V11). */
 const META_KEPT: readonly MetaKey[] = ['persisted'];
+
+function oversizedChange(entry: Pick<QueueEntry, 'state' | 'result' | 'noticeDismissed'>) {
+  return (
+    entry.state === 'dropped' &&
+    !entry.noticeDismissed &&
+    entry.result?.reason === LOCAL_REQUEST_TOO_LARGE
+  );
+}
 
 /** The 401 path on an open database: the cache goes, the unanswered queue and its files stay. */
 export async function clearCache(db: KeptDb): Promise<void> {
@@ -47,14 +55,24 @@ export async function clearCache(db: KeptDb): Promise<void> {
     const answered = await db.queue.filter((e) => !UNANSWERED.has(e.state)).toArray();
     for (const e of answered) {
       if (e.seq === undefined) continue;
-      if ((await db.blobs.where('queueSeq').equals(e.seq).count()) > 0) {
-        // Keep the owner's files without keeping the server's conflict details behind a 401.
-        await db.queue.update(e.seq, { result: undefined });
+      const hasLocalFiles = (await db.blobs.where('queueSeq').equals(e.seq).count()) > 0;
+      const result = oversizedChange(e)
+        ? {
+            clientId: e.clientId,
+            idempotencyKey: e.idempotencyKey,
+            outcome: 'dropped' as const,
+            reason: LOCAL_REQUEST_TOO_LARGE,
+          }
+        : undefined;
+      if (hasLocalFiles || result) {
+        // Keep the owner's local recovery data without retaining server conflict details.
+        await db.queue.update(e.seq, { result });
         await db.notices.add({
           at: new Date().toISOString(),
           kind: e.state === 'needs_review' ? 'needs_review' : 'dropped',
           idempotencyKey: e.idempotencyKey,
-          hasLocalFiles: true,
+          ...(hasLocalFiles ? { hasLocalFiles: true } : {}),
+          ...(result ? { result } : {}),
         });
         continue;
       }
@@ -127,7 +145,8 @@ export async function orphans(
         if (blob.kind === 'original') photos += 1;
       });
       const pending = (await db.queue.toArray()).filter(
-        (entry) => UNANSWERED.has(entry.state) || withFiles.has(entry.seq ?? -1),
+        (entry) =>
+          UNANSWERED.has(entry.state) || oversizedChange(entry) || withFiles.has(entry.seq ?? -1),
       );
       const captures = pending.filter((entry) => entry.op === 'create_thing').length;
       out.push({ userId: id, captures, photos, others: pending.length - captures });
