@@ -6936,10 +6936,6 @@ msgstr "Category icon"
 msgid "Category name"
 msgstr "Category name"
 
-#: src/components/labels/thermal/studio.tsx
-msgid "Category prefix"
-msgstr "Category prefix"
-
 #: src/components/display-prefs.tsx
 msgid "Centered"
 msgstr "Centered"
@@ -10330,10 +10326,6 @@ msgstr "Details, paperwork, history and the rest, each in its own tab. Tap a pho
 #: src/components/home/install-sheet.tsx
 msgid "Device"
 msgstr "Device"
-
-#: src/components/labels/thermal/studio.tsx
-msgid "Device batch history"
-msgstr "Device batch history"
 
 #: src/routes/_app/help.tsx
 #: src/routes/_app/settings.diagnostics.tsx
@@ -19220,6 +19212,7 @@ msgid "Nightly"
 msgstr "Nightly"
 
 #: src/components/labels/print-queue.tsx
+#: src/components/labels/thermal/studio.tsx
 msgid "NIIMBOT B1 Pro"
 msgstr "NIIMBOT B1 Pro"
 
@@ -22519,7 +22512,7 @@ msgstr "Pending captures: {0} ({1})"
 msgid "Pending invites"
 msgstr "Pending invites"
 
-#: src/components/labels/thermal/studio.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "Pending registration. Other devices won’t resolve these QR codes until the batch syncs."
 msgstr "Pending registration. Other devices won’t resolve these QR codes until the batch syncs."
 
@@ -23437,6 +23430,7 @@ msgstr "Print cancelled. The same job is ready to retry."
 msgid "Print completion is uncertain. Check the output before reprinting the same identifiers."
 msgstr "Print completion is uncertain. Check the output before reprinting the same identifiers."
 
+#: src/components/labels/thermal/print-history.tsx
 #: src/components/labels/thermal/studio.tsx
 msgid "Print confirmed."
 msgstr "Print confirmed."
@@ -23445,7 +23439,7 @@ msgstr "Print confirmed."
 msgid "Print density"
 msgstr "Print density"
 
-#: src/native/label-sheets.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "Print history"
 msgstr "Print history"
 
@@ -23943,7 +23937,6 @@ msgstr "quantity"
 
 #: src/components/history/labels.ts
 #: src/components/import/labels.ts
-#: src/components/labels/thermal/studio.tsx
 #: src/components/purchase-lists/forms.tsx
 #: src/components/services/log-service-sheet.tsx
 #: src/components/sheet/labels.ts
@@ -24689,7 +24682,7 @@ msgstr "Register EPC"
 msgid "Register the warranty by {day}"
 msgstr "Register the warranty by {day}"
 
-#: src/components/labels/thermal/studio.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "Registered"
 msgstr "Registered"
 
@@ -25345,7 +25338,7 @@ msgstr "Report"
 msgid "Repository check"
 msgstr "Repository check"
 
-#: src/native/label-sheets.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "Reprint label sheet"
 msgstr "Reprint label sheet"
 
@@ -27316,7 +27309,7 @@ msgstr "Serial number"
 msgid "Serialized"
 msgstr "Serialized"
 
-#: src/components/labels/thermal/studio.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "Series collision. Keep this batch for review, remove any stickers printed from it, and prepare a new batch. Use the QR to check an affected sticker because its typed code may match another batch."
 msgstr "Series collision. Keep this batch for review, remove any stickers printed from it, and prepare a new batch. Use the QR to check an affected sticker because its typed code may match another batch."
 
@@ -29964,10 +29957,6 @@ msgstr "Templates for"
 msgid "Temporary"
 msgstr "Temporary"
 
-#: src/components/labels/thermal/studio.tsx
-msgid "Temporary write-in (TMP)"
-msgstr "Temporary write-in (TMP)"
-
 #: src/components/sign-in-security.household.tsx
 msgid "Ten new codes, shown once. Your old backup codes stop working, and every other device is signed out."
 msgstr "Ten new codes, shown once. Your old backup codes stop working, and every other device is signed out."
@@ -30860,7 +30849,7 @@ msgstr "The passphrase opened them. They stay encrypted until the import writes 
 msgid "The people who run this server manage users, sign-up and jobs here. Ask one of them if something needs changing."
 msgstr "The people who run this server manage users, sign-up and jobs here. Ask one of them if something needs changing."
 
-#: src/components/labels/thermal/studio.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "The permanent label address changed. Ask the server administrator to restore that address before retrying registration."
 msgstr "The permanent label address changed. Ask the server administrator to restore that address before retrying registration."
 
@@ -31011,6 +31000,7 @@ msgstr "The purchase is incomplete; kept in the notes."
 msgid "The QR and complete identifier need more printable space."
 msgstr "The QR and complete identifier need more printable space."
 
+#: src/components/labels/thermal/record-templates.tsx
 #: src/components/labels/thermal/studio.tsx
 msgid "The QR and complete identifier need more printable space. Check the stock, margins, resolution, and label address."
 msgstr "The QR and complete identifier need more printable space. Check the stock, margins, resolution, and label address."
@@ -31108,7 +31098,7 @@ msgstr "The server could not confirm this place’s label. Reopen the place and 
 msgid "The server couldn't apply it."
 msgstr "The server couldn't apply it."
 
-#: src/components/labels/thermal/studio.tsx
+#: src/components/labels/thermal/print-history.tsx
 msgid "The server couldn’t register this batch. Check that you can print labels in this location, then retry."
 msgstr "The server couldn’t register this batch. Check that you can print labels in this location, then retry."
 
@@ -35815,3 +35805,53 @@ msgstr "Stay signed in to finish syncing or recover any files still on this devi
 #: src/native/item-report.tsx
 msgid "This image is already attached."
 msgstr "This image is already attached."
+
+#: src/components/labels/thermal/print-prefix.tsx
+msgid "Change printed prefix"
+msgstr "Change printed prefix"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Labels in series"
+msgstr "Labels in series"
+
+#: src/components/labels/thermal/print-history.tsx
+msgid "Original label code"
+msgstr "Original label code"
+
+#: src/native/label-sheets.tsx
+msgid "PDF share"
+msgstr "PDF share"
+
+#: src/components/labels/thermal/print-prefix.tsx
+#: src/components/labels/thermal/studio.tsx
+msgid "Printed prefix"
+msgstr "Printed prefix"
+
+#: src/components/labels/thermal/print-history.tsx
+msgid "Printer not recorded"
+msgstr "Printer not recorded"
+
+#: src/components/labels/thermal/print-prefix.tsx
+msgid "Save prefix"
+msgstr "Save prefix"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Temporary write-in"
+msgstr "Temporary write-in"
+
+#. placeholder {0}: copies * count
+#: src/components/labels/thermal/studio.tsx
+msgid "Total labels: {0}"
+msgstr "Total labels: {0}"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Use 1–12 letters or numbers."
+msgstr "Use 1–12 letters or numbers."
+
+#: src/components/labels/thermal/print-prefix.tsx
+msgid "Use 1–12 letters or numbers. Reprints keep the same QR code."
+msgstr "Use 1–12 letters or numbers. Reprints keep the same QR code."
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Use fewer copies to keep the PDF or system print job within {MAX_OUTPUT_PAGES} pages."
+msgstr "Use fewer copies to keep the PDF or system print job within {MAX_OUTPUT_PAGES} pages."

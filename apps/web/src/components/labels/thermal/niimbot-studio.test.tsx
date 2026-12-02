@@ -3,6 +3,7 @@ import { I18nProvider } from '@lingui/react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import type { LabelBatch } from '@/api/capture/types';
 import { ConfirmProvider } from '@/components/ui/confirm';
 import { activateLocale, i18n } from '@/i18n/i18n';
 import type { PrintApi } from './api';
@@ -12,7 +13,7 @@ import {
   type NiimbotProgress,
   niimbotProfile,
 } from './niimbot';
-import { printStore } from './store';
+import { manifestLabels, printStore } from './store';
 import { ThermalStudio } from './studio';
 
 beforeAll(async () => {
@@ -73,7 +74,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
     </I18nProvider>,
   );
   const user = userEvent.setup();
-  const quantity = screen.getByRole('spinbutton', { name: 'Quantity' });
+  const quantity = screen.getByRole('spinbutton', { name: 'Labels in series' });
   await user.clear(quantity);
   await user.type(quantity, '2');
   const settings = screen.getByRole('button', { name: 'Printer settings' });
@@ -291,6 +292,7 @@ it('selects a discovered printer from a prepared job and sends the same labels o
     confirm: vi.fn(),
   } satisfies PrintApi;
   const source = { kind: 'blank', locationId: '4f12b285-9dcf-4e3c-b6b4-5e545278f26a' } as const;
+  let serverBatches: LabelBatch[] = [];
   const editor = (output?: NiimbotOutput) => (
     <I18nProvider i18n={i18n}>
       <ConfirmProvider>
@@ -300,6 +302,7 @@ it('selects a discovered printer from a prepared job and sends the same labels o
           api={api}
           bluetooth={output}
           nativeOutput={nativeOutput}
+          serverHistory={{ batches: serverBatches, open: vi.fn(), newBatch: vi.fn() }}
         />
       </ConfirmProvider>
     </I18nProvider>
@@ -342,11 +345,41 @@ it('selects a discovered printer from a prepared job and sends the same labels o
     .equals([owner, source.locationId])
     .toArray();
   expect(manifests).toHaveLength(1);
-  expect(manifests[0]?.prints.at(-1)?.state).toBe('failed');
+  const manifest = manifests[0];
+  if (!manifest) throw new Error('Missing local batch');
+  expect(manifest.prints.at(-1)?.state).toBe('failed');
+  const duplicate: LabelBatch = {
+    id: manifest.id,
+    locationId: manifest.locationId,
+    kind: 'blank',
+    stock: manifest.stock,
+    thermal: manifest.spec,
+    startCell: 1,
+    labels: manifestLabels(manifest).map(({ url }, i) => ({
+      kind: 'blank',
+      code: 'CDEF12',
+      alias: manifest.codes[i],
+      url,
+    })),
+    createdAt: manifest.createdAt,
+    printedConfirmedAt: null,
+    dismissedAt: null,
+  };
+  serverBatches = [
+    duplicate,
+    {
+      ...duplicate,
+      id: 'bbb25b36-6f67-44ec-a0f6-a2389158ceec',
+      labels: [{ kind: 'blank', code: 'AB4512', url: 'https://labels.example.org/l/AB4512' }],
+    },
+  ];
 
   view.unmount();
   const reopenedView = render(editor(bluetooth));
-  const history = within(await screen.findByRole('region', { name: 'Device batch history' }));
+  const history = within(await screen.findByRole('region', { name: 'Print history' }));
+  expect(await history.findByText(device.name)).toBeVisible();
+  expect(history.getAllByRole('listitem')).toHaveLength(2);
+  expect(history.getByRole('button', { name: /Reprint label sheet.*AB4512/ })).toBeVisible();
   const batchRow = history.getByText(/^TMP-/);
   expect(batchRow.closest('details')).not.toHaveAttribute('open');
   await user.click(batchRow);
@@ -377,8 +410,18 @@ it('selects a discovered printer from a prepared job and sends the same labels o
     expect(await printStore.preferences.get(owner)).toMatchObject({ profileId: '' }),
   );
   await user.click(within(reopenedSelector).getByRole('button', { name: 'Close' }));
+  const copies = screen.getByRole('spinbutton', { name: 'Copies per label' });
+  await user.clear(copies);
+  await user.type(copies, '2');
   await user.click(screen.getByRole('button', { name: 'Print' }));
-  await waitFor(() => expect(nativeOutput).toHaveBeenLastCalledWith(expect.any(Object), false));
+  await waitFor(() =>
+    expect(nativeOutput).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pages: [expect.any(Object), expect.any(Object)] }),
+      false,
+    ),
+  );
+  const duplicatePages = nativeOutput.mock.calls.at(-1)?.[0].pages;
+  expect(duplicatePages?.[0]).toEqual(duplicatePages?.[1]);
   expect(bluetooth.print).toHaveBeenCalledTimes(1);
 });
 

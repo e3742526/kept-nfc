@@ -1531,7 +1531,7 @@ describe('KeptPhone mobile workflows', () => {
     const print = vi
       .fn()
       .mockResolvedValueOnce({ state: 'uncertain', completed: 0 })
-      .mockResolvedValue({ state: 'completed', completed: 1 });
+      .mockResolvedValue({ state: 'completed', completed: 10 });
     const niimbot = vi.fn(() => ({
       discover: vi.fn(async () => [device, workshop]),
       identify: vi.fn(async () => ({ modelId: 4097 })),
@@ -1587,10 +1587,20 @@ describe('KeptPhone mobile workflows', () => {
     ).not.toHaveAttribute('open');
     await user.click(within(thermalSettings).getByRole('button', { name: /Label size$/ }));
     await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
-    await user.click(within(thermalSettings).getByRole('button', { name: /Label mode$/ }));
-    await user.click(await screen.findByRole('option', { name: 'Preprinted category' }));
+    expect(within(thermalSettings).getByRole('button', { name: /Label mode$/ })).toHaveTextContent(
+      'Temporary write-in',
+    );
     await user.click(within(thermalSettings).getByRole('button', { name: 'Close' }));
-    await user.type(screen.getByRole('textbox', { name: 'Category name' }), 'Tools');
+    const prefix = screen.getByRole('textbox', { name: 'Printed prefix' });
+    await user.clear(prefix);
+    await user.type(prefix, 'BIN');
+    const copies = screen.getByRole('spinbutton', { name: 'Copies per label' });
+    const series = screen.getByRole('spinbutton', { name: 'Labels in series' });
+    expect(copies.compareDocumentPosition(series) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.clear(copies);
+    await user.type(copies, '2');
+    await user.clear(series);
+    await user.type(series, '5');
     expect(print).not.toHaveBeenCalled();
     const send = await screen.findByRole('button', { name: 'Print on B1 Pro' });
     await waitFor(() => expect(send).toBeEnabled());
@@ -1601,8 +1611,16 @@ describe('KeptPhone mobile workflows', () => {
         expect.objectContaining({
           width: 576,
           height: 300,
-          copies: 1,
-          pages: [expect.any(Object)],
+          copies: 2,
+          pages: [1, 2, 3, 4, 5].map((sequence) =>
+            expect.objectContaining({
+              text: expect.arrayContaining([
+                expect.objectContaining({
+                  value: expect.stringMatching(new RegExp(`^BIN-.+-000${sequence}$`)),
+                }),
+              ]),
+            }),
+          ),
         }),
         expect.any(Function),
       ),
@@ -1614,9 +1632,33 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByText(/The printer reports completion/)).toBeVisible();
     expect(print).toHaveBeenCalledTimes(2);
     expect(print.mock.calls[1]?.[1]).toEqual(print.mock.calls[0]?.[1]);
-    expect(
-      screen.getByText('Device batch history', { selector: 'summary' }).closest('details'),
-    ).not.toHaveAttribute('open');
+    const history = screen.getByText('Print history', { selector: 'summary' });
+    expect(history.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getAllByText('Print history', { selector: 'summary' })).toHaveLength(1);
+    await user.click(history);
+    const row = within(history.parentElement as HTMLElement).getByText(/^BIN-.+-0001/);
+    expect(row.closest('summary')).toHaveTextContent(device.name);
+    await user.click(row);
+    await user.click(screen.getByText('Change printed prefix', { selector: 'summary' }));
+    const rename = screen.getByRole('textbox', { name: 'Printed prefix' });
+    await user.clear(rename);
+    await user.type(rename, 'TOOLS');
+    await user.click(screen.getByRole('button', { name: 'Save prefix' }));
+    await screen.findByText(/^TOOLS-.+-0001/);
+    await user.click(screen.getByRole('button', { name: 'Open batch for reprint' }));
+    const prepared = await screen.findByRole('region', { name: 'Prepared print job' });
+    await user.click(within(prepared).getByRole('button', { name: 'Print on B1 Pro' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(3));
+    expect(print.mock.calls[2]?.[1]).toMatchObject({
+      copies: 2,
+      pages: expect.arrayContaining([
+        expect.objectContaining({
+          text: expect.arrayContaining([
+            expect.objectContaining({ value: expect.stringMatching(/^TOOLS-.+-0001$/) }),
+          ]),
+        }),
+      ]),
+    });
     await user.click(screen.getByRole('button', { name: 'Select printer' }));
     const preparedSettings = await screen.findByRole('dialog', { name: 'Select printer' });
     await user.click(
@@ -1633,7 +1675,7 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(settings).not.toBeInTheDocument());
     expect(await screen.findByText(workshop.name)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Create blank labels' })).not.toBeInTheDocument();
-    expect(print).toHaveBeenCalledTimes(2);
+    expect(print).toHaveBeenCalledTimes(3);
   });
 
   it('opens Print queue from the record and QR and NFC label screen', async () => {
@@ -1920,6 +1962,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(history);
     await user.click(await screen.findByRole('button', { name: /Reprint label sheet.*7KQ4MZ/ }));
     expect(await currentLabel()).toHaveValue('7KQ4MZ');
+    await user.click(await screen.findByText('Print history', { selector: 'summary' }));
     await user.click(screen.getByRole('button', { name: /Reprint label sheet.*9AB2CD/ }));
     expect(await currentLabel()).toHaveValue('');
   });
