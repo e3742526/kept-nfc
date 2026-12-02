@@ -34,15 +34,21 @@ export function Choices<T extends string>({
   value,
   items,
   change,
+  disabled,
+  description,
 }: {
   label: string;
   value: T | null;
+  disabled?: boolean | undefined;
+  description?: string | undefined;
   items: { id: T; name: string }[];
   change: (value: T) => void;
 }) {
   return (
     <Select
       label={label}
+      description={description}
+      isDisabled={disabled ?? false}
       selectedKey={value}
       items={items}
       onSelectionChange={(key) => {
@@ -52,6 +58,41 @@ export function Choices<T extends string>({
     >
       {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
     </Select>
+  );
+}
+
+export function ThermalStockPicker({
+  label,
+  stock,
+  niimbot,
+  change,
+  disabled,
+}: {
+  label: string;
+  stock: string;
+  niimbot: boolean;
+  change: (stock: string) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useLingui();
+  const stockText = useStockText();
+  const availableStocks = niimbot ? NIIMBOT_STOCKS.map(labelStock) : THERMAL_LABEL_STOCKS;
+  return (
+    <Choices
+      label={label}
+      value={stock}
+      items={availableStocks.map((item) => ({
+        id: item.key,
+        name:
+          item.key === COMPACT_THERMAL_STOCK
+            ? t`Compact Thermal — 50 × 20 mm`
+            : item.key === MICRO_THERMAL_STOCK
+              ? t`Micro Thermal 1.2 × 0.8 in`
+              : stockText(item).title,
+      }))}
+      change={change}
+      disabled={disabled}
+    />
   );
 }
 
@@ -155,6 +196,7 @@ export function ThermalSettings({
   advanced,
   unselectedPrinter,
   mode = 'editor',
+  showStock = true,
   stock,
   setStock,
   layout,
@@ -177,6 +219,7 @@ export function ThermalSettings({
   advanced?: ReactNode;
   unselectedPrinter?: boolean;
   mode?: 'editor' | 'printer';
+  showStock?: boolean;
   stock: string;
   setStock: (stock: string) => void;
   layout: ThermalLayout;
@@ -193,10 +236,8 @@ export function ThermalSettings({
   nativeOutput?: NativeThermalOutput | undefined;
 }) {
   const { t } = useLingui();
-  const stockText = useStockText();
   const iconNames = useWorkshopIconNames();
   const niimbot = profile.adapter === 'niimbot-b1-pro';
-  const availableStocks = niimbot ? NIIMBOT_STOCKS.map(labelStock) : THERMAL_LABEL_STOCKS;
   const compact = stock === COMPACT_THERMAL_STOCK;
   const micro = stock === MICRO_THERMAL_STOCK;
   const supportsDrawer = supportsDrawerTemplate(stock);
@@ -411,20 +452,14 @@ export function ThermalSettings({
           )}
           {printerSettings}
         </div>
-        <Choices
-          label={simple && mode === 'printer' ? t`Label size` : t`Physical stock`}
-          value={stock}
-          items={availableStocks.map((item) => ({
-            id: item.key,
-            name:
-              item.key === COMPACT_THERMAL_STOCK
-                ? t`Compact Thermal — 50 × 20 mm`
-                : item.key === MICRO_THERMAL_STOCK
-                  ? t`Micro Thermal 1.2 × 0.8 in`
-                  : stockText(item).title,
-          }))}
-          change={setStock}
-        />
+        {showStock && (
+          <ThermalStockPicker
+            label={simple && mode === 'printer' ? t`Label size` : t`Physical stock`}
+            stock={stock}
+            niimbot={niimbot}
+            change={setStock}
+          />
+        )}
         {labelMode}
         {stock === 'thermal_4x6in' && !niimbot && (
           <Choices label={t`Label layout`} value={layout} items={layoutItems} change={setLayout} />

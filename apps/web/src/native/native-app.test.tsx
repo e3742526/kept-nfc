@@ -1565,7 +1565,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(device.name)).toBeVisible();
     expect(screen.queryByRole('button', { name: /Location$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Label size$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Label size$/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Label mode$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Prepare labels' })).not.toBeInTheDocument();
     const preview = await screen.findByRole('img', { name: 'Thermal label preview' });
@@ -1586,15 +1586,34 @@ describe('KeptPhone mobile workflows', () => {
     expect(
       within(thermalSettings).getByText('More label options').closest('details'),
     ).not.toHaveAttribute('open');
-    await user.click(within(thermalSettings).getByRole('button', { name: /Label size$/ }));
-    await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
+    expect(
+      within(thermalSettings).queryByRole('button', { name: /Label size$/ }),
+    ).not.toBeInTheDocument();
     expect(within(thermalSettings).getByRole('button', { name: /Label mode$/ })).toHaveTextContent(
       'Temporary write-in',
     );
     await user.click(within(thermalSettings).getByRole('button', { name: 'Close' }));
-    const prefix = screen.getByRole('textbox', { name: 'Printed prefix' });
-    await user.clear(prefix);
-    await user.type(prefix, 'BIN');
+    const size = screen.getByRole('button', { name: /Label size$/ });
+    const previewSvg = () =>
+      screen.getByRole('img', { name: 'Thermal label preview' }).querySelector('svg');
+    const initialGeometry = previewSvg()?.getAttribute('viewBox');
+    expect(initialGeometry).toBeTruthy();
+    await user.click(size);
+    await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
+    expect(previewSvg()).toHaveAttribute('viewBox', '0 0 600 300');
+    expect(previewSvg()?.getAttribute('viewBox')).not.toBe(initialGeometry);
+    const prefix = screen.getByRole('button', { name: /Printed prefix$/ });
+    expect(prefix).toHaveTextContent('TMP');
+    expect(screen.queryByRole('textbox', { name: 'Printed prefix' })).not.toBeInTheDocument();
+    await user.click(prefix);
+    const prefixChoices = await screen.findByRole('listbox');
+    expect(
+      within(prefixChoices)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['BIN', 'ITM', 'LOC', 'SHF', 'TMP', 'GEN']);
+    await user.click(within(prefixChoices).getByRole('option', { name: 'BIN' }));
+    expect(previewSvg()).toHaveTextContent('BIN-A09Z-0001');
     const copies = screen.getByRole('spinbutton', { name: 'Copies per label' });
     const series = screen.getByRole('spinbutton', { name: 'Labels in series' });
     expect(copies.compareDocumentPosition(series) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1641,11 +1660,13 @@ describe('KeptPhone mobile workflows', () => {
     expect(row.closest('summary')).toHaveTextContent(device.name);
     await user.click(row);
     await user.click(screen.getByText('Change printed prefix', { selector: 'summary' }));
-    const rename = screen.getByRole('textbox', { name: 'Printed prefix' });
-    await user.clear(rename);
-    await user.type(rename, 'TOOLS');
+    const rename = within(row.closest('details') as HTMLElement).getByRole('button', {
+      name: /Printed prefix$/,
+    });
+    await user.click(rename);
+    await user.click(await screen.findByRole('option', { name: 'SHF' }));
     await user.click(screen.getByRole('button', { name: 'Save prefix' }));
-    await screen.findByText(/^TOOLS-.+-0001/);
+    await screen.findByText(/^SHF-.+-0001/);
     await user.click(screen.getByRole('button', { name: 'Open batch for reprint' }));
     const prepared = await screen.findByRole('region', { name: 'Prepared print job' });
     await user.click(within(prepared).getByRole('button', { name: 'Print on B1 Pro' }));
@@ -1655,11 +1676,19 @@ describe('KeptPhone mobile workflows', () => {
       pages: expect.arrayContaining([
         expect.objectContaining({
           text: expect.arrayContaining([
-            expect.objectContaining({ value: expect.stringMatching(/^TOOLS-.+-0001$/) }),
+            expect.objectContaining({ value: expect.stringMatching(/^SHF-.+-0001$/) }),
           ]),
         }),
       ]),
     });
+    const preparedSize = within(prepared).getByRole('button', { name: /Label size$/ });
+    await waitFor(() => expect(preparedSize).toBeEnabled());
+    await user.click(preparedSize);
+    await user.click(await screen.findByRole('option', { name: /40 × 30 mm/ }));
+    const resized = within(prepared).getByRole('img', { name: 'Thermal label preview' });
+    expect(resized.querySelector('svg')).toHaveAttribute('viewBox', '0 0 472 354');
+    expect(resized).toHaveTextContent(/^SHF-/);
+    expect(print).toHaveBeenCalledTimes(3);
     const selectPrinter = within(prepared).getByRole('button', { name: 'Select printer' });
     await waitFor(() => expect(selectPrinter).toBeEnabled());
     await user.click(selectPrinter);

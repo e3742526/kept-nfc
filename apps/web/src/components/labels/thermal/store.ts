@@ -75,8 +75,6 @@ export type PrintReceipt = {
   completedAt?: string;
 };
 
-export const PRINTED_PREFIX = /^[A-Z0-9]{1,12}$/;
-
 export function printedLabelIdentifier(code: string, prefix: string | undefined): string {
   const original = prefix && parseDeviceLabel(code);
   return original ? `${prefix}${original.code.slice(3)}` : code;

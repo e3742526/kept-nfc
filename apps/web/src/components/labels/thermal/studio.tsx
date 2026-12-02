@@ -57,14 +57,19 @@ import {
 } from './output';
 import { thermalPdf } from './pdf';
 import { PrintHistory, RegistrationStatus, usePrintReceipts } from './print-history';
-import { PrintPrefixEditor } from './print-prefix';
-import { Choices, HandwritingLines, PrintNumber, ThermalSettings } from './settings';
+import { type PrintPrefix, PrintPrefixEditor, PrintPrefixPicker } from './print-prefix';
+import {
+  Choices,
+  HandwritingLines,
+  PrintNumber,
+  ThermalSettings,
+  ThermalStockPicker,
+} from './settings';
 import {
   batchLabels,
   type CompletedPrintRange,
   createPrintManifest,
   manifestLabels,
-  PRINTED_PREFIX,
   type PrintManifest,
   type PrintState,
   printedLabelIdentifier,
@@ -181,7 +186,7 @@ export function ThermalStudio({
   );
   const [temporaryHandwriting, setTemporaryHandwriting] = useState(4);
   const [mode, setMode] = useState<'temporary' | 'category'>('temporary');
-  const [customPrefix, setCustomPrefix] = useState<string>();
+  const [chosenPrefix, setChosenPrefix] = useState<PrintPrefix>();
   const [count, setCount] = useState(source.blankCount ?? 1);
   const [category, setCategory] = useState(batch?.thermal?.category ?? '');
   const [contents, setContents] = useState(batch?.thermal?.contents ?? '');
@@ -243,10 +248,9 @@ export function ThermalStudio({
     () => (temporary ? { ...editorOptions, handwriting: temporaryHandwriting } : editorOptions),
     [editorOptions, temporary, temporaryHandwriting],
   );
-  const printedPrefix = customPrefix ?? (mode === 'temporary' ? 'TMP' : 'GEN');
+  const printedPrefix = chosenPrefix ?? (mode === 'temporary' ? 'TMP' : 'GEN');
   // The canonical TMP alias preserves the write-in layout for existing server readers.
-  const seriesPrefix =
-    mode === 'temporary' ? 'TMP' : /^[A-Z]{3}$/.test(printedPrefix) ? printedPrefix : 'GEN';
+  const seriesPrefix = mode === 'temporary' ? 'TMP' : printedPrefix;
   const batchPrintedPrefix =
     batch && receipts.find(({ key }) => key === `batch:${batch.id}`)?.printedPrefix;
   const draftCategory = mode === 'category' || batch ? category.trim() : '';
@@ -440,7 +444,7 @@ export function ThermalStudio({
           const example = deviceLabelCode(seriesPrefix, 'A09Z', index + 1);
           const reference = deviceLabelReference(example, '00000000-0000-4000-8000-010203040506');
           return {
-            identifier: printedLabelIdentifier(example, printedPrefix || seriesPrefix),
+            identifier: printedLabelIdentifier(example, printedPrefix),
             url: `${address || 'https://labels.example.org'}/l/${reference}`,
             name: draftCategory || undefined,
             category: draftCategory || undefined,
@@ -579,13 +583,17 @@ export function ThermalStudio({
   }
 
   function applyDestination(printer: PrinterProfile, nextStock: string) {
+    setSystemSelected(!printer.id);
+    setPrinterReady(true);
+    renderOnStock(printer, nextStock);
+  }
+
+  function renderOnStock(printer: PrinterProfile, nextStock: string) {
     const next = thermalPrinterOnStock(printer, nextStock);
     const nextLayout = stocksMatch(nextStock, next.layout);
     setProfile(next);
-    setSystemSelected(!next.id);
     setStock(nextStock);
     setLayout(nextLayout);
-    setPrinterReady(true);
     if (!selected) return;
     setPdf(null);
     try {
@@ -607,6 +615,7 @@ export function ThermalStudio({
     } catch {
       setSelected({
         ...selected,
+        stock: nextStock,
         layoutError: t`The QR and complete identifier need more printable space.`,
       });
     }
@@ -738,7 +747,7 @@ export function ThermalStudio({
     return { ...prepared, previousAttempt };
   }
 
-  async function changeJobPrefix(job: PrintManifest, prefix: string) {
+  async function changeJobPrefix(job: PrintManifest, prefix: PrintPrefix) {
     const changed = await printStore.jobs.update(job.id, { printedPrefix: prefix });
     if (!changed) throw new Error('Print job is missing');
     setJobs((old) =>
@@ -747,7 +756,7 @@ export function ThermalStudio({
     setSelected((old) => (old?.kind === 'local' && old.job.id === job.id ? null : old));
   }
 
-  async function changeBatchPrefix(batch: LabelBatch, prefix: string) {
+  async function changeBatchPrefix(batch: LabelBatch, prefix: PrintPrefix) {
     await updatePrintReceipt(printStore, owner, `batch:${batch.id}`, { printedPrefix: prefix });
     setSelected((old) => (old?.kind === 'server' && old.batch.id === batch.id ? null : old));
   }
@@ -942,10 +951,7 @@ export function ThermalStudio({
     !!preview?.doc &&
     validCopies &&
     (!newNumbered ||
-      (!!address &&
-        PRINTED_PREFIX.test(printedPrefix) &&
-        validSeriesCount &&
-        (mode === 'temporary' || !!category.trim())));
+      (!!address && validSeriesCount && (mode === 'temporary' || !!category.trim())));
   const directPrint = simple && (newNumbered ? count : (labels?.length ?? 0)) <= NIIMBOT_PAGE_LIMIT;
   const canOutput =
     !!selected &&
@@ -998,13 +1004,16 @@ export function ThermalStudio({
     <p className="m-0 text-small text-ink-2 sm:col-span-2">{t`Total labels: ${copies * count}`}</p>
   );
   const prefixField = newNumbered && (
-    <TextField
-      label={t`Printed prefix`}
-      value={printedPrefix}
-      onChange={(value) => setCustomPrefix(value.toUpperCase())}
-      inputProps={{ maxLength: 12, autoCapitalize: 'characters' }}
-      isInvalid={!!printedPrefix && !PRINTED_PREFIX.test(printedPrefix)}
-      errorMessage={t`Use 1–12 letters or numbers.`}
+    <PrintPrefixPicker value={printedPrefix} change={setChosenPrefix} disabled={busy} />
+  );
+  const changeStock = (value: string) => renderOnStock(profile, value);
+  const sizePicker = (value: string) => (
+    <ThermalStockPicker
+      label={t`Label size`}
+      stock={value}
+      niimbot={bluetoothSelected}
+      change={changeStock}
+      disabled={busy}
     />
   );
   const categoryFields = newNumbered && mode === 'category' && (
@@ -1018,12 +1027,7 @@ export function ThermalStudio({
   const thermalSettings = {
     unselectedPrinter: !destinationChosen,
     stock,
-    setStock: (value: string) => {
-      const printer = thermalPrinterOnStock(profile, value);
-      setProfile(printer);
-      setStock(value);
-      setLayout(stocksMatch(value, printer.layout));
-    },
+    setStock: changeStock,
     layout,
     setLayout,
     profile,
@@ -1068,6 +1072,7 @@ export function ThermalStudio({
                 {...thermalSettings}
                 mode="printer"
                 simple={compactSheet}
+                showStock={!compactSheet}
                 temporary={temporary}
                 labelMode={compactSheet ? labelMode : undefined}
                 suggestIcon={compactSheet ? suggestIcon : undefined}
@@ -1184,7 +1189,10 @@ export function ThermalStudio({
                     </Button>
                   )}
                 </div>
-                {prefixField}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {prefixField}
+                  {sizePicker(stock)}
+                </div>
                 {categoryFields}
               </>
             ) : newNumbered ? (
@@ -1297,6 +1305,7 @@ export function ThermalStudio({
           className="grid gap-3 rounded-lg border border-line p-3"
           aria-label={t`Prepared print job`}
         >
+          {compactSheet && simple && sizePicker(selected.stock)}
           {selectedDocument && <ThermalPreview doc={selectedDocument} />}
           {selected.kind === 'local' && <RegistrationStatus job={selected.job} />}
           <DocumentWarnings doc={selectedDocument} />

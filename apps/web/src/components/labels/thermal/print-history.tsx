@@ -7,7 +7,7 @@ import type { LabelBatch } from '@/api/capture/types';
 import { Notice } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { sep } from '@/lib/format';
-import { PrintPrefixEditor } from './print-prefix';
+import { type PrintPrefix, PrintPrefixEditor } from './print-prefix';
 import { type PrintManifest, type PrintReceipt, printedLabelIdentifier, printStore } from './store';
 
 export function usePrintReceipts(owner: string, enabled = true): readonly PrintReceipt[] {
@@ -39,7 +39,7 @@ export function PrintHistory({
   batches?: readonly LabelBatch[] | undefined;
   receipts: readonly PrintReceipt[];
   openBatch?: ((batch: LabelBatch) => void) | undefined;
-  changeBatchPrefix?: (batch: LabelBatch, prefix: string) => void;
+  changeBatchPrefix?: (batch: LabelBatch, prefix: PrintPrefix) => void;
   localActions?: (job: PrintManifest) => ReactNode;
   collapsed?: boolean;
   disabled: boolean;
