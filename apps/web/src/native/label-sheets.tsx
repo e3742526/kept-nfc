@@ -1,6 +1,6 @@
 import { labelStock, newId, usesThermalLabelEditor } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { ChevronRight, ListPlus, Printer, Tags } from 'lucide-react';
+import { ListPlus, Printer, Tags } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { capturePaths } from '@/api/capture/paths';
 import type { CreateLabelBatchBody, CreateLabelBatchResult, LabelBatch } from '@/api/capture/types';
@@ -8,13 +8,14 @@ import { qs } from '@/api/inventory/paths';
 import type { Page } from '@/api/inventory/types';
 import { PrintQueue, type QueueTarget } from '@/components/labels/print-queue';
 import { DEFAULT_THERMAL_OPTIONS } from '@/components/labels/thermal/document';
+import { PrintHistory, usePrintReceipts } from '@/components/labels/thermal/print-history';
 import { PrinterSettingsPanel } from '@/components/labels/thermal/printer-settings';
+import { printStore, updatePrintReceipt } from '@/components/labels/thermal/store';
 import { TemplateLibrary } from '@/components/labels/thermal/template-library';
 import { useErrorText } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTrigger, Modal } from '@/components/ui/dialog';
 import { Select, SelectItem } from '@/components/ui/select';
-import { sep } from '@/lib/format';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
@@ -69,6 +70,7 @@ export function LabelSheets({
   const thermal = thermalOverride ?? !!preferredPrinter;
   const loadingPrinter = preferredPrinter === null && thermalOverride === undefined;
   const [reprint, setReprint] = useState<LabelBatch>();
+  const receipts = usePrintReceipts(connection.id, !queueOnly && !thermal);
 
   useEffect(() => {
     let current = true;
@@ -142,7 +144,7 @@ export function LabelSheets({
   }
 
   async function share(batch?: LabelBatch) {
-    if (!location || !adapters.media.shareLabelSheet) return;
+    if (busy || !location || !adapters.media.shareLabelSheet) return;
     setBusy(true);
     setStatus('');
     try {
@@ -190,6 +192,10 @@ export function LabelSheets({
         rows: stock.rows,
         labels,
       });
+      await updatePrintReceipt(printStore, connection.id, `batch:${sheet.id}`, {
+        printer: t`PDF share`,
+        printedAt: new Date().toISOString(),
+      }).catch(() => {});
     } catch (error) {
       if (isAuthRefusal(error)) onAuthError('expired');
       else if (isRestoreEpochMismatch(error)) onAuthError('restored');
@@ -274,8 +280,14 @@ export function LabelSheets({
     setReprint(undefined);
   };
   const history = batches.filter(
-    (batch) => usesThermalLabelEditor(batch.stock, Boolean(batch.thermal)) === thermal,
+    (batch) => !usesThermalLabelEditor(batch.stock, Boolean(batch.thermal)),
   );
+  const openHistoryBatch = (batch: LabelBatch) => {
+    if (usesThermalLabelEditor(batch.stock, Boolean(batch.thermal))) {
+      setReprint(batch);
+      setThermal(true);
+    } else void share(batch);
+  };
 
   return (
     <section className="grid gap-4">
@@ -300,6 +312,12 @@ export function LabelSheets({
             locationId={location}
             batch={reprint}
             canManageLabels
+            serverHistory={{
+              batches,
+              open: openHistoryBatch,
+              newBatch: () => setReprint(undefined),
+              disabled: busy,
+            }}
             sheetSettings={
               <>
                 {locationPicker}
@@ -367,45 +385,14 @@ export function LabelSheets({
         )}
       </div>
       {!loadingPrinter && !(thermal && preferredPrinter) && printQueue}
-      {history.length > 0 && (
-        <details className="kept-card" key={JSON.stringify([location, thermal])}>
-          <summary className="min-h-11 cursor-pointer py-3 font-semibold">
-            <Trans>Print history</Trans>
-          </summary>
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {history.map((batch) => (
-              <li key={batch.id}>
-                <Button
-                  variant="secondary"
-                  className="kept-phone-row"
-                  isDisabled={busy}
-                  onPress={() => (thermal ? setReprint(batch) : void share(batch))}
-                >
-                  <span className="kept-row-lead" aria-hidden>
-                    <Printer size={18} />
-                  </span>
-                  <span className="kept-row-body">
-                    <span className="font-semibold">
-                      <Trans>Reprint label sheet</Trans>
-                    </span>
-                    <span className="text-small font-normal text-ink-2">
-                      <time dateTime={batch.createdAt}>
-                        {new Date(batch.createdAt).toLocaleString()}
-                      </time>
-                      {batch.labels[0]?.code && (
-                        <>
-                          {sep()}
-                          <bdi className="ltr">{batch.labels[0].code}</bdi>
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  <ChevronRight size={18} className="kept-row-chevron rtl:rotate-180" aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </details>
+      {!thermal && (
+        <PrintHistory
+          key={location}
+          batches={history}
+          receipts={receipts}
+          openBatch={openHistoryBatch}
+          disabled={busy}
+        />
       )}
       {status && <p role="alert">{status}</p>}
     </section>

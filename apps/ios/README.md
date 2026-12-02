@@ -55,13 +55,18 @@ line count. Type the count or tap the up and down arrows to adjust it.
 40 pages open a prepared job so you can choose a page range. The B1 Pro
 reports completion, and SheepKeep automatically confirms a fully printed batch.
 Temporary labels start with four writing lines beside the QR on 2 × 1 in stock.
-Smaller labels use as many lines as fit with enough room to write. Once a job is
-prepared, use **Pages and copies** to adjust the range or copies. **More label
-options** contains layout settings and **Prepare calibration print**. Select
+Smaller labels use as many lines as fit with enough room to write. Set **Copies
+per label** to duplicate each QR and **Labels in series** to assign consecutive
+numbers. Two copies of a five-label series print ten stickers with five
+distinct QRs. Use **Printed prefix** to put a short name like `BIN` on a
+write-in label. Open the batch in **Print history** and choose **Change printed
+prefix** to save new text for reprints on this device. The original QR stays
+valid. Use **Pages and copies** on a prepared job to adjust the printer range.
+**More label options** contains layout settings and **Prepare calibration print**. Select
 **More print options** on a prepared job to export the PDF. Open **Select
 printer → Office sheets and other stock** for the AirPrint/share workflow for
-office sheets. Expand **Print history** or **Device batch history** when you
-need to reprint a batch.
+office sheets. Expand **Print history** to find both phone and server batches,
+with the printer or output method where recorded.
 
 Supported stock includes **50 × 20 mm**, 40 × 20, 30 × 20, 40 × 30, 50 × 30,
 50 × 50 mm, and **2 × 1 in** (**50.8 × 25.4 mm** in metric settings).

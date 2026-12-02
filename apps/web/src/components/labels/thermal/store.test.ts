@@ -47,9 +47,9 @@ function batchOf(job: PrintManifest): LabelBatch {
     createdAt: job.createdAt,
     printedConfirmedAt: null,
     dismissedAt: null,
-    labels: manifestLabels(job).map((label) => ({
+    labels: manifestLabels(job).map((label, index) => ({
       code: 'AB1234',
-      alias: label.identifier,
+      alias: job.codes[index],
       url: label.url,
       kind: 'blank',
     })),
@@ -68,6 +68,38 @@ function mockApi() {
 }
 
 describe('lasting thermal manifests', () => {
+  it('changes the printed prefix while retaining write-in lines and the same guarded series', async () => {
+    const store = new PrintStore({ indexedDB: new IDBFactory(), IDBKeyRange });
+    const job = await createPrintManifest(
+      store,
+      {
+        ...input,
+        prefix: 'TMP',
+        printedPrefix: 'BIN',
+        copies: 2,
+        spec: { ...input.spec, category: undefined },
+      },
+      5,
+    );
+    const printed = manifestLabels(job);
+    expect(printed.map(({ identifier }) => identifier)).toEqual(
+      [1, 2, 3, 4, 5].map((sequence) => `BIN-${job.series}-000${sequence}`),
+    );
+    expect(printed.every(({ writeIn }) => writeIn)).toBe(true);
+    expect(new Set(printed.map(({ url }) => url)).size).toBe(5);
+    await store.jobs.update(job.id, { printedPrefix: 'TOOLS' });
+    const api = mockApi();
+    api.create.mockResolvedValue({ batch: batchOf(job), excluded: { pending: 0, other: 0 } });
+    const registered = await syncPrintManifest(job, api, store);
+    expect(registered).toMatchObject({ registration: 'registered', copies: 2 });
+    const reprinted = manifestLabels(registered);
+    expect(reprinted.map(({ url }) => url)).toEqual(printed.map(({ url }) => url));
+    expect(reprinted.map(({ identifier }) => identifier)).toEqual(
+      [1, 2, 3, 4, 5].map((sequence) => `TOOLS-${job.series}-000${sequence}`),
+    );
+    store.close();
+  });
+
   it('persists before printing and syncs an offline print and confirmation without changing codes', async () => {
     const store = new PrintStore({ indexedDB: new IDBFactory(), IDBKeyRange });
     const job = await createPrintManifest(store, input, 2);

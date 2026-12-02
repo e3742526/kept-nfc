@@ -167,8 +167,8 @@ A series collision goes into review. Remove any stickers printed from that batch
 record of the collision and issue a fresh batch. The typed aliases may match another
 reservation. The QR includes the batch guard so its resolution fails safely.
 
-On iPhone, expand **Print history** or **Device batch history** to reprint existing identifiers.
-On the web, use **Recent batches** or **Device batch history**. To switch sizes, choose the
+On iPhone, expand **Print history** to reopen phone and server batches and see the printer used.
+On the web, use **Recent batches** or **Print history**. To switch sizes, choose the
 destination stock and use **Reprint on selected stock** for a device batch.
 For a server batch, choose the stock in its reprint editor. The original identifiers and QR
 payloads are reused when changing physical stock. After a partial

@@ -8,7 +8,11 @@ import type { PrintApi } from '@/components/labels/thermal/api';
 import { isNiimbotStock } from '@/components/labels/thermal/niimbot';
 import type { NativeThermalOutput } from '@/components/labels/thermal/output';
 import { printStore } from '@/components/labels/thermal/store';
-import { type ThermalSource, ThermalStudio } from '@/components/labels/thermal/studio';
+import {
+  type ServerPrintHistory,
+  type ThermalSource,
+  ThermalStudio,
+} from '@/components/labels/thermal/studio';
 import { suggestWorkshopIcon } from '@/components/labels/thermal/workshop-icons';
 import { usePlatform } from './adapters';
 import type { Connection } from './bridge';
@@ -51,6 +55,7 @@ export function NativeThermalPrint({
   cachedLabel,
   canManageLabels,
   sheetSettings,
+  serverHistory,
 }: {
   connection: Connection;
   locationId: string;
@@ -61,6 +66,7 @@ export function NativeThermalPrint({
   cachedLabel?: LabelCellContent | undefined;
   canManageLabels?: boolean | undefined;
   sheetSettings?: ReactNode;
+  serverHistory?: ServerPrintHistory | undefined;
 }) {
   const { t } = useLingui();
   const { transport, media, captureAI, niimbot } = usePlatform();
@@ -118,6 +124,7 @@ export function NativeThermalPrint({
       bluetooth={bluetooth}
       simplifyBluetooth
       sheetSettings={sheetSettings}
+      serverHistory={serverHistory}
       cachedLabel={cachedLabel}
       canManageLabels={canManageLabels}
       batch={batch}
