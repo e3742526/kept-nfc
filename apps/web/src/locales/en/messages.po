@@ -15948,6 +15948,7 @@ msgid "Label printer · one label per thing"
 msgstr "Label printer · one label per thing"
 
 #: src/components/labels/thermal/settings.tsx
+#: src/components/labels/thermal/studio.tsx
 #: src/native/label-pdf-controls.tsx
 msgid "Label size"
 msgstr "Label size"
@@ -36004,13 +36005,16 @@ msgid "PDF share"
 msgstr "PDF share"
 
 #: src/components/labels/thermal/print-prefix.tsx
-#: src/components/labels/thermal/studio.tsx
 msgid "Printed prefix"
 msgstr "Printed prefix"
 
 #: src/components/labels/thermal/print-history.tsx
 msgid "Printer not recorded"
 msgstr "Printer not recorded"
+
+#: src/components/labels/thermal/print-prefix.tsx
+msgid "Reprints keep the same QR code."
+msgstr "Reprints keep the same QR code."
 
 #: src/components/labels/thermal/print-prefix.tsx
 msgid "Save prefix"
@@ -36024,14 +36028,6 @@ msgstr "Temporary write-in"
 #: src/components/labels/thermal/studio.tsx
 msgid "Total labels: {0}"
 msgstr "Total labels: {0}"
-
-#: src/components/labels/thermal/studio.tsx
-msgid "Use 1–12 letters or numbers."
-msgstr "Use 1–12 letters or numbers."
-
-#: src/components/labels/thermal/print-prefix.tsx
-msgid "Use 1–12 letters or numbers. Reprints keep the same QR code."
-msgstr "Use 1–12 letters or numbers. Reprints keep the same QR code."
 
 #: src/components/labels/thermal/studio.tsx
 msgid "Use fewer copies to keep the PDF or system print job within {MAX_OUTPUT_PAGES} pages."
