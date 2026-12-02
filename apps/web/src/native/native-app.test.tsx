@@ -1659,7 +1659,9 @@ describe('KeptPhone mobile workflows', () => {
         }),
       ]),
     });
-    await user.click(screen.getByRole('button', { name: 'Select printer' }));
+    const selectPrinter = within(prepared).getByRole('button', { name: 'Select printer' });
+    await waitFor(() => expect(selectPrinter).toBeEnabled());
+    await user.click(selectPrinter);
     const preparedSettings = await screen.findByRole('dialog', { name: 'Select printer' });
     await user.click(
       within(preparedSettings).getByRole('button', { name: 'Office sheets and other stock' }),

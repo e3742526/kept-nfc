@@ -84,7 +84,7 @@ it('verifies the selected model, then retries an interrupted offline job with th
   const setup = await screen.findByRole('dialog', { name: 'Printer settings' });
   expect(within(setup).getByText('Save printer profile')).toBeInTheDocument();
   expect(within(setup).getByText('Layout and printer calibration')).toBeInTheDocument();
-  await user.click(within(setup).getByRole('button', { name: 'Find nearby printers' }));
+  await user.click(await within(setup).findByRole('button', { name: 'Find nearby printers' }));
   await user.click(await screen.findByRole('button', { name: device.name }));
   expect(
     await screen.findByText('This printer did not identify as a NIIMBOT B1 Pro.'),
