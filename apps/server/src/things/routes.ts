@@ -8,6 +8,7 @@ import { scopedRead, scopedWrite } from '../http/write.js';
 import { listExportRoutes } from '../lists/routes.js';
 import { applyTemplate } from '../templates/service.js';
 import { bomRoutes } from './bom.js';
+import { instructionPlanRoutes } from './instruction-plan.js';
 import { moveRoutes } from './move-routes.js';
 import {
   addLink,
@@ -103,6 +104,7 @@ export async function thingRoutes(app: KeptApp, deps: InventoryDeps): Promise<vo
   await sheetRoutes(app, deps);
   await listExportRoutes(app, deps);
   bomRoutes(app, deps);
+  await instructionPlanRoutes(app, deps);
 
   /** One scoped write, answering `status` with what `fn` returns. */
   const write = <B>(

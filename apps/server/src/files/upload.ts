@@ -86,7 +86,12 @@ export type Received = { file: string; sha256: string; bytes: number };
 
 /** Streams `body` to a new file in `dir`, hashing and counting; cut at `maxBytes`. Also the phone
  * display's upload (capture/display.ts). */
-export async function receive(body: Readable, dir: string, maxBytes: number): Promise<Received> {
+export async function receive(
+  body: Readable,
+  dir: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Received> {
   await mkdir(dir, { recursive: true, mode: 0o750 });
   const file = path.join(dir, randomUUID());
   const hash = createHash('sha256');
@@ -103,7 +108,7 @@ export async function receive(body: Readable, dir: string, maxBytes: number): Pr
     },
   });
   try {
-    await pipeline(body, meter, createWriteStream(file, { mode: 0o640 }));
+    await pipeline(body, meter, createWriteStream(file, { mode: 0o640 }), { signal });
   } catch (err) {
     await rm(file, { force: true });
     throw err;

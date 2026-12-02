@@ -66,6 +66,8 @@ export type PdfTextOptions = {
   timeoutMs?: number;
   memoryMb?: number;
   maxChars?: number;
+  /** Read an inclusive page window, keeping a separator and page number before each text block. */
+  markedPages?: { from: number; to: number };
   /** Another child script (tests: one that spins or hoards memory). */
   worker?: string;
 };
@@ -208,7 +210,9 @@ function lastJson<T>(stdout: string): T | null {
  */
 export async function readPdfText(file: string, opts: PdfTextOptions = {}): Promise<PdfTextResult> {
   const maxChars = opts.maxChars ?? PDF_TEXT_MAX;
-  const r = await runLimited(opts.worker ?? PDF_WORKER, [file, String(maxChars)], {
+  const range = opts.markedPages;
+  const args = [file, String(maxChars), ...(range ? [String(range.from), String(range.to)] : [])];
+  const r = await runLimited(opts.worker ?? PDF_WORKER, args, {
     memoryMb: opts.memoryMb ?? PDF_MEMORY_MB,
     timeoutMs: opts.timeoutMs ?? PDF_TIMEOUT_MS,
     stdoutMax: STDOUT_MAX,

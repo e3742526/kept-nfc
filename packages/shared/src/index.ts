@@ -26,6 +26,7 @@ export * from './hints.js';
 export * from './homebox.js';
 export * from './household.js';
 export * from './ids.js';
+export * from './instruction-plan.js';
 export * from './inventory.js';
 export * from './label-stocks.js';
 export * from './language-search.js';

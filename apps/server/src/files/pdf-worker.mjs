@@ -93,21 +93,23 @@ async function render(file, out, longSide, maxChars) {
   return 0;
 }
 
-async function main(file, maxChars) {
+async function main(file, maxChars, [from, to] = []) {
   const doc = await open(file);
   if (typeof doc === 'number') return doc;
 
   const parts = [];
   let length = 0;
-  let read = 0;
-  for (let n = 1; n <= doc.numPages && length < maxChars; n++) {
+  const last = Math.min(to ?? doc.numPages, doc.numPages);
+  let read = (from ?? 1) - 1;
+  for (let n = read + 1; n <= last && length < maxChars; n++) {
     const page = await doc.getPage(n);
     const text = await pageText(page);
     page.cleanup();
     read = n;
     if (text === '') continue;
-    parts.push(text);
-    length += text.length + 2;
+    const block = from === undefined ? text : `\u001e${n}\n${text.replaceAll('\u001e', ' ')}`;
+    parts.push(block);
+    length += block.length + 2;
   }
   const pages = doc.numPages;
   await doc.loadingTask.destroy();
@@ -118,7 +120,7 @@ async function main(file, maxChars) {
       pages,
       read,
       text: all.slice(0, maxChars),
-      truncated: all.length > maxChars || read < pages,
+      truncated: all.length > maxChars || read < last,
     })}\n`,
   );
   return 0;
@@ -144,13 +146,20 @@ if (args[0] === '--render') {
     process.exitCode = await render(file, out, longSide, maxChars);
   }
 } else {
-  const [file, maxArg] = args;
+  const [file, maxArg, fromArg, toArg] = args;
   const maxChars = Number(maxArg);
-  if (!file || !Number.isInteger(maxChars) || maxChars < 1) {
-    process.stderr.write('usage: pdf-worker.mjs <file.pdf> <maxChars>\n');
+  const range = fromArg === undefined ? [] : [Number(fromArg), Number(toArg)];
+  if (
+    !file ||
+    !Number.isInteger(maxChars) ||
+    maxChars < 1 ||
+    range.some((page) => !Number.isInteger(page) || page < 1) ||
+    range[1] < range[0]
+  ) {
+    process.stderr.write('usage: pdf-worker.mjs <file.pdf> <maxChars> [fromPage toPage]\n');
     process.exitCode = 2;
   } else {
     // Set, not exit(): a pipe to the parent may still be flushing what was written.
-    process.exitCode = await main(file, maxChars);
+    process.exitCode = await main(file, maxChars, range);
   }
 }

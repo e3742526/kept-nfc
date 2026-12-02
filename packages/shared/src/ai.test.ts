@@ -275,6 +275,7 @@ describe('model defaults and reference figures', () => {
       'extract_room_merge',
       'extract_plan',
       'extract_item_lookup',
+      'extract_instruction_plan',
     ]);
     expect(LEDGER_OUTCOMES).toEqual([
       'ok',
@@ -303,6 +304,7 @@ describe('model defaults and reference figures', () => {
     ['extract_room_merge', 'extraction'],
     ['extract_plan', 'extraction'],
     ['extract_item_lookup', 'extraction'],
+    ['extract_instruction_plan', 'extraction'],
     ['assistant_turn', 'assistant'],
     ['assistant_followup', 'assistant'],
     ['embed_query', 'embeddings'],

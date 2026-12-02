@@ -78,7 +78,7 @@ export function ProjectForm({
   );
 }
 
-export type WishDraft = { name: string; partNumber?: string; quantity: number };
+export type WishDraft = { name: string; partNumber?: string; quantity: number | null };
 
 export function WishSheet({
   locationId,
@@ -170,7 +170,9 @@ function WishForm({
   const client = useQueryClient();
   const [name, setName] = useState(wish?.name ?? draft?.name ?? '');
   const [partNumber, setPartNumber] = useState(wish?.partNumber ?? draft?.partNumber ?? '');
-  const [quantity, setQuantity] = useState(String(wish?.quantity ?? draft?.quantity ?? 1));
+  const [quantity, setQuantity] = useState(
+    wish ? String(wish.quantity) : draft?.quantity === null ? '' : String(draft?.quantity ?? 1),
+  );
   const [projects, setProjects] = useState(wish?.projectIds ?? (projectId ? [projectId] : []));
   const amount = normalize(quantity).replace('٫', '.');
   const fields = PurchaseWishBody.safeParse({
