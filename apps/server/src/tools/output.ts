@@ -101,6 +101,17 @@ export async function locationNames(client: pg.ClientBase): Promise<Map<string, 
 
 /** A place as the tools cite it: its path from the location down to it, itself included. */
 export async function placeRefOf(client: pg.ClientBase, placeId: string): Promise<PlaceRef> {
+  const ref = (await placeRefsOf(client, [placeId])).get(placeId.toLowerCase());
+  if (!ref) throw new Error(`place ${placeId} vanished inside its own transaction`);
+  return ref;
+}
+
+/** Builds the ancestor path for a page of places in one scoped query. */
+export async function placeRefsOf(
+  client: pg.ClientBase,
+  placeIds: string[],
+): Promise<Map<string, PlaceRef>> {
+  if (placeIds.length === 0) return new Map();
   const { rows } = await client.query<{
     id: string;
     location_id: string;
@@ -108,30 +119,33 @@ export async function placeRefOf(client: pg.ClientBase, placeId: string): Promis
     short_code: string | null;
     path: string[];
   }>(
-    `WITH RECURSIVE up(id, parent_id, name, is_unplaced, depth) AS (
-       SELECT p.id, p.parent_id, p.name, p.is_unplaced, 0 FROM public.places p WHERE p.id = $1
+    `WITH RECURSIVE up(root, id, parent_id, name, is_unplaced, depth) AS (
+       SELECT p.id, p.id, p.parent_id, p.name, p.is_unplaced, 0 FROM public.places p WHERE p.id = ANY($1::uuid[])
        UNION ALL
-       SELECT q.id, q.parent_id, q.name, q.is_unplaced, up.depth + 1
+       SELECT up.root, q.id, q.parent_id, q.name, q.is_unplaced, up.depth + 1
          FROM public.places q JOIN up ON q.id = up.parent_id)
      SELECT p.id, p.location_id, p.kind_key,
             (SELECT s.code FROM public.short_ids s
               WHERE s.place_id = p.id AND s.is_primary AND s.state = 'assigned' LIMIT 1)
               AS short_code,
             ARRAY[l.name] || ARRAY(SELECT CASE WHEN up.is_unplaced THEN 'Unplaced' ELSE up.name END
-                                     FROM up ORDER BY up.depth DESC) AS path
+                                     FROM up WHERE up.root = p.id ORDER BY up.depth DESC) AS path
        FROM public.places p JOIN public.locations l ON l.id = p.location_id
-      WHERE p.id = $1`,
-    [placeId],
+      WHERE p.id = ANY($1::uuid[])`,
+    [placeIds],
   );
-  const r = rows[0];
-  if (!r) throw new Error(`place ${placeId} vanished inside its own transaction`);
-  return {
-    id: r.id,
-    short_code: r.short_code,
-    location_id: r.location_id,
-    kind: r.kind_key,
-    untrusted: { name: r.path.at(-1) ?? '', path: r.path },
-  };
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        short_code: r.short_code,
+        location_id: r.location_id,
+        kind: r.kind_key,
+        untrusted: { name: r.path.at(-1) ?? '', path: r.path },
+      },
+    ]),
+  );
 }
 
 /** A built-in type's English name (the model reads English, D63); an account's type its own. */

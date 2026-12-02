@@ -28,6 +28,7 @@ import {
   openLoansOf,
   placePath,
   placeRefOf,
+  placeRefsOf,
   type RowLike,
   thingPath,
   thingRefOf,
@@ -381,8 +382,7 @@ export const getThing: Handler<'get_thing'> = {
                   handover_id: lent.handover_id,
                   since: lent.started_at.toISOString(),
                   due_on: lent.due_on,
-                  in_box: lent.in_box,
-                  untrusted: { person: lent.person ?? '' },
+                  untrusted: { person: lent.person ?? '', in_box: lent.in_box },
                 },
               }
             : {}),
@@ -486,11 +486,11 @@ async function thingsIn(op: Op, filter: { placeId: string } | { containerId: str
   return out;
 }
 
-async function childPlaces(op: Op, placeId: string): Promise<string[]> {
+async function childPlaces(op: Op, placeId: string, limit: number): Promise<string[]> {
   const { rows } = await op.client.query<{ id: string }>(
     `SELECT p.id FROM public.places p WHERE p.parent_id = $1 AND p.deleted_at IS NULL
-      ORDER BY ${placeOrderSql('p')}`,
-    [placeId],
+      ORDER BY ${placeOrderSql('p')} LIMIT $2`,
+    [placeId, limit],
   );
   return rows.map((r) => r.id);
 }
@@ -511,7 +511,7 @@ export const listContents: Handler<'list_contents'> = {
     ): Promise<void> => {
       if (level > depth || entries.length >= CONTENTS_CAP) return;
       if ('placeId' in at) {
-        for (const id of await childPlaces(op, at.placeId)) {
+        for (const id of await childPlaces(op, at.placeId, CONTENTS_CAP - entries.length)) {
           if (entries.length >= CONTENTS_CAP) return;
           entries.push({ depth: level, kind: 'place', id });
           await walk({ placeId: id }, level + 1);
@@ -534,11 +534,16 @@ export const listContents: Handler<'list_contents'> = {
       op.client,
       slice.flatMap((e) => (e.kind === 'thing' ? [e.row.id] : [])),
     );
+    const refs = await placeRefsOf(
+      op.client,
+      slice.flatMap((e) => (e.kind === 'place' ? [e.id] : [])),
+    );
     const items = [];
     for (const e of slice) {
-      if (e.kind === 'place')
-        items.push({ depth: e.depth, place: await placeRefOf(op.client, e.id) });
-      else items.push({ depth: e.depth, thing: thingSummaryOf(e.row, loc.name, loans) });
+      if (e.kind === 'place') {
+        const place = refs.get(e.id);
+        if (place) items.push({ depth: e.depth, place });
+      } else items.push({ depth: e.depth, thing: thingSummaryOf(e.row, loc.name, loans) });
     }
     let parent: ToolOutput<'list_contents'>['parent'];
     if ('placeId' in start) parent = await placeRefOf(op.client, start.placeId);

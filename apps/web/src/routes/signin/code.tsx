@@ -9,7 +9,6 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { redeemResetCode, signInWithPassword } from '@/api/auth';
 import { isApiError } from '@/api/client';
-import { keys } from '@/api/queries';
 import { AuthFrame } from '@/components/auth-frame';
 import { LinkButton, Notice, useErrorText } from '@/components/page';
 import { Button } from '@/components/ui/button';
@@ -40,7 +39,7 @@ function CodePage() {
       return signInWithPassword(username, password);
     },
     onSuccess: async (r) => {
-      await qc.invalidateQueries({ queryKey: keys.me });
+      qc.clear();
       if ('twoFactorRedirect' in r && r.twoFactorRedirect)
         return void navigate({ to: '/signin/two-factor' });
       void navigate({ to: '/' });

@@ -16,7 +16,9 @@ server before running post-install hooks.
 
 On upgrade, generated keys (the config volume) and a backup directory are ReadWriteOnce volumes
 the running pod holds, so the Job is scheduled beside that pod to mount them read-only and
-read-write respectively.
+read-write respectively. ReadWriteOnce permits mounts from multiple pods on one node.
+The migration snapshot and the worker take the same database advisory lock before writing
+the backup repository.
 */ -}}
 {{- if and (not $v.postgres.bundled) $v.roles.create }}
 apiVersion: batch/v1
@@ -129,7 +131,13 @@ spec:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
                 matchLabels:
-                  {{- include "kept.selector" (dict "root" . "component" (include "kept.jobsComponent" .)) | nindent 18 }}
+                  app.kubernetes.io/name: {{ .Chart.Name }}
+                  app.kubernetes.io/instance: {{ .Release.Name }}
+                matchExpressions:
+                  - key: app.kubernetes.io/component
+                    operator: In
+                    # The pre-upgrade hook still sees the old workload, even when split changes.
+                    values: [server, worker]
       {{- end }}
       initContainers:
         {{- include "kept.waitForDb" . | nindent 8 }}

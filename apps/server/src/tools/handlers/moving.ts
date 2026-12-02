@@ -108,17 +108,19 @@ async function thingRef(op: Op, id: string): Promise<ThingRef> {
   return thingRefOf(v, locationOf(op).name);
 }
 
-/** A write's result; when it changed nothing (the box was already so), the box's latest event. */
-async function boxResult(op: Op, containerId: string, changed: boolean) {
+/** A no-op can cite the last event for this box on this move. */
+async function boxResult(op: Op, moveId: string, containerId: string, changed: boolean) {
   if (changed) return writeResult(op, 'thing', containerId);
   const { rows } = await op.client.query<{ id: string; undoable_until: Date | null }>(
     `SELECT id, undoable_until FROM public.audit_events
-      WHERE entity_type = 'thing' AND entity_id = $1 ORDER BY id DESC LIMIT 1`,
-    [containerId],
+      WHERE entity_type = 'thing' AND entity_id = $1
+        AND action IN ('move_box.create', 'move_box.update', 'move_box.unpack')
+        AND diff->'box'->'after'->>'move_id' = $2
+      ORDER BY id DESC LIMIT 1`,
+    [containerId, moveId.toLowerCase()],
   );
   const r = rows[0];
-  if (!r) throw notFound();
-  return { audit_event_id: r.id, undo_until: r.undoable_until?.toISOString() ?? null };
+  return { audit_event_id: r?.id ?? null, undo_until: r?.undoable_until?.toISOString() ?? null };
 }
 
 const byMove = (client: pg.ClientBase, input: { move_id: string }) =>
@@ -255,7 +257,11 @@ export const setBoxStatusTool: Handler<'set_box_status'> = {
         : {}),
     });
     return {
-      data: { ...(await boxResult(op, containerId, changed)), box: boxOf(op, box), changed },
+      data: {
+        ...(await boxResult(op, input.move_id, containerId, changed)),
+        box: boxOf(op, box),
+        changed,
+      },
     };
   },
 };
@@ -270,7 +276,11 @@ export const unpackBoxTool: Handler<'unpack_box'> = {
       ...(input.place_id ? { placeId: await roomOf(op, input.place_id) } : {}),
     });
     return {
-      data: { ...(await boxResult(op, containerId, changed)), box: boxOf(op, box), changed },
+      data: {
+        ...(await boxResult(op, input.move_id, containerId, changed)),
+        box: boxOf(op, box),
+        changed,
+      },
     };
   },
 };

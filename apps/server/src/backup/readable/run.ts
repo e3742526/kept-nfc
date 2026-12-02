@@ -75,6 +75,7 @@ export type ReadableEntry = {
   places: number | null;
   error: string | null;
   missingFiles: number;
+  retained?: boolean;
 };
 
 export type ReadableTreeResult = {
@@ -187,14 +188,20 @@ export async function writeReadableTree(
     };
     entries.push(entry);
     const locDir = path.join(dir, loc.id);
+    const old = path.join(dir, `.old-${loc.id}`);
     if (loc.deleted) {
       entry.state = 'deleted';
       await rm(locDir, { recursive: true, force: true });
+      await rm(old, { recursive: true, force: true });
       continue;
     }
     const locale = loc.locale ?? 'en';
     const digits: Digits = loc.digits === 'eastern' ? 'eastern' : 'western';
     try {
+      if (await exists(old)) {
+        if (await exists(locDir)) await rm(old, { recursive: true, force: true });
+        else await rename(old, locDir);
+      }
       const marker = await withOwner(deps.ownerUrl, (c) =>
         markerOf(c, {
           locationId: loc.id,
@@ -250,10 +257,14 @@ export async function writeReadableTree(
           `${JSON.stringify({ things: result.things, places: result.places })}\n`,
           { mode: 0o600 },
         );
-        const old = path.join(dir, `.old-${loc.id}-${randomUUID()}`);
         const had = await exists(locDir);
         if (had) await rename(locDir, old);
-        await rename(next, locDir);
+        try {
+          await rename(next, locDir);
+        } catch (err) {
+          if (had) await rename(old, locDir);
+          throw err;
+        }
         if (had) await rm(old, { recursive: true, force: true });
       } finally {
         await rm(next, { recursive: true, force: true });
@@ -261,11 +272,16 @@ export async function writeReadableTree(
     } catch (err) {
       entry.state = 'failed';
       entry.error = readableErrorOf(err);
+      entry.retained = await exists(path.join(locDir, 'index.html'));
+      if (entry.retained) {
+        const counts = await countsOf(locDir);
+        entry.things = counts.things;
+        entry.places = counts.places;
+      }
       deps.log.error(
         { locationId: loc.id, error: entry.error, err: String(err).slice(0, 300) },
         'readable copy: a location was not written',
       );
-      await rm(locDir, { recursive: true, force: true });
     }
   }
 
@@ -273,7 +289,9 @@ export async function writeReadableTree(
   if (!opts.locationId) {
     const known = new Set(all.map((l) => l.id));
     for (const name of await readdir(dir)) {
-      const leftover = name.startsWith('.next-') || name.startsWith('.old-');
+      const leftover =
+        name.startsWith('.next-') ||
+        (name.startsWith('.old-') && !known.has(name.slice('.old-'.length)));
       if (leftover || (UUID.test(name) && !known.has(name))) {
         await rm(path.join(dir, name), { recursive: true, force: true });
       }
@@ -336,12 +354,14 @@ function topIndex(entries: ReadableEntry[], at: Date): string {
   const rows = entries
     .map((e) => {
       const name =
-        e.state === 'written' || e.state === 'unchanged'
+        e.state === 'written' || e.state === 'unchanged' || e.retained
           ? `<a href="${esc(e.locationId)}/index.html">${bdi(e.name)}</a>`
           : bdi(e.name);
       const note =
         e.state === 'failed'
-          ? `Not included tonight (${esc(e.error ?? 'readable_failed')}). The database in this backup still holds it.`
+          ? e.retained
+            ? `Showing the previous copy. The refresh failed (${esc(e.error ?? 'readable_failed')}).`
+            : `Not included tonight (${esc(e.error ?? 'readable_failed')}). The database in this backup still holds it.`
           : e.state === 'deleted'
             ? 'Being deleted: not included. The database in this backup still holds it.'
             : e.missingFiles > 0

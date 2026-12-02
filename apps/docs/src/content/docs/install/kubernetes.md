@@ -28,8 +28,10 @@ The chart runs the same image as Compose, with the same [environment variables](
 - **Files stored locally** sit on a ReadWriteOnce volume, so the Deployment uses the `Recreate`
   strategy: an upgrade stops the old pod before the new one starts. Rolling updates come only with
   S3 file storage and the keys in a secret.
-- **Backups run in the worker**, never in a CronJob: the same nightly job as in Compose, configured
-  in Admin → Backups or locked by the chart's values.
+- **Backups** are enabled with `backup.enabled=true`. In a split deployment, the worker alone
+  gets the database owner credential for the nightly job.
+- **Network policy** allows web traffic within the release namespace by default. Add the namespace
+  of an ingress controller running elsewhere to `networkPolicy.webFrom`.
 - **Split web and worker** Deployments are an option; the worker is a single replica.
 - **Volumes are kept** on `helm uninstall`; delete the claims yourself to remove the data.
 - `helm test` asks the running Kept for `/readyz` and `/version`.

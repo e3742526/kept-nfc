@@ -6,9 +6,9 @@ import { type Handler, requireLive } from './common.js';
 // sighting already recorded is kept. A thing trashed meanwhile is dropped with who trashed it,
 // and a restore (D35).
 
-export const markSeen: Handler<'mark_seen'> = async (ctx, { payload, takenAt }) => {
+export const markSeen: Handler<'mark_seen'> = async (ctx, { locationId, payload, takenAt }) => {
   const id = payload.thingId.toLowerCase();
-  const gone = await requireLive(ctx.client, [{ type: 'thing', id }]);
+  const gone = await requireLive(ctx.client, [{ type: 'thing', id }], locationId);
   if (gone) return gone;
   await seen(ctx, id, takenAt);
   return { outcome: 'applied', entity: { type: 'thing', id } };

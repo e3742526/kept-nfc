@@ -377,6 +377,10 @@ describe('the connection', () => {
     // A second save without the token keeps it, and says the token didn't change.
     ok(await connect(bruce, { token: undefined }));
     expect(fake.requests.at(-1)?.headers.authorization).toBe(`Token ${fake.token}`);
+    const requests = fake.requests.length;
+    const change = await connect(bruce, { url: `${fake.url}/different`, token: undefined });
+    expect(change.statusCode).toBe(400);
+    expect(fake.requests).toHaveLength(requests);
     const after = await audit(['paperless_connection']);
     expect(after.at(-1)).toMatchObject({ action: 'paperless.update' });
     expect(JSON.stringify(after.at(-1)?.diff)).not.toContain('token_changed');

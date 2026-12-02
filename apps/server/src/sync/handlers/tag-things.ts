@@ -14,7 +14,7 @@ export const tagThingsOp: Handler<'tag_things'> = async (ctx, { locationId, payl
   const live: string[] = [];
   let first: Dropped | null = null;
   for (const id of new Set(payload.thingIds.map((x) => x.toLowerCase()))) {
-    const p = await presenceOf(client, 'thing', id);
+    const p = await presenceOf(client, 'thing', id, locationId);
     if (p.state === 'live') live.push(id);
     else first ??= goneDrop('thing', id, p);
   }

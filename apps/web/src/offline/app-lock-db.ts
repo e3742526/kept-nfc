@@ -20,6 +20,10 @@ export function deviceDb(userId: string, options?: DexieOptions): KeptDb {
   if (!options) {
     open?.db.close();
     open = { userId, db };
+    db.on('versionchange', () => {
+      if (open?.db === db) open = null;
+      db.close();
+    });
   }
   return db;
 }

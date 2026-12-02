@@ -234,8 +234,14 @@ describe('the mailbox settings', () => {
     expect(audit.map((a) => a.action)).toEqual(['mailbox.create']);
     expect(JSON.stringify(audit)).not.toContain('battery');
 
-    // A second save without the password keeps it; a new port starts the mailbox again.
-    ok(await connect(bruce, { password: undefined, security: 'starttls' }));
+    // A second save can reuse the password at the same endpoint.
+    ok(await connect(bruce, { password: undefined, folder: 'Receipts' }));
+    const attempts = box.signIns.length;
+    expect((await connect(bruce, { password: undefined, security: 'starttls' })).statusCode).toBe(
+      400,
+    );
+    expect(box.signIns).toHaveLength(attempts);
+    ok(await connect(bruce, { security: 'starttls' }));
     expect(box.signIns.at(-1)).toMatchObject({
       port: 143,
       security: 'starttls',

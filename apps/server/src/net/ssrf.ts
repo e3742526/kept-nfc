@@ -84,10 +84,9 @@ export const PRIVATE_RANGES = (() => {
 /** Whether an address is one Kept refuses to connect to (IPv4-mapped IPv6 checked as IPv4). */
 export function isPrivateAddress(address: string): boolean {
   const bare = address.replace(/^\[|\]$/g, '');
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(bare);
-  if (mapped?.[1]) return PRIVATE_RANGES.check(mapped[1], 'ipv4');
   const family = isIP(bare);
   if (family === 4) return PRIVATE_RANGES.check(bare, 'ipv4');
+  // BlockList compares IPv4-mapped IPv6 against IPv4 subnets in either notation.
   if (family === 6) return PRIVATE_RANGES.check(bare, 'ipv6');
   return true; // not an address at all: refuse
 }
@@ -157,7 +156,8 @@ export function guardedFetch({
     return null;
   };
   return (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
+    const request = input instanceof Request ? new Request(input, init) : undefined;
+    const url = new URL(request?.url ?? String(input));
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const local = httpPrivateOnly === true && url.protocol === 'http:';
     if (isIP(host) !== 0) {
@@ -182,7 +182,20 @@ export function guardedFetch({
     }
     try {
       return (await undiciFetch(url, {
-        ...(init as object),
+        ...init,
+        ...(request && {
+          method: request.method,
+          headers: [...request.headers],
+          body: request.body,
+          duplex: 'half',
+          signal: request.signal,
+          cache: request.cache,
+          credentials: request.credentials,
+          integrity: request.integrity,
+          mode: request.mode,
+          referrer: request.referrer,
+          referrerPolicy: request.referrerPolicy,
+        }),
         redirect: 'error',
         dispatcher,
       } as Parameters<typeof undiciFetch>[1])) as unknown as Response;

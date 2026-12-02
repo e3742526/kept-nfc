@@ -176,7 +176,7 @@ export const CAPTURE_METHODS: Record<keyof typeof capturePaths, readonly Method[
   aiProviders: ['GET'],
   aiProvider: ['PUT', 'DELETE'],
   aiProviderTest: ['POST'],
-  aiProviderModels: ['GET'],
+  aiProviderModels: ['GET', 'POST'],
   aiExplain: ['GET'],
   aiCaps: ['GET', 'PUT'],
   aiCap: ['DELETE'],

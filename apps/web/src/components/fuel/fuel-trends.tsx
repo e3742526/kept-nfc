@@ -223,15 +223,16 @@ export default function FuelTrends({ summary }: { summary: FuelSummary }) {
     const distanceUnit = u.consumption.distanceUnit;
     // The chart draws the figure the reader reads: in their units (mpg runs the other way).
     const shown = (perHundred: string) => consumptionText(perHundred, u.unit, distanceUnit);
+    const points = u.trend.flatMap((p) => {
+      const display = displayConsumption(p.perHundred, u.unit, distanceUnit, units);
+      return display ? [{ at: p.at, value: Number(display.value), text: shown(p.perHundred) }] : [];
+    });
+    if (points.length < 2) continue;
     charts.push(
       <TrendChart
         key={`c-${u.unit}`}
         title={t`Consumption, ${short[u.unit]}`}
-        points={u.trend.map((p) => ({
-          at: p.at,
-          value: Number(displayConsumption(p.perHundred, u.unit, distanceUnit, units).value),
-          text: shown(p.perHundred),
-        }))}
+        points={points}
         tick={(v) => decimal(v, 1)}
         columns={[t`Full fill`, t`Consumption`]}
       />,

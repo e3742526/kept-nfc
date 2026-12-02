@@ -151,7 +151,10 @@ const uuid = z.uuid();
 const name = z.string().trim().min(1).max(200);
 /** A decimal string (D183), at most 12 integer digits and 4 decimals, the same as amounts. */
 const decimal = z.string().regex(AMOUNT_STRING);
-const positive = decimal.refine((s) => Number(s) > 0, 'must be more than 0');
+const positiveQuantity = z
+  .string()
+  .regex(/^\d{1,9}(?:\.\d{1,3})?$/)
+  .refine((s) => Number(s) > 0, 'must be more than 0');
 const isoDateTime = z.iso.datetime({ offset: true });
 const shortCode = z.string().regex(SHORT_CODE);
 
@@ -165,7 +168,7 @@ export const CreateThingPayload = z.strictObject({
   name: name.optional(),
   typeId: uuid.optional(),
   custom: z.record(z.string().max(128), z.unknown()).optional(),
-  quantity: positive.optional(),
+  quantity: positiveQuantity.optional(),
   batchId: uuid,
   files: z
     .array(
@@ -218,7 +221,7 @@ export const MovePayload = z.strictObject({
   thingIds: z.array(uuid).min(1).max(SYNC_LIMITS.moveThings),
   to: z.union([placeTarget, containerTarget]),
   /** Part of a quantity row (D10); omitted moves the whole row. */
-  quantity: positive.optional(),
+  quantity: positiveQuantity.optional(),
 });
 
 export const LogReadingPayload = z.strictObject({
@@ -374,11 +377,7 @@ export const ScanSessionLine = z.strictObject({
   action: z.enum(SCAN_SESSION_ACTIONS),
   to: z.union([placeTarget, containerTarget]).optional(),
   /** A seen line of a thing counted in number: how many were found (else all of them). */
-  quantity: z
-    .string()
-    .regex(/^\d{1,9}(\.\d{1,3})?$/)
-    .refine((q) => Number(q) > 0, 'more than 0')
-    .optional(),
+  quantity: positiveQuantity.optional(),
   /** With `quantity`: the rest were chosen "not here" (they are split off, as a box check does). */
   short: z.literal('not_here').optional(),
 });

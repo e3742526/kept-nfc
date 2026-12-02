@@ -3,7 +3,7 @@ import { createWriteStream } from 'node:fs';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type pg from 'pg';
-import type { BlobStore } from '../storage/blob-store.js';
+import { type BlobStore, isBlobKey } from '../storage/blob-store.js';
 import { hashFileBytes } from '../storage/hash-file.js';
 
 // What a backup (and an export) records about the database and the files it copied: the
@@ -153,6 +153,16 @@ export function parseManifest(raw: Buffer | string): BackupManifest {
   }
   if (data.version === MANIFEST_VERSION && (!data.digests || typeof data.digests !== 'object')) {
     throw new Error('a version-2 Kept backup manifest without its data digests');
+  }
+  if (
+    typeof data.database?.file !== 'string' ||
+    !/^[a-z0-9][a-z0-9._-]*$/i.test(data.database.file) ||
+    !Array.isArray(data.blobs) ||
+    data.blobs.some((blob) => typeof blob?.key !== 'string' || !isBlobKey(blob.key)) ||
+    !Array.isArray(data.missing) ||
+    data.missing.some((key) => typeof key !== 'string' || !isBlobKey(key))
+  ) {
+    throw new Error('invalid file paths in Kept backup manifest');
   }
   return data as BackupManifest;
 }

@@ -393,7 +393,7 @@ function lenient(schema: z.ZodType, raw: unknown, path: string): Lenient {
   }
 
   if (schema instanceof z.ZodRecord && isPlainObject(raw)) {
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null);
     const dropped: string[] = [];
     for (const [key, value] of Object.entries(raw)) {
       const k = (schema.keyType as z.ZodType).safeParse(key);

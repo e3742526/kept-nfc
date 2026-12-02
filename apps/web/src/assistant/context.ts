@@ -74,7 +74,9 @@ function useAddressId(kind: 'thing' | 'place', param: string, on: boolean): stri
 export function usePageContext(): PageContext | null {
   const { t } = useLingui();
   const key = usePageKey();
-  const [kind = '', param = ''] = key.split('|');
+  const divider = key.indexOf('|');
+  const kind = divider < 0 ? '' : key.slice(0, divider);
+  const param = divider < 0 ? '' : key.slice(divider + 1);
   const locations = useAllLocations();
   const locationName = useLocationName();
   const placeName = usePlaceName();

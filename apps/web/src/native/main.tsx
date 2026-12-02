@@ -1449,8 +1449,9 @@ export function Inventory({
     void refresh();
   };
 
-  function retryOne(id: string, changeDestination?: () => Promise<boolean>) {
-    if (running.current) return running.current;
+  function retryOne(id: string, changeDestination?: () => Promise<boolean>): Promise<void> {
+    if (!mounted.current) return Promise.resolve();
+    if (running.current) return running.current.then(() => retryOne(id, changeDestination));
     const work = async () => {
       setWorking(true);
       setStatus('');

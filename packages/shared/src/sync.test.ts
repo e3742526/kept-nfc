@@ -31,6 +31,15 @@ const item = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+it('rejects move quantities outside the database precision', () => {
+  const parse = (quantity: string) =>
+    parseOpPayload('move', { thingIds: [id()], to: { placeId: id() }, quantity }).success;
+  expect(parse('1.001')).toBe(true);
+  expect(parse('999999999.999')).toBe(true);
+  expect(parse('1.0005')).toBe(false);
+  expect(parse('1000000000')).toBe(false);
+});
+
 describe('constants', () => {
   it('match the sync contract', () => {
     expect(PAYLOAD_VERSION).toBe(1);

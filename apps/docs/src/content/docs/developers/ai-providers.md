@@ -58,10 +58,10 @@ application code reaches a key; `apps/server/src/ai/resolve.ts` states the same 
 Per task, the first scope with a model for that task wins: Groq has no embeddings model, so
 embeddings fall through.
 
-**Model lists** (`ai/models.ts`) are read live: `GET /api/v1/ai/providers/:id/models` asks the
-provider each time the picker opens and reuses the answer for ten minutes (`?refresh=1` asks
-again). It also writes `ai_providers.model_list`, which the price prefill, the status line's
-"model missing" and Test's vision settlement read; the picker never does. OpenRouter's embeddings
+**Model lists** (`ai/models.ts`) come from the stored snapshot on
+`GET /api/v1/ai/providers/:id/models`. The picker sends
+`POST /api/v1/ai/providers/:id/models` when the snapshot is stale or someone presses Refresh. Price prefill,
+the status line's "model missing" and Test's vision settlement read the same snapshot. OpenRouter's embeddings
 models come from its second listing, `GET /api/v1/embeddings/models`, and `:free` models are
 marked `free`. Any model id may be saved for any kind; one the listing doesn't name is kept in
 `model_list` with `typed: true`, so it is never flagged as no longer offered.

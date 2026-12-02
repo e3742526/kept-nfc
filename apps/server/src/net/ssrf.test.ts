@@ -8,6 +8,20 @@ let port: number;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    if (req.url === '/echo') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        res.end(
+          JSON.stringify({
+            method: req.method,
+            marker: req.headers['x-marker'],
+            body: Buffer.concat(chunks).toString(),
+          }),
+        );
+      });
+      return;
+    }
     if (req.url === '/redirect') {
       res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
       res.end();
@@ -45,6 +59,7 @@ describe('isPrivateAddress', () => {
     // IPv4-mapped IPv6 written in hex is still checked as the IPv4 address it carries.
     ['[::ffff:7f00:1]', true],
     ['::ffff:a9fe:a9fe', true],
+    ['0:0:0:0:0:ffff:7f00:1', true],
     ['::ffff:c0a8:101', true],
     ['::ffff:808:808', false],
     // The gaps found in the CIMD fetch.
@@ -75,6 +90,22 @@ describe('guardedFetch', () => {
     expect(err).toBeInstanceOf(PrivateAddressError);
     expect(err).toMatchObject({ code: 'private_address', status: 400 });
     expect(err.hint).toMatch(/Allow private addresses/);
+  });
+
+  it('forwards a Request and applies init overrides', async () => {
+    const request = new Request(`http://127.0.0.1:${port}/echo`, {
+      method: 'POST',
+      headers: { 'x-marker': 'original' },
+      body: 'payload',
+    });
+    const response = await guardedFetch({ allowPrivate: true })(request, { method: 'PUT' });
+    expect(await response.json()).toEqual({ method: 'PUT', marker: 'original', body: 'payload' });
+  });
+
+  it('checks normalized mapped literals before connecting', async () => {
+    await expect(
+      guardedFetch({ allowPrivate: false })(`http://[::ffff:127.0.0.1]:${port}/models`),
+    ).rejects.toBeInstanceOf(PrivateAddressError);
   });
 
   it('refuses IPv6 loopback', async () => {

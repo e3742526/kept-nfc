@@ -4,6 +4,7 @@
  * from the component. Offline, the frame draws from what it has, the phone's last-known copy on a
  * cold start (offline/shell.ts).
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useMatchRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
 import { isApiError } from '@/api/client';
@@ -46,6 +47,7 @@ function ShellSkeleton() {
 }
 
 function SignedInFrame() {
+  const qc = useQueryClient();
   const setup = useSetupStatus();
   const me = useMe();
   const locations = useLocations();
@@ -77,9 +79,12 @@ function SignedInFrame() {
 
   // The session ended while the app was open.
   useEffect(() => {
-    if (code === 'unauthenticated') void navigate({ to: '/signin', replace: true });
+    if (code === 'unauthenticated') {
+      qc.clear();
+      void navigate({ to: '/signin', replace: true });
+    }
     if (code === 'mfa_required') void navigate({ to: '/signin/two-factor', replace: true });
-  }, [code, navigate]);
+  }, [code, navigate, qc]);
 
   if (code === 'unauthenticated' || code === 'mfa_required') return <ShellSkeleton />;
   // A refetch that failed keeps what the frame already has (a cold start offline starts from

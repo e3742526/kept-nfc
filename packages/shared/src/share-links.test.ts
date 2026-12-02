@@ -26,6 +26,13 @@ describe('shareViewOf', () => {
     expect(none.unsupported).toEqual(['location']);
   });
 
+  it('refuses to widen an all-tags filter when creating a share', () => {
+    const filters = { location: ['L1'], tag: ['T1', 'T2'] };
+    expect(shareViewOf({ filters, all: ['tag'] }).unsupported).toEqual(['tag']);
+    expect(shareViewOf({ filters }).view.filters?.tag).toEqual(['T1', 'T2']);
+    expect(shareViewOf({ filters: { tag: ['T1'] }, all: ['tag'] }).unsupported).toEqual([]);
+  });
+
   it('is an empty list with no criteria', () => {
     expect(shareViewOf({})).toEqual({ view: {}, locationId: null, unsupported: [] });
   });

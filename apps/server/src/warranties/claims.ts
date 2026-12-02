@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { audited } from '../audit/audited.js';
 import { lastChangedBy, undoableUntil } from '../audit/undo.js';
 import type { Tx } from '../db/scope.js';
+import { isMoneyRole } from '../files/views.js';
 import { assertClientId, checkVersion } from '../http/conventions.js';
 import { AppError, forbidden, invalid, notFound } from '../http/errors.js';
 import {
@@ -390,14 +391,15 @@ export async function deleteClaim(ctx: Ctx, id: string, expected: number): Promi
     const who = await lastChangedBy(client, row.location_id, { type: 'claim', id });
     checkVersion({ rowVersion: row.row_version }, expected, [], who ? { displayName: who } : null);
   }
-  // Its amounts go with it: only someone who sees money deletes a claim that has some.
+  const docs: DocImage[] = await documentsToDelete(client, role, ctx.scope.userId, 'claim_id', id);
+  const hasMoneyDocs = docs.some((doc) => isMoneyRole(doc.role));
+  // Amounts and receipts need the same access as when they are edited.
   if (
-    (row.cost !== null || row.covered_amount !== null) &&
+    (row.cost !== null || row.covered_amount !== null || hasMoneyDocs) &&
     !(await gateFor(ctx.tx, row.location_id, ctx.scope)).showMoney
   ) {
     throw moneyOff();
   }
-  const docs: DocImage[] = await documentsToDelete(client, role, ctx.scope.userId, 'claim_id', id);
   await client.query('DELETE FROM public.claims WHERE id = $1', [id]);
   await auditDeletedDocuments(
     ctx.tx,
@@ -418,6 +420,7 @@ export async function deleteClaim(ctx: Ctx, id: string, expected: number): Promi
     action: 'claim.delete',
     entity: { type: 'claim', id },
     before: { ...claimImage(row), documents: docs },
+    ...(hasMoneyDocs ? { fieldClasses: { documents: 'money' as const } } : {}),
     after: null,
     subjects: [row.thing_id],
     rootThingId: row.thing_id,

@@ -17,7 +17,6 @@ import {
   verifyTotp,
 } from '@/api/auth';
 import { isApiError } from '@/api/client';
-import { keys } from '@/api/queries';
 import { AuthFrame } from '@/components/auth-frame';
 import { KeyIcon } from '@/components/icons';
 import { Notice, useErrorText } from '@/components/page';
@@ -44,7 +43,7 @@ function TwoFactorPage() {
 
   const router = useRouter();
   const done = async () => {
-    await qc.invalidateQueries({ queryKey: keys.me });
+    qc.clear();
     // `next` may carry a #fragment (an invite link), so it goes to history as a whole href.
     // The browser's history knows no basepath: under Home Assistant ingress, the prefix (D273).
     finishSignIn(next, (href) => router.history.push(href));

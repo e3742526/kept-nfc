@@ -306,8 +306,10 @@ export function networkError(error: unknown): never {
 }
 
 export async function unwrap<T>(answer: NativeResponse): Promise<T> {
+  if (answer.status === 0) throw new ApiError(0, 'offline', 'Needs a connection');
   if (answer.status < 200 || answer.status >= 300) {
-    throw await toApiError(new Response(answer.body, { status: answer.status }));
+    const status = answer.status >= 200 && answer.status <= 599 ? answer.status : 502;
+    throw await toApiError(new Response(status === 304 ? null : answer.body, { status }));
   }
   return (answer.body ? JSON.parse(answer.body) : undefined) as T;
 }

@@ -139,6 +139,7 @@ export function buildVehicleView(
    * miles per gallon or per kWh; per hour on an hours meter. */
   const consumption = (perHundred: string, fuel: FuelUnit, meterUnit: string) => {
     const d = displayConsumption(perHundred, fuel, meterUnit, g.requesterUnits);
+    if (!d) return '';
     const v = n1.format(Number(d.value));
     switch (d.unit) {
       case 'L/100 km':

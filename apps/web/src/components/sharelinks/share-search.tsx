@@ -29,13 +29,16 @@ export function ShareSearch({ list }: { list: ListState }) {
   if (!sharing.length) return null;
   const { view, locationId, unsupported } = shareViewOf(list);
   const location = sharing.find((l) => l.id === locationId);
-  const reason = unsupported.some((k) => k !== 'location')
-    ? t`Remove the state and price filters to share this list.`
-    : !location
-      ? t`Filter it to one location you run to share this list.`
-      : !online
-        ? t`Needs a connection`
-        : null;
+  const hasUnsupportedAll = list.all?.some((key) => unsupported.includes(key));
+  const reason = hasUnsupportedAll
+    ? t`Remove filters that require all selected values to share this list.`
+    : unsupported.some((k) => k !== 'location')
+      ? t`Remove the state and price filters to share this list.`
+      : !location
+        ? t`Filter it to one location you run to share this list.`
+        : !online
+          ? t`Needs a connection`
+          : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Button size="small" variant="secondary" isDisabled={!!reason} onPress={() => setOpen(true)}>

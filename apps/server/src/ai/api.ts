@@ -7,7 +7,8 @@
  * PUT    /api/v1/ai/providers/:scope  (If-Match)        → the provider (instance · account · me)
  * DELETE /api/v1/ai/providers/:id                       → 204
  * POST   /api/v1/ai/providers/:id/test                  → AiTestResult: two real calls, ledgered
- * GET    /api/v1/ai/providers/:id/models?refresh=1      → AiModelListing (not a model call)
+ * GET    /api/v1/ai/providers/:id/models                → stored AiModelListing
+ * POST   /api/v1/ai/providers/:id/models                → refresh AiModelListing
  * GET    /api/v1/ai/explain?scope&locationId            → "What uses AI in Kept"
  * GET    /api/v1/ai/caps?scope&locationId               → {caps, suggested?}
  * PUT    /api/v1/ai/caps  (If-Match when it exists)     → the cap
@@ -129,7 +130,6 @@ const Params = z.object({ id: Id });
 /** "Test connection" and a model-list refresh: 6 a minute per person. */
 const TESTS_PER_MINUTE = 6;
 /** How long the picker's live listing of a provider is reused. */
-const LISTING_TTL_MS = 10 * 60_000;
 /** CSV exports: 5 an hour per person. */
 const EXPORTS_PER_HOUR = 5;
 
@@ -363,10 +363,6 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
     if (!deps.secretKeys) throw new AppError('internal', 503, 'Secrets are not configured.');
     return deps.secretKeys;
   };
-  /** The picker's live listings, per provider, for a short while: opening the picker again
-   * within LISTING_TTL_MS asks the provider nothing. A save or removal of the provider clears
-   * its entry. */
-  const listings = new Map<string, { at: number; list: StoredModel[]; fetchedAt: string }>();
   const listingFetchFor = async (scope: Scope): Promise<typeof fetch> =>
     deps.ai ? (await deps.ai.runtime(scope)).fetch : listingFetch(pools);
   const mock = deps.ai?.mock ?? false;
@@ -427,13 +423,15 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
       // 1. Who, what is there, and the key a new kind or listing needs, in a short read.
       const pre = await scopedRead(pools, req, async (_tx, client) => {
         const who = await whoAmI(client);
-        const existing = await providerAt(client, who, target);
+        const existing = await providerAt(client, who, target, true);
         if (existing) checkVersion({ rowVersion: existing.row_version }, requireIfMatch(req));
         if (body.apiKey) await requireRecoveryKit(client);
         const kind = kindFor(body, existing);
         const sameKind = !!existing && existing.kind === kind;
         const storedKey =
-          !body.apiKey && existing ? await providerKey(client, keys, existing.id) : null;
+          !body.apiKey && existing && sameKind
+            ? await providerKey(client, keys, existing.id)
+            : null;
         return { who, existing, kind, sameKind, storedKey };
       });
       const { who, existing, kind, sameKind } = pre;
@@ -445,7 +443,11 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
         if (!raw) throw invalid('An OpenAI-compatible provider needs a base URL.');
         baseUrl = await checkBaseUrl(raw, await allowPrivateAddresses(pools));
       }
-      const apiKey = body.apiKey ?? pre.storedKey;
+      const sameEndpoint = sameKind && baseUrl === (existing?.base_url ?? null);
+      if ((existing?.key_hint || pre.storedKey) && !sameEndpoint && !body.apiKey) {
+        throw invalid('Paste the API key to change the provider or its base URL.');
+      }
+      const apiKey = body.apiKey ?? (sameEndpoint ? pre.storedKey : null);
       if (kind !== 'openai_compatible' && !apiKey) throw invalid('Paste the API key.');
 
       // 3. The provider's model list (D202), with no transaction open. A listing that fails
@@ -483,7 +485,6 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
         const typed = withTyped(current, models);
         if (typed !== current) list = typed;
       }
-      listings.delete(existing?.id ?? '');
 
       // 4. The write, the audit, and work held for a rejected key sent again.
       return scopedWrite(pools, req, reply, async (tx, client) => {
@@ -502,7 +503,7 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
           kind,
           baseUrl,
           models,
-          apiKey: body.apiKey ?? (sameKind ? null : pre.storedKey),
+          apiKey: body.apiKey ?? null,
           list,
           listedAt,
           keys,
@@ -558,7 +559,6 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
         const who = await whoAmI(client);
         const row = await managedProvider(client, id.data.toLowerCase(), true);
         await retireProvider(client, row.id);
-        listings.delete(row.id);
         await audited(tx, {
           ...auditHome(who, row.scope === 'instance'),
           actor: { type: 'user', id: who.userId },
@@ -685,75 +685,67 @@ export async function registerAiApi(app: KeptApp, deps: InventoryDeps): Promise<
     },
   );
 
-  app.get(
+  const modelListing = (row: ProviderRow, list: StoredModel[] | null, fetchedAt: Date | null) => ({
+    models: (list ?? []).map(listingModel),
+    fetchedAt: fetchedAt ? new Date(fetchedAt).toISOString() : null,
+    chosenMissing: chosenMissing(row.models, list),
+  });
+  const modelListingSchema = { params: Params, response: { 200: ModelListingSchema } };
+
+  app.get('/api/v1/ai/providers/:id/models', { schema: modelListingSchema }, (req) =>
+    scopedRead(pools, req, async (_tx, client) => {
+      const row = await managedProvider(client, req.params.id);
+      return modelListing(row, row.model_list, row.model_list_at);
+    }),
+  );
+
+  app.post(
     '/api/v1/ai/providers/:id/models',
-    {
-      schema: {
-        params: Params,
-        querystring: z.object({ refresh: z.enum(['1', 'true', '0', 'false']).optional() }),
-        response: { 200: ModelListingSchema },
-      },
-    },
+    { schema: modelListingSchema },
     async (req, reply) => {
       const scope = requireScope(req);
-      const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
       const id = req.params.id;
-      // The provider's list as it is now (no stored snapshot), or the one fetched within the
-      // last ten minutes. It is also written to model_list, which the price prefill, the status
-      // line and Test read.
-      const pre = await scopedRead(pools, req, async (_tx, client) => {
-        const row = await managedProvider(client, id);
-        const hit = listings.get(row.id);
-        const fresh = !refresh && hit && Date.now() - hit.at < LISTING_TTL_MS ? hit : null;
-        const key = fresh ? null : await providerKey(client, needKeys(), row.id);
-        return { row, key, fresh };
+      const { row, key } = await scopedRead(pools, req, async (_tx, client) => {
+        const row = await managedProvider(client, id, true);
+        return { row, key: await providerKey(client, needKeys(), row.id) };
       });
-      const row = pre.row;
-      let cached = pre.fresh;
-      if (!cached) {
-        await limit(deps, req, reply, 'models', TESTS_PER_MINUTE, 60);
-        let list: StoredModel[];
-        try {
-          list = storedModels(
-            await lister({ mock, fetch: await listingFetchFor(scope) })(
-              { kind: row.kind, baseUrl: row.base_url },
-              pre.key,
-            ),
-            row.model_list,
-          );
-        } catch (e) {
-          throw listingError(e);
-        }
-        // Not a model call: no ledger row; audited as a settings action.
-        const fetchedAt = await scopedRead(pools, req, async (tx, client) => {
-          const who = await whoAmI(client);
-          const { rows } = await client.query<{ scope: ProviderRow['scope']; model_list_at: Date }>(
-            `UPDATE public.ai_providers SET model_list = $2, model_list_at = now()
-              WHERE id = $1 AND disabled_at IS NULL
-              RETURNING scope, model_list_at`,
-            [id, JSON.stringify(list)],
-          );
-          const updated = rows[0];
-          if (!updated) throw notFound();
-          await audited(tx, {
-            ...auditHome(who, updated.scope === 'instance'),
-            actor: { type: 'user', id: who.userId },
-            action: 'ai.provider_models',
-            entity: { type: 'ai_provider', id },
-            before: null,
-            after: { models_listed: list.length },
-            requestId: req.id,
-          });
-          return new Date(updated.model_list_at).toISOString();
-        });
-        cached = { at: Date.now(), list, fetchedAt };
-        listings.set(row.id, cached);
+      await limit(deps, req, reply, 'models', TESTS_PER_MINUTE, 60);
+      let list: StoredModel[];
+      try {
+        list = storedModels(
+          await lister({ mock, fetch: await listingFetchFor(scope) })(
+            { kind: row.kind, baseUrl: row.base_url },
+            key,
+          ),
+          row.model_list,
+        );
+      } catch (e) {
+        throw listingError(e);
       }
-      return {
-        models: cached.list.map(listingModel),
-        fetchedAt: cached.fetchedAt,
-        chosenMissing: chosenMissing(row.models, cached.list),
-      };
+      return scopedWrite(pools, req, reply, async (tx, client) => {
+        const who = await whoAmI(client);
+        const current = await managedProvider(client, id, true);
+        if (row.row_version !== current.row_version) {
+          throw new AppError('precondition_failed', 412, 'Reload to see the latest version.');
+        }
+        const { rows } = await client.query<{ model_list_at: Date }>(
+          `UPDATE public.ai_providers SET model_list = $2, model_list_at = now()
+            WHERE id = $1 RETURNING model_list_at`,
+          [id, JSON.stringify(list)],
+        );
+        const updated = rows[0];
+        if (!updated) throw notFound();
+        await audited(tx, {
+          ...auditHome(who, row.scope === 'instance'),
+          actor: { type: 'user', id: who.userId },
+          action: 'ai.provider_models',
+          entity: { type: 'ai_provider', id },
+          before: null,
+          after: { models_listed: list.length },
+          requestId: req.id,
+        });
+        return { status: 200, body: modelListing(current, list, updated.model_list_at) };
+      });
     },
   );
 

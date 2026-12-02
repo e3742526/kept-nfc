@@ -345,6 +345,9 @@ async function writeGeneric(
   }
   const newId = typeof row.id === 'string' ? c.ids.of(row.id) : null;
   const inserted = await insertRow(c, def.table, cols, vals);
+  if (!inserted && newId && !(await exists(c, def.table, newId))) {
+    return { status: 'skipped', reason: 'conflicts with an existing row' };
+  }
   return { status: inserted ? 'inserted' : 'existing', newId };
 }
 
@@ -380,7 +383,13 @@ async function matchOrMake(
     c.ids.match(oldId, found);
     return { status: 'matched', newId: found };
   }
-  return writeGeneric(c, def, row);
+  const result = await writeGeneric(c, def, row);
+  if (result.status !== 'skipped') return result;
+  // A concurrent insert can win the name constraint after our first lookup.
+  const winner = await find();
+  if (!winner) return result;
+  c.ids.match(oldId, winner);
+  return { status: 'matched', newId: winner };
 }
 
 const byName = (table: string, column = 'name') =>

@@ -8,6 +8,7 @@ import type { Scope, Tx } from '../db/scope.js';
 import { assertClientId, checkVersion } from '../http/conventions.js';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.js';
 import type { JobQueue } from '../jobs/queue.js';
+import { guardOnLoan } from '../lending/guard.js';
 import { requireCan, requireMembership } from '../locations/access.js';
 import { lockLayout, placeNewRoom, RoomSize } from '../map/service.js';
 import { enqueueReindex } from '../search/jobs.js';
@@ -513,14 +514,15 @@ export async function trashPlace(
 
   if (hasContents && body?.contents === 'trash') {
     const live = (await subtreeOf(c.client, id)).filter((x) => x !== id);
+    const inside = (await thingsUnder(c.client, [id, ...live]))
+      .filter((t) => !t.deleted)
+      .map((t) => t.id);
+    await guardOnLoan(c.client, inside, null, body.onLoan === 'confirm');
     const { rows: places } = await c.client.query<{ id: string }>(
       `UPDATE public.places SET deleted_at = now(), trash_batch_id = $2
         WHERE id = ANY ($1::uuid[]) AND deleted_at IS NULL RETURNING id`,
       [live, batch],
     );
-    const inside = (await thingsUnder(c.client, [id, ...live]))
-      .filter((t) => !t.deleted)
-      .map((t) => t.id);
     const { rows: things } = await c.client.query<{ id: string }>(
       `UPDATE public.things SET deleted_at = now(), trash_batch_id = $2
         WHERE id = ANY ($1::uuid[]) AND deleted_at IS NULL RETURNING id`,
@@ -555,6 +557,15 @@ export async function trashPlace(
       if (inside.has(containerId)) throw conflict(OUTSIDE);
       thingPlace = null;
       thingContainer = containerId;
+    }
+    if (body?.onLoan !== 'confirm') {
+      const inside = (await thingsUnder(c.client, [...sub])).filter((thing) => !thing.deleted);
+      await guardOnLoan(
+        c.client,
+        inside.map((thing) => thing.id),
+        thingContainer,
+        false,
+      );
     }
     // What is directly in the place or in one of its compartments: a box moves whole, with what
     // is inside it, and a place with what is under it. The compartments themselves stay.

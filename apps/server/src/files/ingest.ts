@@ -4,7 +4,7 @@ import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import type { Pools } from '../db/pools.js';
 import { type Scope, withScope } from '../db/scope.js';
-import { AppError, pgErrorOf } from '../http/errors.js';
+import { AppError, notFound, pgErrorOf } from '../http/errors.js';
 import type { JobQueue } from '../jobs/queue.js';
 import { derivativeKey, type FileStorage, originalKey } from '../storage/blob-store.js';
 import {
@@ -126,6 +126,26 @@ async function answered(
   return null;
 }
 
+/** Serialize uploads of this id without holding a files-table lock while storing bytes. */
+async function withUploadId<T>(
+  system: pg.Pool,
+  id: string,
+  run: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await system.connect();
+  const key = "hashtextextended('kept.upload:' || $1, 0)";
+  let releaseError: Error | undefined;
+  try {
+    await client.query(`SELECT pg_advisory_lock(${key})`, [id]);
+    return await run(client);
+  } finally {
+    await client.query(`SELECT pg_advisory_unlock(${key})`, [id]).catch((error: Error) => {
+      releaseError = error;
+    });
+    client.release(releaseError);
+  }
+}
+
 /** Sniffs, deduplicates, resizes and stores one received file, and records it in the caller's
  * scope. The caller removes `input.file`; the derivative temp files made here are removed here. */
 export async function ingestFile(
@@ -170,79 +190,91 @@ export async function ingestFile(
       }
     };
     try {
-      await putAll();
-      return await withScope(pools.app, scope, async (tx, client) => {
-        await lockBlobKeys(client, stored);
-        // A failed upload of the same id may have cleaned up between our puts and this lock; its
-        // clean-up deletes every key under the lock, the original first stored, so checking the
-        // original is enough.
-        if (!(await files.blobs.exists(original))) await putAll();
-        const { rows } = await client.query<FileRow>(
-          `INSERT INTO public.files AS f (id, location_id, storage_key, sha256, bytes, mime, class,
-                                          has_gps, width, height, derivative_state, created_by)
-           VALUES ($1, $2, '-', $3, $4, $5, $6, $7, $8, $9, $10, kept.current_user_id())
-           RETURNING ${FILE_COLUMNS}`,
-          [
-            input.fileId,
-            input.locationId,
-            input.sha256,
-            input.bytes,
-            sniffed.mime,
-            input.class,
-            derived.hasGps,
-            derived.width,
-            derived.height,
-            derived.state,
-          ],
+      return await withUploadId(pools.system, input.fileId, async (uploadClient) => {
+        const replay = await withScope(pools.app, scope, (_tx, client) =>
+          answered(client, files, input),
         );
-        const row = rows[0] as FileRow;
-        // The database stamps the key (0024); it is the one the blob went under, or nothing names it.
-        if (row.storage_key !== original) throw new Error('upload: unexpected original key');
-        const keys = new Map<string, string>();
-        if (derived.variants.length > 0) {
-          const { rows: made } = await client.query<{ variant: string; storage_key: string }>(
-            `INSERT INTO public.file_derivatives (file_id, variant, location_id, storage_key,
-                                                  width, height, bytes)
-             SELECT $1, v.variant, $2, '-', v.width, v.height, v.bytes
-               FROM unnest($3::text[], $4::int[], $5::int[], $6::bigint[])
-                 AS v(variant, width, height, bytes)
-             RETURNING variant, storage_key`,
+        if (replay) return replay;
+        // A row invisible to the caller, or a copy referencing these keys, may own the bytes.
+        const keys = blobs.map((blob) => blob.key);
+        const free = await uploadClient.query('SELECT kept.unreferenced_storage_keys($1::text[])', [
+          keys,
+        ]);
+        if (free.rowCount !== keys.length) throw notFound();
+        await putAll();
+        return withScope(pools.app, scope, async (tx, client) => {
+          await lockBlobKeys(client, stored);
+          // A failed upload of the same id may have cleaned up between our puts and this lock; its
+          // clean-up deletes every key under the lock, the original first stored, so checking the
+          // original is enough.
+          if (!(await files.blobs.exists(original))) await putAll();
+          const { rows } = await client.query<FileRow>(
+            `INSERT INTO public.files AS f (id, location_id, storage_key, sha256, bytes, mime, class,
+                                            has_gps, width, height, derivative_state, created_by)
+             VALUES ($1, $2, '-', $3, $4, $5, $6, $7, $8, $9, $10, kept.current_user_id())
+             RETURNING ${FILE_COLUMNS}`,
             [
-              row.id,
-              row.location_id,
-              derived.variants.map((v) => v.variant),
-              derived.variants.map((v) => v.width),
-              derived.variants.map((v) => v.height),
-              derived.variants.map((v) => v.bytes),
+              input.fileId,
+              input.locationId,
+              input.sha256,
+              input.bytes,
+              sniffed.mime,
+              input.class,
+              derived.hasGps,
+              derived.width,
+              derived.height,
+              derived.state,
             ],
           );
-          for (const v of made) keys.set(v.variant, v.storage_key);
-          for (const v of derived.variants) {
-            if (keys.get(v.variant) !== derivativeKey(row.id, v.variant)) {
-              throw new Error('upload: unexpected derivative key');
+          const row = rows[0] as FileRow;
+          // The database stamps the key (0024); it is the one the blob went under, or nothing names it.
+          if (row.storage_key !== original) throw new Error('upload: unexpected original key');
+          const keys = new Map<string, string>();
+          if (derived.variants.length > 0) {
+            const { rows: made } = await client.query<{ variant: string; storage_key: string }>(
+              `INSERT INTO public.file_derivatives (file_id, variant, location_id, storage_key,
+                                                    width, height, bytes)
+               SELECT $1, v.variant, $2, '-', v.width, v.height, v.bytes
+                 FROM unnest($3::text[], $4::int[], $5::int[], $6::bigint[])
+                   AS v(variant, width, height, bytes)
+               RETURNING variant, storage_key`,
+              [
+                row.id,
+                row.location_id,
+                derived.variants.map((v) => v.variant),
+                derived.variants.map((v) => v.width),
+                derived.variants.map((v) => v.height),
+                derived.variants.map((v) => v.bytes),
+              ],
+            );
+            for (const v of made) keys.set(v.variant, v.storage_key);
+            for (const v of derived.variants) {
+              if (keys.get(v.variant) !== derivativeKey(row.id, v.variant)) {
+                throw new Error('upload: unexpected derivative key');
+              }
             }
           }
-        }
-        await audited(tx, {
-          locationId: row.location_id,
-          actor: actorOf(scope),
-          action: opts.auditAction ?? 'file.upload',
-          entity: { type: 'file', id: row.id },
-          after: {
-            class: row.class,
-            mime: row.mime,
-            bytes: Number(row.bytes),
-            hasGps: row.has_gps,
-            derivativeState: row.derivative_state,
-          },
-          requestId: opts.requestId ?? null,
+          await audited(tx, {
+            locationId: row.location_id,
+            actor: actorOf(scope),
+            action: opts.auditAction ?? 'file.upload',
+            entity: { type: 'file', id: row.id },
+            after: {
+              class: row.class,
+              mime: row.mime,
+              bytes: Number(row.bytes),
+              hasGps: row.has_gps,
+              derivativeState: row.derivative_state,
+            },
+            requestId: opts.requestId ?? null,
+          });
+          // A PDF's text layer, read for search and receipts in a limited child process.
+          if (row.mime === 'application/pdf') {
+            await deps.jobs?.sendTenant(client, 'pdf-text', { fileId: row.id });
+          }
+          const view = await fileViewOf(files, row, new Map([[row.id, keys]]));
+          return { status: 201 as const, body: view };
         });
-        // A PDF's text layer, read for search and receipts in a limited child process.
-        if (row.mime === 'application/pdf') {
-          await deps.jobs?.sendTenant(client, 'pdf-text', { fileId: row.id });
-        }
-        const view = await fileViewOf(files, row, new Map([[row.id, keys]]));
-        return { status: 201 as const, body: view };
       });
     } catch (err) {
       // Only what no row names: a racing upload of the same id may have committed these keys.
@@ -251,11 +283,13 @@ export async function ingestFile(
       });
       stored.length = 0;
       // Someone stored the same bytes in this location a moment ago: answer theirs (D177).
-      if (pgErrorOf(err)?.constraint === 'files_location_sha_uq') {
+      const constraint = pgErrorOf(err)?.constraint;
+      if (constraint === 'files_location_sha_uq' || constraint === 'files_pkey') {
         const late = await withScope(pools.app, scope, (_tx, client) =>
           answered(client, files, input),
         );
         if (late) return late;
+        if (constraint === 'files_pkey') throw err;
         // The same bytes are here as another member's upload that isn't attached yet, which
         // this caller can't see: nothing to answer with, and nothing to reveal.
         throw new AppError(

@@ -238,7 +238,11 @@ function sortOf(sort: SheetSort): { sql: string; cast: string; date: boolean } {
     case 'updated':
       return { sql: 't.updated_at', cast: '::timestamptz', date: true };
     case 'lastSeen':
-      return { sql: 't.last_seen_at', cast: '::timestamptz', date: true };
+      return {
+        sql: `coalesce(t.last_seen_at, 'infinity'::timestamptz)`,
+        cast: '::timestamptz',
+        date: true,
+      };
     default:
       return text('t.name');
   }

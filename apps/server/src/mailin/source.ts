@@ -20,12 +20,14 @@ export type FolderState = { uidValidity: number; uidNext: number };
 /** One message's UID and size, for the job to choose what to fetch. */
 export type MessageRef = { uid: number; size: number };
 
+export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
+
 export interface MailSession {
   folder(): FolderState;
   /** The messages with a UID above `afterUid`, oldest first. */
   list(afterUid: number): Promise<MessageRef[]>;
   /** The message's raw RFC 5322 source, or null when it has gone. */
-  source(uid: number): Promise<Buffer | null>;
+  source(uid: number, maxBytes: number): Promise<Buffer | null>;
   close(): Promise<void>;
 }
 
@@ -106,6 +108,8 @@ export function imapSource(resolve?: Resolve): MailSource {
       throw new MailSourceError('private_address', 'That address is on a private network.');
     }
     const client = new ImapFlow({
+      maxLiteralSize: MAX_MESSAGE_BYTES + 1,
+      maxResponseSize: MAX_MESSAGE_BYTES + 64 * 1024,
       host: config.host,
       port: config.port,
       secure: config.security === 'tls',
@@ -156,9 +160,16 @@ export function imapSource(resolve?: Resolve): MailSource {
         }
         return out.sort((a, b) => a.uid - b.uid);
       },
-      source: async (uid) => {
-        const m = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-        return m ? (m.source ?? null) : null;
+      source: async (uid, maxBytes) => {
+        // Fetch one extra byte so the poll can distinguish a full-sized mail from a truncation.
+        const { content } = await client.download(String(uid), undefined, {
+          uid: true,
+          maxBytes: maxBytes + 1,
+        });
+        if (!content) return null;
+        const chunks: Buffer[] = [];
+        for await (const chunk of content) chunks.push(chunk);
+        return Buffer.concat(chunks);
       },
       close: async () => {
         await client.logout().catch(() => client.close());

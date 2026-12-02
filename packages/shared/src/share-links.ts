@@ -57,17 +57,23 @@ export function shareViewOf(list: {
   q?: string;
   filters?: Record<string, string[] | undefined>;
   not?: string[];
+  all?: string[];
 }): { view: ShareView; locationId: string | null; unsupported: string[] } {
   const filters: Partial<Record<ShareViewFilter, string[]>> = {};
   const not: ShareViewFilter[] = [];
   const unsupported: string[] = [];
   let locationId: string | null = null;
   const negated = new Set(list.not ?? []);
+  const all = new Set(list.all ?? []);
   for (const [key, values] of Object.entries(list.filters ?? {})) {
     if (!values || values.length === 0) continue;
     if (key === 'location') {
       if (values.length === 1 && !negated.has(key)) locationId = values[0] ?? null;
       else unsupported.push(key);
+      continue;
+    }
+    if (values.length > 1 && all.has(key) && !negated.has(key)) {
+      unsupported.push(key);
       continue;
     }
     if ((SHARE_VIEW_FILTERS as readonly string[]).includes(key)) {

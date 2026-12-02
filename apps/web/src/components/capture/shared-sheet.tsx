@@ -20,6 +20,7 @@ export type SharedMode = 'receipt' | 'thing';
 
 export function SharedSheet({
   share,
+  busy,
   isOpen,
   onClose,
   onDiscard,
@@ -27,6 +28,7 @@ export function SharedSheet({
 }: {
   share: SharedInto;
   isOpen: boolean;
+  busy?: boolean;
   onClose: () => void;
   onDiscard: () => void;
   onKeep?: (mode: SharedMode) => void;
@@ -82,11 +84,21 @@ export function SharedSheet({
         />
         <div className="flex flex-wrap gap-2">
           {onKeep ? (
-            <Button variant="primary" className="flex-1" onPress={() => onKeep(mode)}>
+            <Button
+              variant="primary"
+              className="flex-1"
+              isDisabled={busy ?? false}
+              onPress={() => onKeep(mode)}
+            >
               <Trans>Keep</Trans>
             </Button>
           ) : null}
-          <Button variant="secondary" className="flex-1" onPress={onDiscard}>
+          <Button
+            variant="secondary"
+            className="flex-1"
+            isDisabled={busy ?? false}
+            onPress={onDiscard}
+          >
             <Trans>Discard</Trans>
           </Button>
         </div>

@@ -877,7 +877,7 @@ export type AiTestResult = {
   cost?: Money & { source: CostSource };
 };
 
-/** GET /api/v1/ai/providers/:id/models?refresh=1 (D202). Ids verbatim; nothing inferred. */
+/** GET or POST /api/v1/ai/providers/:id/models (D202). Ids verbatim; nothing inferred. */
 export type AiModelListing = {
   models: {
     id: string;

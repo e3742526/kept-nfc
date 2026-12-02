@@ -1,5 +1,6 @@
 import { can, canonicalMoney, type Role } from '@kept/shared';
 import type { auditEvents } from '../db/schema/index.js';
+import { isMoneyRole } from '../files/views.js';
 
 // renderAudit(): the one renderer every view of the audit goes through: thing history, the
 // activity feed, MCP `thing_history`, the undo list (D110). It applies
@@ -67,6 +68,34 @@ export type RenderedAuditEvent = {
 };
 
 type StoredLike = { class?: unknown; before?: unknown; after?: unknown };
+
+/** Older delete events stored these arrays before their roles were classified. */
+function classOfStored(event: AuditEventRow, field: string, change: StoredLike): StoredLike {
+  if (change.class !== 'plain') return change;
+  const documentField =
+    field === 'documents' && (event.entityType === 'claim' || event.entityType === 'valuation');
+  const attachmentField =
+    field === 'attachments' &&
+    (event.entityType === 'expiring_document' || event.entityType === 'fuel_entry');
+  if (
+    (documentField || attachmentField) &&
+    [change.before, change.after].some(
+      (side) =>
+        Array.isArray(side) &&
+        side.some(
+          (entry: unknown) =>
+            entry !== null &&
+            typeof entry === 'object' &&
+            'role' in entry &&
+            typeof entry.role === 'string' &&
+            isMoneyRole(entry.role),
+        ),
+    )
+  ) {
+    return { ...change, class: 'money' };
+  }
+  return change;
+}
 
 function renderChange(change: StoredLike, showMoney: boolean): RenderedChange {
   if (change.class === 'plain') {
@@ -143,7 +172,11 @@ export function renderAudit(
   if (!crossing && event.diff && typeof event.diff === 'object') {
     diff = {};
     for (const [field, change] of Object.entries(event.diff as Record<string, StoredLike>)) {
-      diff[field] = withLabel(renderChange(change ?? {}, showMoney), field, opts.labelOf);
+      diff[field] = withLabel(
+        renderChange(classOfStored(event, field, change ?? {}), showMoney),
+        field,
+        opts.labelOf,
+      );
     }
   }
   return {

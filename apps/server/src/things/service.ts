@@ -1542,7 +1542,7 @@ export function thingListOrder(q: Pick<ListQuery, 'group' | 'sort' | 'dir'>): {
     q.sort === 'updated'
       ? 't.updated_at'
       : q.sort === 'lastSeen'
-        ? 't.last_seen_at'
+        ? `coalesce(t.last_seen_at, 'infinity'::timestamptz)`
         : q.sort === 'recorded'
           ? 't.created_at'
           : q.sort === 'location'

@@ -418,6 +418,19 @@ describe('uploads under load (review #16)', () => {
     }
   });
 
+  it('answers a concurrent replay of the same file without changing its bytes', async () => {
+    const id = newId();
+    const bytes = await uniqueJpeg();
+    const [first, second] = await Promise.all([
+      upload(t, ann, ann.personalLocationId, bytes, { id }),
+      upload(t, ann, ann.personalLocationId, bytes, { id }),
+    ]);
+    expect([first.statusCode, second.statusCode].sort()).toEqual([200, 201]);
+    expect(first.json().id).toBe(id);
+    expect(second.json().id).toBe(id);
+    expect(await blob(originalKey(ann.personalLocationId, id))).toEqual(bytes);
+  });
+
   it('takes at most three uploads from one person at a time: 429 with Retry-After', async () => {
     const watched = await testFiles();
     let entered = 0;

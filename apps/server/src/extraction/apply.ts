@@ -59,7 +59,7 @@ import type {
   ThingFields,
   Val,
 } from './checks.js';
-import { cleanAliases, lineAmount } from './checks.js';
+import { LIMITS, lineAmount } from './checks.js';
 
 export type ApplyCtx = { tx: Tx; client: pg.PoolClient; scope: Scope; requestId: string };
 
@@ -399,10 +399,7 @@ async function applyToThing(
     await put('colour', f.colour);
     await put('type', f.typeHint);
     if (Object.keys(f.aliases).length > 0) {
-      const merged = cleanAliases(
-        mergeAliases(effective.aliases ?? {}, f.aliases),
-        Object.keys({ ...(effective.aliases ?? {}), ...f.aliases }),
-      );
+      const merged = mergeAliases(effective.aliases ?? {}, f.aliases);
       if (JSON.stringify(merged) !== JSON.stringify(effective.aliases ?? {})) {
         sets.set('aliases', JSON.stringify(merged));
         status.aliases = {
@@ -559,13 +556,20 @@ async function addDefaultMeter(
   return { id, ...meter };
 }
 
-/** `into` with `add`'s keywords appended per language (cleanAliases dedupes and caps). */
+/** Append checked model aliases within the caps, preserving all existing aliases verbatim. */
 function mergeAliases(
   into: Record<string, string[]>,
   add: Record<string, string[]>,
 ): Record<string, string[]> {
   const out: Record<string, string[]> = { ...into };
-  for (const [lang, list] of Object.entries(add)) out[lang] = [...(out[lang] ?? []), ...list];
+  for (const [lang, list] of Object.entries(add)) {
+    if (!Object.hasOwn(out, lang) && Object.keys(out).length >= LIMITS.languages) continue;
+    const have = out[lang] ?? [];
+    const seen = new Set(have.map(normalize));
+    const fresh = list.filter((alias) => !seen.has(normalize(alias)));
+    const extra = fresh.slice(0, Math.max(0, LIMITS.aliasesPerLanguage - have.length));
+    if (extra.length) out[lang] = [...have, ...extra];
+  }
   return out;
 }
 

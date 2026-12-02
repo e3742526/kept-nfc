@@ -65,9 +65,15 @@ export function SessionCamera({
   readsRef.current = onReads;
   const problemRef = useRef(onProblem);
   problemRef.current = onProblem;
-  const [off] = useState<FrameDecoder | null>(() =>
-    decoder === undefined ? workerDecoder() : decoder,
-  );
+  const off = useRef<FrameDecoder | null>(null);
+  useEffect(() => {
+    const owned = decoder === undefined ? workerDecoder() : null;
+    off.current = decoder === undefined ? owned : decoder;
+    return () => {
+      off.current = null;
+      owned?.dispose(new Error('The session camera closed'));
+    };
+  }, [decoder]);
 
   useEffect(() => {
     let live = true;
@@ -109,13 +115,13 @@ export function SessionCamera({
       return;
     }
     return startScanLoop(v, detect, (found) => readsRef.current(found), {
-      decoder: off,
+      decoder: decoder === undefined ? off.current : decoder,
       onUnavailable: () => {
         setCam({ state: 'problem', problem: 'no_scanner' });
         problemRef.current?.('no_scanner');
       },
     });
-  }, [cam, detect, paused, off]);
+  }, [cam, detect, paused, decoder]);
 
   if (cam.state === 'problem') {
     if (TRY && cam.problem === 'demo' && demoCodes) {

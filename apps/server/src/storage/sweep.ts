@@ -13,7 +13,7 @@ import path from 'node:path';
 
 export const STALE_AFTER_MS = 60 * 60 * 1000;
 
-const JOB_TEMP = /^(?:export|report|pdf|readable-pdf)-[a-z0-9]{6}$/i;
+const JOB_TEMP = /^(?:export|report|pdf|readable-pdf|claim-pack)-[a-z0-9]{6}$/i;
 /** A local store's in-flight write: `<key's last segment>.<uuid>.tmp`. */
 const BLOB_TEMP = /\.[0-9a-f-]{8,}\.tmp$/i;
 

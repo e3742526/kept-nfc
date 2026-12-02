@@ -10,7 +10,6 @@ import { useState } from 'react';
 import { getMe } from '@/api/account';
 import { confirmMagicLink } from '@/api/auth';
 import { isApiError } from '@/api/client';
-import { keys } from '@/api/queries';
 import { AuthFrame } from '@/components/auth-frame';
 import { LinkButton, Notice, useErrorText } from '@/components/page';
 import { Button } from '@/components/ui/button';
@@ -41,7 +40,7 @@ function ConfirmPage() {
       }
     },
     onSuccess: async (result) => {
-      await qc.invalidateQueries({ queryKey: keys.me });
+      qc.clear();
       if (result === 'mfa') void navigate({ to: '/signin/two-factor' });
       else void navigate({ to: '/' });
     },

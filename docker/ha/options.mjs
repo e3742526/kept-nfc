@@ -20,7 +20,8 @@
 //
 //   node options.mjs [--options /data/options.json] [--link-secret /data/config/home-assistant-link]
 import { randomBytes } from 'node:crypto';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
@@ -164,9 +165,20 @@ export function appEnv({ options, info, self }) {
 
   env.KEPT_LOG_LEVEL = LOG_LEVELS.includes(opts.log_level) ? opts.log_level : 'info';
   const smtpUrl = text(opts.smtp_url);
-  if (smtpUrl) env.KEPT_SMTP_URL = smtpUrl;
+  if (smtpUrl) {
+    try {
+      const url = new URL(smtpUrl);
+      if (!['smtp:', 'smtps:'].includes(url.protocol) || !url.hostname) throw new Error('smtp');
+      env.KEPT_SMTP_URL = smtpUrl;
+    } catch {
+      lines.push('The SMTP URL is ignored: use an smtp:// or smtps:// address.');
+    }
+  }
   const smtpFrom = text(opts.smtp_from);
-  if (smtpFrom) env.KEPT_SMTP_FROM = smtpFrom;
+  if (smtpFrom) {
+    if (smtpFrom.includes('@') && !/[\r\n]/.test(smtpFrom)) env.KEPT_SMTP_FROM = smtpFrom;
+    else lines.push('The SMTP From option is ignored: use an email address.');
+  }
 
   signIn(opts, env, lines);
 
@@ -392,14 +404,29 @@ export function discoveryMessage({ self, ssl, linkSecret }) {
  * script hands /data/config to Kept's user). */
 async function linkSecretAt(file) {
   try {
-    const kept = readLinkSecret(await readFile(file, 'utf8'));
-    if (kept) return kept;
+    const handle = await open(
+      file,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const stat = await handle.stat();
+      const kept =
+        stat.isFile() && stat.size <= 64 ? readLinkSecret(await handle.readFile('utf8')) : null;
+      if (kept) return kept;
+    } finally {
+      await handle.close();
+    }
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
+    if (!['ENOENT', 'ELOOP'].includes(err.code)) throw err;
   }
   const made = newLinkSecret();
-  await writeFile(`${file}.tmp`, `${made}\n`, { mode: 0o600 });
-  await rename(`${file}.tmp`, file);
+  const temp = `${file}.${randomBytes(16).toString('hex')}.tmp`;
+  await writeFile(temp, `${made}\n`, { mode: 0o600, flag: 'wx' });
+  try {
+    await rename(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
   return made;
 }
 

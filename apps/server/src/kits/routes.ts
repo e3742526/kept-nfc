@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { KeptApp } from '../http/app.js';
-import { requireIfMatch } from '../http/conventions.js';
+import { PAGE_MAX, requireIfMatch } from '../http/conventions.js';
 import { notFound } from '../http/errors.js';
 import type { InventoryDeps } from '../http/routes.js';
 import { scopedRead, scopedWrite } from '../http/write.js';
@@ -25,7 +25,11 @@ import {
 // GET    /api/v1/locations/:id/kits?incomplete=1 → {items: [{thing, summary}]}
 
 const Params = z.object({ id: z.uuid() });
-const ListQuery = z.object({ incomplete: z.enum(['1', 'true']).optional() });
+const ListQuery = z.object({
+  incomplete: z.enum(['1', 'true']).optional(),
+  limit: z.coerce.number().int().min(1).max(PAGE_MAX).default(PAGE_MAX),
+  offset: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0),
+});
 const KitList = z.object({
   items: z.array(
     z.object({
@@ -33,6 +37,7 @@ const KitList = z.object({
       summary: KitSchema.shape.summary,
     }),
   ),
+  nextOffset: z.number().int().nullable(),
 });
 
 export async function kitRoutes(app: KeptApp, deps: InventoryDeps): Promise<void> {
@@ -94,7 +99,13 @@ export async function kitRoutes(app: KeptApp, deps: InventoryDeps): Promise<void
       scopedRead(pools, req, async (_tx, client) => {
         const id = lower(req.params.id);
         if (!(await callerMembership(client, id))) throw notFound();
-        return listKits(client, id, req.query.incomplete !== undefined);
+        return listKits(
+          client,
+          id,
+          req.query.incomplete !== undefined,
+          req.query.limit,
+          req.query.offset,
+        );
       }),
   );
 }

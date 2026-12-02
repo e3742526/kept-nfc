@@ -347,6 +347,7 @@ export async function deleteValuation(ctx: ValCtx, id: string, expected: number)
     action: 'valuation.delete',
     entity: { type: 'valuation', id },
     before: { ...valuationImage(row), documents: docs },
+    fieldClasses: { documents: 'money' },
     after: null,
     subjects: [row.thing_id],
     rootThingId: row.thing_id,

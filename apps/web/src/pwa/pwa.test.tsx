@@ -83,6 +83,16 @@ describe('the service worker routes', () => {
       expect(isAuthenticatedPath(p)).toBe(false);
   });
 
+  it('applies the same routing under Home Assistant ingress', () => {
+    const base = '/api/hassio_ingress/example';
+    const denied = (p: string) => NAVIGATE_FALLBACK_DENYLIST.some((r) => r.test(base + p));
+    expect(isAuthenticatedPath(base + '/f/abc')).toBe(true);
+    expect(isIconChunk(base + '/assets/icons/drill-abc.js')).toBe(true);
+    expect(denied('/api/v1/me')).toBe(true);
+    expect(denied('/native/connect?challenge=example')).toBe(true);
+    expect(denied('/capture')).toBe(false);
+  });
+
   it('keeps icon chunks at runtime and leaves server-handled navigations to the server', () => {
     expect(isIconChunk('/assets/icons/drill-abc.js')).toBe(true);
     expect(isIconChunk('/assets/icons/DynamicIcon-abc.js')).toBe(true);

@@ -156,7 +156,7 @@ export function consumption(
     });
   }
 
-  const kept = usable.slice(-window);
+  const kept = window > 0 ? usable.slice(-window) : [];
   const intervals = kept.map(({ amountMilli: _a, distanceMilli: _d, ...i }) => i);
   const first = kept[0];
   const last = kept.at(-1);
@@ -215,7 +215,7 @@ export function displayConsumption(
   fuelUnit: FuelUnit,
   distanceUnit: string,
   units: UnitSystem,
-): ConsumptionDisplay {
+): ConsumptionDisplay | null {
   const unit = distanceUnit.trim().toLowerCase();
   const per = toScaled(perHundred);
   const ONE = 10n ** BigInt(SCALE);
@@ -234,6 +234,8 @@ export function displayConsumption(
     const value = ratio(per * fuelL, kmPer * ONE, 1);
     return { value, unit: fuelUnit === 'kWh' ? 'kWh/100 km' : 'L/100 km' };
   }
+  // A rounded zero has no finite reciprocal in miles per unit.
+  if (per === 0n) return null;
   if (fuelUnit === 'kWh') {
     // Miles per kWh: 100 × kmPer / mile ÷ perHundred.
     return { value: ratio(100n * kmPer * ONE, mile * per, 1), unit: 'mi/kWh' };

@@ -155,6 +155,7 @@ export async function runMigrations(
       }
     }
 
+    let withoutSnapshot: string | undefined;
     // The pre-upgrade snapshot: only a populated database with something pending.
     if (level.populated && level.pending.length > 0) {
       if (!opts.snapshot) {
@@ -175,18 +176,11 @@ export async function runMigrations(
           log(
             `kept: NO BACKUP IS CONFIGURED: upgrading ${fromVersion ?? 'this database'} to ${toVersion} without a snapshot. Set up backups in Admin → Backups.`,
           );
-          await client.query(
-            `INSERT INTO public.instance_settings (key, value) VALUES ($1, $2::jsonb)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-            [
-              UPGRADE_WITHOUT_SNAPSHOT_KEY,
-              JSON.stringify({
-                fromVersion: fromVersion ?? 'unknown',
-                toVersion,
-                at: new Date().toISOString(),
-              }),
-            ],
-          );
+          withoutSnapshot = JSON.stringify({
+            fromVersion: fromVersion ?? 'unknown',
+            toVersion,
+            at: new Date().toISOString(),
+          });
         }
       }
     }
@@ -196,6 +190,13 @@ export async function runMigrations(
       migrationsTable: 'migrations',
       migrationsSchema: 'kept_meta',
     });
+    if (withoutSnapshot) {
+      await client.query(
+        `INSERT INTO public.instance_settings (key, value) VALUES ($1, $2::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        [UPGRADE_WITHOUT_SNAPSHOT_KEY, withoutSnapshot],
+      );
+    }
     // pg-boss ships its own versioned SQL; it is installed as kept_owner here, never at runtime.
     await installPgBoss(client);
     // Reference rows (currencies, the built-in type library): upserted every run, idempotent.

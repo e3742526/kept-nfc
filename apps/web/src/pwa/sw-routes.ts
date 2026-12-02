@@ -3,12 +3,17 @@
  * without a worker. Nothing here touches `self`.
  */
 
+/** An ingress prefix names the add-on, then the same paths as a direct install. */
+export function withoutIngressPrefix(pathname: string): string {
+  return pathname.replace(/^\/api\/hassio_ingress\/[^/]+(?=\/|$)/, '') || '/';
+}
+
 /**
  * Authenticated paths: the API and file downloads. They always go to the network and are never
  * put in the Cache API (D181), so a signed-out phone keeps nothing of them.
  */
 export function isAuthenticatedPath(pathname: string): boolean {
-  return /^\/(?:api|f)(?:\/|$)/.test(pathname);
+  return /^\/(?:api|f)(?:\/|$)/.test(withoutIngressPrefix(pathname));
 }
 
 /**
@@ -17,7 +22,7 @@ export function isAuthenticatedPath(pathname: string): boolean {
  * of precaching 1,800 icons and a 290 KB map.
  */
 export function isIconChunk(pathname: string): boolean {
-  return pathname.startsWith('/assets/icons/');
+  return withoutIngressPrefix(pathname).startsWith('/assets/icons/');
 }
 
 /**
@@ -25,7 +30,7 @@ export function isIconChunk(pathname: string): boolean {
  * loaded rather than precached.
  */
 export function isLocaleChunk(pathname: string): boolean {
-  return pathname.startsWith('/assets/locales/');
+  return withoutIngressPrefix(pathname).startsWith('/assets/locales/');
 }
 
 /**
@@ -34,12 +39,14 @@ export function isLocaleChunk(pathname: string): boolean {
  * rather than precached (the precache budget).
  */
 export function isHouseholdChunk(pathname: string): boolean {
-  return pathname.startsWith('/assets/household/');
+  return withoutIngressPrefix(pathname).startsWith('/assets/household/');
 }
 
 /** Optional IBM Plex subsets outside the offline font set. */
 export function isOptionalFont(pathname: string): boolean {
-  return /^\/assets\/ibm-plex-[^/]+-(?:cyrillic-ext|greek)-[^/]+\.woff2$/.test(pathname);
+  return /^\/assets\/ibm-plex-[^/]+-(?:cyrillic-ext|greek)-[^/]+\.woff2$/.test(
+    withoutIngressPrefix(pathname),
+  );
 }
 
 /** Chunks the worker caches on first use rather than at install. */
@@ -49,9 +56,9 @@ export function isRuntimeCachedChunk(pathname: string): boolean {
 
 /** The shell leaves API, files, the share target, notices, and iPhone consent to the server. */
 export const NAVIGATE_FALLBACK_DENYLIST = [
-  /^\/api\//,
-  /^\/f\//,
+  /^\/api(?!\/hassio_ingress\/)(?:\/|$)/,
+  /^\/f(?:\/|$)/,
   /^\/share/,
   /^\/notices\.txt$/,
   /^\/native\/connect(?:\?|$)/,
-];
+].map((pattern) => new RegExp(`^(?:/api/hassio_ingress/[^/]+)?${pattern.source.slice(1)}`));

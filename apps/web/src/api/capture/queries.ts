@@ -304,7 +304,9 @@ export const captureApi = {
     api.put<AiProvider>(p.aiProvider(scope), body, ifMatch(rowVersion)),
   testAiProvider: (id: string) => api.post<AiTestResult>(p.aiProviderTest(id)),
   aiModels: (id: string, refresh = false) =>
-    api.get<AiModelListing>(p.aiProviderModels(id) + qs({ refresh: refresh ? 1 : undefined })),
+    refresh
+      ? api.post<AiModelListing>(p.aiProviderModels(id))
+      : api.get<AiModelListing>(p.aiProviderModels(id)),
   aiExplain: (scope: AiScope, locationId?: string) =>
     api.get<AiExplain>(p.aiExplain + qs({ scope, locationId })),
   aiCaps: (params: AiCapsParams) => api.get<AiCapsResponse>(p.aiCaps + qs(params)),
@@ -431,9 +433,14 @@ export const useAiProviders = () =>
 export const useAiModels = (providerId: string | null) =>
   useQuery({
     queryKey: k.ai.models(providerId ?? ''),
-    queryFn: () => captureApi.aiModels(providerId ?? ''),
+    queryFn: async () => {
+      const id = providerId ?? '';
+      const stored = await captureApi.aiModels(id);
+      const fetched = stored.fetchedAt ? Date.parse(stored.fetchedAt) : 0;
+      // Opening the picker refreshes an old listing through the audited write route.
+      return Date.now() - fetched < 10 * 60_000 ? stored : captureApi.aiModels(id, true);
+    },
     enabled: !!providerId,
-    // Live each time the picker opens; the server keeps a ten-minute copy.
     staleTime: 0,
     refetchOnMount: 'always',
     retry: false,

@@ -240,6 +240,10 @@ describe('GET /cal/:token.ics', () => {
     const banned = await fetchFeed(made.path);
     expect(banned.statusCode).toBe(404);
     expect(banned.body).toBe(unknown.body);
+    await own(db, `UPDATE auth."user" SET ban_expires = now() - interval '1 day' WHERE id = $1`, [
+      bruce.userId,
+    ]);
+    expect((await fetchFeed(made.path)).statusCode).toBe(200);
   });
 
   it('allows 60 fetches a minute per link', async () => {

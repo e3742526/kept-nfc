@@ -16,7 +16,7 @@ import type { FileStorage } from '../storage/blob-store.js';
 import { ImageLimiter } from '../storage/derivatives.js';
 import { openMailboxConfig } from './config.js';
 import { type ReadMail, readMail } from './read.js';
-import { type MailSession, type MailSource, MailSourceError } from './source.js';
+import { MAX_MESSAGE_BYTES, type MailSession, type MailSource, MailSourceError } from './source.js';
 
 // The `mail-in` job (1.4, D231): every 10 minutes, each active mailbox's new mail becomes draft
 // receipts, as a RECEIPT capture made by the person who connected the mailbox.
@@ -38,7 +38,8 @@ import { type MailSession, type MailSource, MailSourceError } from './source.js'
 
 export const MAIL_IN_JOB = 'mail-in';
 export const MAX_PER_POLL = 20;
-export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
+export { MAX_MESSAGE_BYTES } from './source.js';
+
 /** A mailbox polled more recently than this is left for the next run. */
 const POLL_GAP_MINUTES = 9;
 const MAIL_IN_LOCK = 0x6b6d6169; // kmai
@@ -293,8 +294,9 @@ async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promi
       try {
         if (ref.size > MAX_MESSAGE_BYTES) outcome = 'too_large';
         else {
-          const raw = await session.source(ref.uid);
-          if (raw) {
+          const raw = await session.source(ref.uid, MAX_MESSAGE_BYTES);
+          if (raw && raw.length > MAX_MESSAGE_BYTES) outcome = 'too_large';
+          else if (raw) {
             mail = await readMail(raw);
             if (
               m.allowed_senders.length > 0 &&

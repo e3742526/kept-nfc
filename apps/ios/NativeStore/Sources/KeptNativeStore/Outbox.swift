@@ -120,9 +120,12 @@ public final class Outbox {
         }
 
         var handle: OpaquePointer?
+        var flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        #if os(iOS)
+        flags |= SQLITE_OPEN_FILEPROTECTION_COMPLETE
+        #endif
         let openResult = sqlite3_open_v2(
-            root.appendingPathComponent("outbox.sqlite").path, &handle,
-            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil,
+            root.appendingPathComponent("outbox.sqlite").path, &handle, flags, nil,
         )
         guard openResult == SQLITE_OK, let handle else {
             sqlite3_close(handle)
@@ -165,6 +168,14 @@ public final class Outbox {
                 PRIMARY KEY (context, id)
             )
             """)
+        #if os(iOS)
+        // Upgrade protection on files created by older releases, including existing WAL/SHM.
+        if let files = fs.enumerator(at: root, includingPropertiesForKeys: nil) {
+            for case let file as URL in files {
+                try fs.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+            }
+        }
+        #endif
         try repair()
     }
 
@@ -179,7 +190,12 @@ public final class Outbox {
             try fs.createDirectory(at: folder, withIntermediateDirectories: true)
             let path = folder.appendingPathComponent(file.lowercased())
             if !fs.fileExists(atPath: path.path) {
-                guard offset == 0, fs.createFile(atPath: path.path, contents: nil) else {
+                #if os(iOS)
+                let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.complete]
+                #else
+                let attributes: [FileAttributeKey: Any]? = nil
+                #endif
+                guard offset == 0, fs.createFile(atPath: path.path, contents: nil, attributes: attributes) else {
                     throw OutboxError.invalid
                 }
             }
@@ -289,14 +305,10 @@ public final class Outbox {
             }
         }
         let capture = PendingCapture(id: id.lowercased(), context: context, payload: payload, takenAt: takenAt, files: originals)
-        let manifest = stage.appendingPathComponent("capture.json")
         let contents: Data
         do {
             contents = try JSONEncoder().encode(capture)
-            try contents.write(to: manifest, options: .atomic)
-            let handle = try FileHandle(forUpdating: manifest)
-            defer { try? handle.close() }
-            try handle.synchronize()
+            try writeManifest(contents, in: stage)
             try fs.moveItem(at: stage, to: final)
         } catch {
             throw mapStorageError(error)
@@ -387,22 +399,14 @@ public final class Outbox {
             takenAt: existing.takenAt,
             files: existing.files
         )
-        let manifest = final.appendingPathComponent("capture.json")
-        let contents: Data
-        do {
-            contents = try JSONEncoder().encode(updated)
-            try contents.write(to: manifest, options: .atomic)
-            let handle = try FileHandle(forUpdating: manifest)
-            defer { try? handle.close() }
-            try handle.synchronize()
-        } catch {
-            throw mapStorageError(error)
-        }
+        let contents = try JSONEncoder().encode(updated)
+        // The transaction is authoritative for an existing capture. Repair can replay the mirror.
         let encoded = String(decoding: contents, as: UTF8.self)
         try sql(
             "UPDATE captures SET manifest = ?, failure = NULL WHERE context = ? AND id = ? AND completed = 0",
             [encoded, context, normalizedId]
         )
+        try? writeManifest(contents, in: final)
         return updated
     }
 
@@ -617,7 +621,17 @@ public final class Outbox {
                     }
                     try insert(capture)
                 } else if let capture = try? readManifest(folder), matches(capture, folder: folder) {
-                    try insert(capture)
+                    let queued = try query(
+                        "SELECT manifest FROM captures WHERE context = ? AND id = ? AND completed = 0",
+                        [capture.context, capture.id]
+                    ) { row in try decode(try string(row, 0)) }.first
+                    if let queued {
+                        if queued != capture, matches(queued, folder: folder) {
+                            try? writeManifest(JSONEncoder().encode(queued), in: folder)
+                        }
+                    } else {
+                        try insert(capture)
+                    }
                 }
             }
         }
@@ -655,6 +669,18 @@ public final class Outbox {
             let url = folder.appendingPathComponent(original.file.id.lowercased())
             return (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == original.file.bytes
         }
+    }
+
+    private func writeManifest(_ data: Data, in folder: URL) throws {
+        let manifest = folder.appendingPathComponent("capture.json")
+        #if os(iOS)
+        try data.write(to: manifest, options: [.atomic, .completeFileProtection])
+        #else
+        try data.write(to: manifest, options: .atomic)
+        #endif
+        let handle = try FileHandle(forUpdating: manifest)
+        defer { try? handle.close() }
+        try handle.synchronize()
     }
 
     private func readManifest(_ folder: URL) throws -> PendingCapture {

@@ -40,10 +40,13 @@ export function repositoryLocation(target: ResolvedBackupTarget): string {
         : `s3.${target.region}.amazonaws.com`;
       return `s3:${base}/${target.bucket}/${target.prefix}restic`;
     }
-    case 'sftp':
-      return (
-        target.location ?? `sftp://${target.user}@${target.host}:${target.port}/${target.path}`
-      );
+    case 'sftp': {
+      const host =
+        target.host.includes(':') && !target.host.startsWith('[')
+          ? `[${target.host}]`
+          : target.host;
+      return target.location ?? `sftp://${target.user}@${host}:${target.port}/${target.path}`;
+    }
   }
 }
 

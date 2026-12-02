@@ -141,6 +141,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     const onError = (error: unknown) => {
       if (ended || !sessionEnded(error)) return;
       ended = true;
+      qc.clear();
       setOffline(null);
       assistantStore.reset();
       // Locking stops the sync engine, so this request owns the redirect even if /me is fresh.

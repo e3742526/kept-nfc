@@ -48,7 +48,11 @@ export function resolveFields(
   groups: ReadonlyMap<string, FieldHolder> | Readonly<Record<string, FieldHolder>>,
 ): ResolvedField[] {
   const lookup = (k: string): FieldHolder | undefined =>
-    groups instanceof Map ? groups.get(k) : (groups as Record<string, FieldHolder>)[k];
+    groups instanceof Map
+      ? groups.get(k)
+      : Object.hasOwn(groups, k)
+        ? (groups as Record<string, FieldHolder>)[k]
+        : undefined;
   const out: ResolvedField[] = [];
   const owner = new Map<string, string>();
   const included = new Set<string>();
@@ -76,6 +80,10 @@ export function resolveFields(
 type FieldShape = Pick<FieldDef, 'kind' | 'options' | 'repeatable'>;
 
 function singleValue(field: FieldShape): z.ZodType {
+  const option = () =>
+    field.options?.length
+      ? z.enum(field.options as [string, ...string[]])
+      : z.string().trim().min(1).max(80);
   switch (field.kind) {
     case 'text':
       return z.string().max(TEXT_MAX);
@@ -84,13 +92,11 @@ function singleValue(field: FieldShape): z.ZodType {
     case 'date':
       return z.iso.date();
     case 'select':
-      return field.options?.length ? z.enum(field.options as [string, ...string[]]) : z.string();
+      return option();
     case 'multi_select': {
-      const option = field.options?.length
-        ? z.enum(field.options as [string, ...string[]])
-        : z.string();
       return z
-        .array(option)
+        .array(option())
+        .max(100)
         .refine((xs) => new Set(xs).size === xs.length, 'Each option can be chosen once');
     }
     case 'boolean':

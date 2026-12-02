@@ -178,6 +178,16 @@ export async function handoverView(
   ctx: Pick<Ctx, 'client' | 'files'>,
   id: string,
 ): Promise<Handover> {
+  const result = (await handoverViews(ctx, [id]))[0];
+  if (!result) throw notFound();
+  return result;
+}
+
+async function handoverViews(
+  ctx: Pick<Ctx, 'client' | 'files'>,
+  ids: string[],
+): Promise<Handover[]> {
+  if (!ids.length) return [];
   const { client, files } = ctx;
   const { rows } = await client.query<
     HandoverRecord & {
@@ -196,52 +206,60 @@ export async function handoverView(
        LEFT JOIN public.people pe ON pe.id = h.person_id
        LEFT JOIN public.things r ON r.id = h.root_thing_id
        LEFT JOIN public.user_profiles up ON up.user_id = h.created_by
-      WHERE h.id = $1`,
-    [id],
+      WHERE h.id = ANY($1::uuid[]) ORDER BY h.started_at DESC, h.id DESC`,
+    [ids],
   );
-  const h = rows[0];
-  if (!h) throw notFound();
   const { rows: lineRows } = await client.query(
     `SELECT ${LOAN_VIEW_COLUMNS}, t.name AS line_name, sc.code AS line_code
        ${LOAN_FROM}
+       JOIN public.handovers hand ON hand.id = o.handover_id
        LEFT JOIN public.short_ids sc
               ON sc.thing_id = t.id AND sc.is_primary AND sc.state = 'assigned'
-      WHERE o.handover_id = $1
-      ORDER BY (o.thing_id = $2) DESC, o.path_at_lend NULLS FIRST, t.name, o.id`,
-    [id, h.root_thing_id],
+      WHERE o.handover_id = ANY($1::uuid[])
+      ORDER BY (o.thing_id = hand.root_thing_id) DESC, o.path_at_lend NULLS FIRST, t.name, o.id`,
+    [ids],
   );
   const loans = await loansOf(client, files, lineRows);
   const raw = lineRows as { line_name: string | null; line_code: string | null }[];
-  const lines: HandoverLine[] = loans.map((l, i) => ({
-    ...l,
-    thing: {
-      id: l.thingId,
-      name: raw[i]?.line_name ?? null,
-      shortCode: raw[i]?.line_code ?? null,
-      quantity: l.quantity,
-    },
-  }));
-  return {
-    id: h.id,
-    locationId: h.location_id,
-    direction: h.direction,
-    person: { id: h.person_id, name: h.person_name ?? '', isMember: h.is_member },
-    root: h.root_thing_id ? { id: h.root_thing_id, name: h.root_name } : null,
-    startedAt: h.started_at.toISOString(),
-    dueOn: h.due_on,
-    leadDays: h.lead_days,
-    notes: h.notes,
-    conditionOut: h.condition_out,
-    rowVersion: h.row_version,
-    lines,
-    counts: {
-      lines: lines.length,
-      open: lines.filter((l) => l.returnedAt === null).length,
-      returned: lines.filter((l) => l.outcome === 'returned').length,
-      lost: lines.filter((l) => l.outcome === 'lost').length,
-    },
-    createdBy: { displayName: h.created_by_name ?? '' },
-  };
+  const linesByHandover = new Map<string, HandoverLine[]>();
+  loans.forEach((l, i) => {
+    if (!l.handoverId) return;
+    const lines = linesByHandover.get(l.handoverId) ?? [];
+    linesByHandover.set(l.handoverId, lines);
+    lines.push({
+      ...l,
+      thing: {
+        id: l.thingId,
+        name: raw[i]?.line_name ?? null,
+        shortCode: raw[i]?.line_code ?? null,
+        quantity: l.quantity,
+      },
+    });
+  });
+  return rows.map((h) => {
+    const lines = linesByHandover.get(h.id) ?? [];
+    return {
+      id: h.id,
+      locationId: h.location_id,
+      direction: h.direction,
+      person: { id: h.person_id, name: h.person_name ?? '', isMember: h.is_member },
+      root: h.root_thing_id ? { id: h.root_thing_id, name: h.root_name } : null,
+      startedAt: h.started_at.toISOString(),
+      dueOn: h.due_on,
+      leadDays: h.lead_days,
+      notes: h.notes,
+      conditionOut: h.condition_out,
+      rowVersion: h.row_version,
+      lines,
+      counts: {
+        lines: lines.length,
+        open: lines.filter((l) => l.returnedAt === null).length,
+        returned: lines.filter((l) => l.outcome === 'returned').length,
+        lost: lines.filter((l) => l.outcome === 'lost').length,
+      },
+      createdBy: { displayName: h.created_by_name ?? '' },
+    };
+  });
 }
 
 /** GET /api/v1/things/:id/handovers: what was handed over with this thing as its root (a box's or
@@ -256,9 +274,12 @@ export async function thingHandovers(
       ORDER BY h.started_at DESC, h.id DESC LIMIT 50`,
     [thingId],
   );
-  const items: Handover[] = [];
-  for (const r of rows) items.push(await handoverView(ctx, r.id));
-  return { items };
+  return {
+    items: await handoverViews(
+      ctx,
+      rows.map((row) => row.id),
+    ),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

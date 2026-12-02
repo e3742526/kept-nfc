@@ -38,6 +38,21 @@ function event(overrides: Partial<AuditEventRow> = {}): AuditEventRow {
 }
 
 describe('renderAudit(): the Money module', () => {
+  it('redacts receipt metadata in older plain attachment diffs', () => {
+    const receipt = { role: 'receipt', name: 'Invoice.pdf' };
+    const stored = event({
+      action: 'document.delete',
+      entityType: 'expiring_document',
+      diff: { attachments: { before: [receipt], after: null, class: 'plain' } },
+    });
+    expect(
+      renderAudit(stored, { role: 'viewer', moneyVisibleToViewers: false }).diff?.attachments,
+    ).toEqual({ changed: true, class: 'money', hidden: true });
+    expect(
+      renderAudit(stored, { role: 'owner', moneyVisibleToViewers: false }).diff?.attachments,
+    ).toMatchObject({ before: [receipt], class: 'money' });
+  });
+
   it('hides money from everyone, the owner included, where Money is off', () => {
     const out = renderAudit(event(), {
       role: 'owner',

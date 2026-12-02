@@ -123,6 +123,7 @@ async function undoValuationDelete(args: UndoArgs): Promise<void> {
     entity: { type: 'valuation', id },
     before: null,
     after: { ...valuationImage(row), documents: image },
+    fieldClasses: { documents: 'money' },
     rootThingId: thingId,
     subjects: [thingId],
   });

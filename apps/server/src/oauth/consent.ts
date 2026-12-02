@@ -5,7 +5,7 @@ import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import { AUTH_BASE_PATH, type Auth } from '../auth/auth.js';
 import type { Scope, Tx } from '../db/scope.js';
-import { AppError, invalid, notFound } from '../http/errors.js';
+import { AppError, forbidden, invalid, notFound } from '../http/errors.js';
 import { withoutBidiControls } from '../http/untrusted.js';
 import { requireMembership } from '../locations/access.js';
 import { notHidden } from '../locations/hidden.js';
@@ -179,7 +179,12 @@ export async function decide(
   }
   const locationIds = [...new Set(body.locationIds.map((id) => id.toLowerCase()))];
   if (locationIds.length === 0) throw invalid('Pick at least one location.');
-  for (const id of locationIds) await requireMembership(ctx.client, id);
+  for (const id of locationIds) {
+    const { role } = await requireMembership(ctx.client, id);
+    if (body.scope === 'write' && role === 'viewer') {
+      throw forbidden('A viewer’s token can only read; choose read access.');
+    }
+  }
   const { rows } = await ctx.client.query<{ id: string }>(
     'SELECT kept.token_oauth_grant(kept.current_user_id(), $1, $2, $3::uuid[], $4) AS id',
     [clientId, body.scope, locationIds, app.name.slice(0, 80)],

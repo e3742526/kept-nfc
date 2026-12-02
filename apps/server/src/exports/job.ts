@@ -16,6 +16,7 @@ import {
 import type pg from 'pg';
 import { whoAmI } from '../ai/api-kit.js';
 import { CallsQuery, callsCsv } from '../ai/calls.js';
+import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import type { Sealed } from '../crypto/envelope.js';
 import type { SecretKeys } from '../crypto/keyring.js';
@@ -347,7 +348,7 @@ export async function buildExport(
           secretsCount = lines.length;
           await audited(tx, {
             locationId,
-            actor: { type: 'user', id: scope.userId },
+            actor: actorOf(scope),
             action: 'export.secrets',
             entity: { type: 'export_run', id },
             before: null,
