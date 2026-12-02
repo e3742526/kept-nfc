@@ -648,7 +648,7 @@ test('prepares micro thermal stock, remembers the printer, and reprints exact ID
     await expect(page.getByRole('button', { name: 'Physical stock' })).toContainText(
       'Micro Thermal',
     );
-    const history = page.getByRole('region', { name: 'Device batch history' });
+    const history = page.getByRole('region', { name: 'Print history' });
     await expect(history.getByRole('button', { name: 'Open batch for reprint' })).toHaveCount(0);
     await history.locator('summary').filter({ hasText: /^TMP-/ }).click();
     await page.getByRole('button', { name: 'Open batch for reprint' }).click();
@@ -734,7 +734,7 @@ test('selects the small-parts drawer template and reprints the saved contents an
     const ink = await sticker.locator('path').last().getAttribute('d');
     await page.reload();
     await page
-      .getByRole('region', { name: 'Device batch history' })
+      .getByRole('region', { name: 'Print history' })
       .locator('summary')
       .filter({ hasText: /^TMP-/ })
       .first()
