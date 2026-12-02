@@ -359,6 +359,7 @@ export const LEDGER_TASKS = [
   // task, so usage doesn't count it as a captured photo; `extract_` keeps it on the extraction
   // budget (budgetTaskOf, and llm_calls.budget_task's generated expression).
   'extract_item_lookup',
+  'extract_instruction_plan',
 ] as const;
 export type LedgerTask = (typeof LEDGER_TASKS)[number];
 

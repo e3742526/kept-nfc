@@ -12,10 +12,12 @@ import { type WishDraft, WishSheet } from '@/components/purchase-lists/forms';
 import { Button } from '@/components/ui/button';
 import { Description, inputClass, Label } from '@/components/ui/field';
 import { Select, SelectItem } from '@/components/ui/select';
+import { Tab, TabList, TabPanel, Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { addressOf } from '@/lib/address';
 import { useFormat } from '@/lib/format';
 import { useLocationName } from '@/lib/labels';
+import { InstructionPlanPanel } from './instruction-plan';
 import { parseBom } from './parse';
 
 const ALL = 'all';
@@ -25,6 +27,30 @@ type ParseError = Extract<ReturnType<typeof parseBom>, { error: string }>;
 type LocationNames = ReadonlyMap<string, string>;
 
 export function BomScreen() {
+  const { t } = useLingui();
+  return (
+    <Page title={t`Check a BOM`} back="/search" wide>
+      <Tabs>
+        <TabList aria-label={t`Project checklist source`}>
+          <Tab id="bom">
+            <Trans>Paste a BOM</Trans>
+          </Tab>
+          <Tab id="instructions">
+            <Trans>Project instructions</Trans>
+          </Tab>
+        </TabList>
+        <TabPanel id="bom" shouldForceMount className="data-inert:hidden">
+          <BomPanel />
+        </TabPanel>
+        <TabPanel id="instructions" shouldForceMount className="data-inert:hidden">
+          <InstructionPlanPanel />
+        </TabPanel>
+      </Tabs>
+    </Page>
+  );
+}
+
+function BomPanel() {
   const { t } = useLingui();
   const { num } = useFormat();
   const locations = useLocations();
@@ -79,7 +105,7 @@ export function BomScreen() {
     : null;
 
   return (
-    <Page title={t`Check a BOM`} back="/search" wide>
+    <>
       <form
         onSubmit={submit}
         className="grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5"
@@ -147,7 +173,7 @@ export function BomScreen() {
           onSaved={() => toast({ title: t`Added to purchase lists`, tone: 'ok' })}
         />
       ) : null}
-    </Page>
+    </>
   );
 }
 

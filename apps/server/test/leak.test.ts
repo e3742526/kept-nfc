@@ -488,6 +488,8 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   // admins' "Preview as recipient". Both return the public-field whitelist only.
   'kept.share_link_open(text,integer)': { roles: SYS, definer: true },
   'kept.share_link_preview(uuid,integer)': { roles: APP, definer: true },
+  // (0212) Public share admission exposes only a Boolean to the system role.
+  'kept.share_link_is_active(text)': { roles: SYS, definer: true },
   'kept.webhooks_listening(uuid,text)': { roles: APP, definer: true },
   'kept.disable_webhooks_for(uuid,uuid)': { roles: BOTH, definer: true },
   // (0135) Paperless-ngx: a location's connection with its sealed token, opened by the

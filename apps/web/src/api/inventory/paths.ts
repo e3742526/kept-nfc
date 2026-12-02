@@ -41,6 +41,9 @@ export const inventoryPaths = {
   adminCurrency: (code: string) => `${V1}/admin/currencies/${seg(code)}`,
   purchases: `${V1}/purchases`,
   purchaseLists: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-lists`,
+  instructionPlan: (locationId: string) => `${V1}/locations/${seg(locationId)}/instruction-plan`,
+  instructionPlanPdf: (locationId: string) =>
+    `${V1}/locations/${seg(locationId)}/instruction-plan/pdf`,
   purchaseProjects: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-projects`,
   purchaseWishes: (locationId: string) => `${V1}/locations/${seg(locationId)}/purchase-wishes`,
   purchaseWish: (locationId: string, id: string) =>
@@ -212,6 +215,8 @@ export const METHODS: Record<keyof typeof inventoryPaths, readonly Method[]> = {
   adminCurrency: ['PATCH'],
   purchases: ['POST'],
   purchaseLists: ['GET'],
+  instructionPlan: ['POST'],
+  instructionPlanPdf: ['POST'],
   purchaseProjects: ['POST'],
   purchaseWishes: ['POST'],
   purchaseWish: ['PATCH'],

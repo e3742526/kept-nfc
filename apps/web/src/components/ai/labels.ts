@@ -41,6 +41,8 @@ export function useTaskLabel(): (task: LedgerTask) => string {
         return t`Floor plans`;
       case 'extract_item_lookup':
         return t`Online item lookup`;
+      case 'extract_instruction_plan':
+        return t`Instruction plan`;
     }
   };
 }
@@ -72,6 +74,8 @@ export function useActionLabel(): (task: LedgerTask) => string {
         return t`"Test connection"`;
       case 'extract_item_lookup':
         return t`Each online item lookup`;
+      case 'extract_instruction_plan':
+        return t`Each instruction plan`;
       default:
         return task(x);
     }

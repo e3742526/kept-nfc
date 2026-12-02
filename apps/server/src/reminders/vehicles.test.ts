@@ -156,11 +156,12 @@ describe('the stale-reading nudge', () => {
   it('nudges again a period later while no reading comes, and its words keep the reading day', async () => {
     const readOn = await read(odometer, 52_340, { days: 31 });
     await runScan(deps());
-    // A month passes with no reading: everything moves 30 days into the past, the reading (now
-    // 61 days old) and the reminder it opened.
+    // Move the reading and reminder 30 Cairo calendar days into the past. Subtracting days
+    // in the database's session zone can shift the local date across Cairo's DST transition.
     await own(
-      `UPDATE public.meter_readings SET taken_at = taken_at - interval '30 days',
-                                        received_at = received_at - interval '30 days'
+      `UPDATE public.meter_readings
+          SET taken_at = ((taken_at AT TIME ZONE 'Africa/Cairo') - interval '30 days') AT TIME ZONE 'Africa/Cairo',
+              received_at = ((received_at AT TIME ZONE 'Africa/Cairo') - interval '30 days') AT TIME ZONE 'Africa/Cairo'
         WHERE meter_id = $1`,
       [odometer],
     );

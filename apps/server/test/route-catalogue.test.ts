@@ -49,6 +49,10 @@ const ALLOWLIST: Record<string, string> = {
     "read-only: answers what changing a meter's unit would convert (readings, offsets, the daily limit, schedules) and changes nothing; the change itself is audited (meter.unit)",
   'POST /api/v1/things/bom-check':
     'read-only: compares pasted parts with currently visible stock without saving the input or reserving inventory',
+  'POST /api/v1/locations/:locationId/instruction-plan':
+    'extracts reviewable requirements through the location provider and records AI usage, without changing inventory',
+  'POST /api/v1/locations/:locationId/instruction-plan/pdf':
+    'reads an ephemeral PDF and records AI usage, without retaining the document or changing inventory',
   'POST /api/v1/things/move/preview':
     'read-only: answers what a move would copy and who would lose sight of the things, counting the copies inside a savepoint it always rolls back; the move itself is audited (thing.move)',
   'POST /api/v1/files/:id/url':

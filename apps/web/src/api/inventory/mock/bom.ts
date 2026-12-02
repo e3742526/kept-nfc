@@ -6,6 +6,11 @@ import { accessOf, derivedStateOf, thingPath } from './db';
 
 export function bomRoutes(state: MockState): MockRoute[] {
   return [
+    ...[inventoryPaths.instructionPlan, inventoryPaths.instructionPlanPdf].map((path) =>
+      route('POST', path(':locationId'), () =>
+        err(409, 'ai_unavailable', 'Instruction reading needs an AI provider.'),
+      ),
+    ),
     route('POST', inventoryPaths.bomCheck, ({ body }) => {
       const parsed = BomCheckBody.safeParse(body);
       if (!parsed.success) return err(400, 'validation', 'Invalid bill of materials.');

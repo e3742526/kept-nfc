@@ -381,6 +381,9 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   'kept.share_thing_json(things)': OWNER_ONLY,
   'kept.share_link_contents(uuid,integer)': OWNER_ONLY,
   'kept.share_link_backed(uuid)': OWNER_ONLY,
+  // (0212) Only the system role can check admission. The ID lookup stays internal.
+  'kept.share_link_active_id(text)': OWNER_ONLY,
+  'kept.share_link_is_active(text)': SYSTEM_ONLY,
   'kept.share_link_open(text,integer)': SYSTEM_ONLY,
   'kept.share_link_preview(uuid,integer)': APP_ONLY,
   'kept.webhooks_listening(uuid,text)': APP_ONLY,
