@@ -126,20 +126,23 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(try store.syncOps(context: context), [])
     }
 
-    func testOnlyALocalSchemaRefusalCanBeReopened() throws {
+    func testOnlyLocalRequestRefusalsCanBeReopened() throws {
         let (store, _) = try outbox()
         let rows = try store.enqueueSyncOps(
-            context: context, capture: capture(), ops: [("local", "{}"), ("server", "{}")]
+            context: context, capture: capture(), ops: [("local", "{}"), ("large", "{}"), ("server", "{}")]
         )
         try store.settleSyncOp(context: context, idempotencyKey: "local", state: "dropped",
                                result: #"{"outcome":"dropped","reason":"local_invalid_request"}"#)
+        try store.settleSyncOp(context: context, idempotencyKey: "large", state: "dropped",
+                               result: #"{"outcome":"dropped","reason":"local_request_too_large"}"#)
         try store.settleSyncOp(context: context, idempotencyKey: "server", state: "dropped",
                                result: #"{"outcome":"dropped","reason":"invalid"}"#)
         try store.setSyncOpState(context: context, seqs: rows.map(\.seq), state: "pending")
         let retried = try store.syncOps(context: context)
-        XCTAssertEqual(retried.map(\.state), ["pending", "dropped"])
+        XCTAssertEqual(retried.map(\.state), ["pending", "pending", "dropped"])
         XCTAssertNil(retried[0].result)
-        XCTAssertNotNil(retried[1].result)
+        XCTAssertNil(retried[1].result)
+        XCTAssertNotNil(retried[2].result)
     }
 
     func testQueueSurvivesReopeningAndFinishingACaptureRemovesItsOps() throws {

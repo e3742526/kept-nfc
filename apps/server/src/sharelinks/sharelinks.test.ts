@@ -17,8 +17,10 @@ import {
   own,
   place,
 } from '../../test/things.js';
+import { limiterKey } from '../auth/sign-in-limiter.js';
 import { createLogger } from '../http/logger.js';
 import { derivativeKey } from '../storage/blob-store.js';
+import { shareTokenHash } from './service.js';
 
 // Read-only share links through the front door: made by a location's owner or admin, shown once and
 // stored as a hash; the public page shows the public-field whitelist and nothing else, for the box,
@@ -442,7 +444,8 @@ describe('GET /api/v1/shared/:token', () => {
     const alfred = await person(t, db, 'alfred');
     const h = await household(bruce);
     await join(db, h.home.id, alfred.userId, 'admin');
-    const unknown = await open('A'.repeat(43));
+    const unknownToken = 'A'.repeat(43);
+    const unknown = await open(unknownToken);
     expect(unknown.statusCode).toBe(404);
     expect((await open('short')).statusCode).toBe(404);
 
@@ -457,6 +460,18 @@ describe('GET /api/v1/shared/:token', () => {
     const gone = await open(expired.token);
     expect(gone.statusCode).toBe(404);
     expect(gone.body).toBe(unknown.body);
+    const revoked = await share(bruce, h.home, { placeId: h.garage });
+    await own(db, 'UPDATE public.share_links SET revoked_at = now() WHERE id = $1', [
+      revoked.link.id,
+    ]);
+    expect((await open(revoked.token)).body).toBe(unknown.body);
+    const keys = [unknownToken, expired.token, revoked.token].map((token) =>
+      limiterKey('share-link', shareTokenHash(token)),
+    );
+    const counters = await own(db, 'SELECT key FROM auth.sign_in_failures WHERE key = ANY($1)', [
+      keys,
+    ]);
+    expect(counters).toEqual([]);
 
     // Its creator no longer administers the location: stopped, and back if they do again.
     const byAlfred = await share(alfred, h.home, { placeId: h.garage });
@@ -489,6 +504,11 @@ describe('GET /api/v1/shared/:token', () => {
     const banned = await share(bruce, h.home, { placeId: h.garage });
     await own(db, 'UPDATE auth."user" SET banned = true WHERE id = $1', [bruce.userId]);
     expect((await open(banned.token)).statusCode).toBe(404);
+    expect(
+      await own(db, 'SELECT key FROM auth.sign_in_failures WHERE key = $1', [
+        limiterKey('share-link', shareTokenHash(banned.token)),
+      ]),
+    ).toEqual([]);
   });
 
   it('counts a view per opening, and allows 60 a minute per link', async () => {

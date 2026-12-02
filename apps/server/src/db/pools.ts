@@ -72,6 +72,8 @@ export function createPools(env: PoolEnv, opts: PoolOptions = {}): Pools {
       application_name: `kept-${name}`,
       options: CONNECTION_OPTIONS,
       max: opts.max ?? 10,
+      // Also bounds time spent waiting for a checked-out connection when the pool is full.
+      connectionTimeoutMillis: 5_000,
       ...(name === 'app' ? APP_TIMEOUTS : {}),
     });
     reportConnectionLoss(pool, (err, inUse) => opts.onError?.(err, name, inUse));

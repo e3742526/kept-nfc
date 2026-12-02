@@ -132,6 +132,8 @@ export type DropReason = (typeof DROP_REASONS)[number];
 export const SYNC_LIMITS = Object.freeze({
   /** Ops per `POST /sync/ops`. */
   opsPerBatch: 50,
+  /** UTF-8 JSON bytes per `POST /sync/ops`, including the envelope. */
+  opsBodyBytes: 1024 * 1024,
   /** Things per `move` op. */
   moveThings: 200,
   /** Snapshot page size: default and maximum. */

@@ -1,6 +1,6 @@
 ---
 title: Import and export
-description: Bring things in from a spreadsheet, Homebox or another Kept, and take a location out as a full export with a copy you can read without Kept.
+description: Bring things in from a spreadsheet, Homebox or another Kept, and take a location out as an inventory export with a copy you can read without Kept.
 ---
 
 Imports and exports live in **Settings → Import** and **Settings → Export**. Both are for a
@@ -276,6 +276,10 @@ made.
 ### Exports and backups
 
 An export is something you take away: one location, readable anywhere, importable into any Kept.
+Location ZIPs leave out purchase projects, open and completed wishes, and the links that share
+wishes across projects. Recorded purchases can still be included. If you delete a location, its
+project purchase lists remain available through location restore for 30 days, then are purged.
+
 The server's own nightly backup is separate and covers the whole instance; it also holds a readable
 copy of every location ([backups](/admin/backups/)). Deleting a location offers **Export first**.
 

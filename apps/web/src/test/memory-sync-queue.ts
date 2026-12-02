@@ -4,7 +4,7 @@
 // capture's ops are released only while none is sent or applied; finishing a capture removes them.
 import type { PlatformSyncQueue } from '@/native/adapters';
 import type { SyncOpRow } from '@/native/bridge';
-import { LOCAL_INVALID_REQUEST } from '@/offline/send-queue';
+import { LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
 
 const ANSWERED = new Set(['applied', 'needs_review', 'dropped']);
 const UNSENT = new Set(['pending', 'blocked']);
@@ -50,6 +50,12 @@ export function memorySyncQueue() {
     async list(conn) {
       return rowsOf(conn.id).map(copy);
     },
+    async markSent(conn, seqs) {
+      await queue.setState(conn, seqs, 'sent');
+      return rowsOf(conn.id)
+        .filter((row) => seqs.includes(row.seq) && row.state === 'sent')
+        .map(copy);
+    },
     async setState(conn, seqs, state) {
       if (ANSWERED.has(state)) throw new Error('invalid');
       for (const row of rowsOf(conn.id)) {
@@ -58,7 +64,7 @@ export function memorySyncQueue() {
           state === 'pending' &&
           row.state === 'dropped' &&
           row.result &&
-          JSON.parse(row.result).reason === LOCAL_INVALID_REQUEST;
+          [LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE].includes(JSON.parse(row.result).reason);
         if (!ANSWERED.has(row.state) || localRefusal) {
           row.state = state;
           delete row.result;

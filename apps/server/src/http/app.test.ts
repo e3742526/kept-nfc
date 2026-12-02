@@ -6,8 +6,8 @@ import { isV7 } from '@kept/shared';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { testDb } from '../../test/db.js';
-import type { Pools } from '../db/pools.js';
+import { testDb, withSuperuser } from '../../test/db.js';
+import { type Pools, reportConnectionLoss } from '../db/pools.js';
 import type { BlobStore, FileStorage } from '../storage/blob-store.js';
 import { S3BlobStore } from '../storage/s3.js';
 import type { UrlSigner } from '../storage/signed-url.js';
@@ -428,6 +428,33 @@ describe('health', () => {
     } finally {
       await broken.close();
       await dead.end();
+    }
+  });
+
+  it('reconnects after PostgreSQL terminates a readiness pool backend', async () => {
+    const auth = new pg.Pool({ connectionString: db.urls.auth, max: 1 });
+    const crashed = Promise.withResolvers<void>();
+    reportConnectionLoss(auth, () => crashed.resolve());
+    const withAuth = await buildApp({
+      env: { KEPT_PUBLIC_URL: 'http://kept.test' },
+      pools: { ...pools, auth },
+    });
+    try {
+      expect((await withAuth.inject('/readyz')).statusCode).toBe(200);
+      const {
+        rows: [backend],
+      } = await auth.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      if (!backend) throw new Error('Expected a fixture backend');
+      await withSuperuser((client) =>
+        client.query('SELECT pg_terminate_backend($1)', [backend.pid]),
+      );
+      await crashed.promise;
+      expect((await withAuth.inject('/readyz')).statusCode).toBe(200);
+      const followup = await auth.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      expect(followup.rows[0]?.pid).not.toBe(backend.pid);
+    } finally {
+      await withAuth.close();
+      await auth.end();
     }
   });
 

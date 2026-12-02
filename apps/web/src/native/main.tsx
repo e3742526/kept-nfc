@@ -1179,6 +1179,8 @@ export function Inventory({
           return t`This record changed while you were editing. Close and reopen it to see the latest version.`;
         case 'unsupported_media_type':
           return t`An attached file format is not supported by SheepKeep.`;
+        case 'local_request_too_large':
+          return t`This change exceeds the server’s sync limit. It is still saved on this iPhone.`;
         case 'payload_too_large':
           return t`An attached file exceeds the server upload limit.`;
         case 'checksum_mismatch':

@@ -23,8 +23,13 @@ import {
 } from '@kept/shared';
 import { capturePaths } from '@/api/capture/paths';
 import { ApiError } from '@/api/client';
-import { LOCAL_INVALID_REQUEST, type SendStore, sendQueue } from '@/offline/send-queue';
-import type { QueueEntry, QueueState } from '@/offline/store';
+import {
+  LOCAL_INVALID_REQUEST,
+  LOCAL_REQUEST_TOO_LARGE,
+  type SendStore,
+  sendQueue,
+} from '@/offline/send-queue';
+import { type QueueEntry, type QueueState, UNANSWERED } from '@/offline/store';
 import type { PlatformAdapters } from './adapters';
 import type { Connection, SyncOpRow } from './bridge';
 
@@ -66,6 +71,20 @@ export class NativeSyncQueue implements SendStore {
 
   async entries(): Promise<QueueEntry[]> {
     return (await this.rows.list(this.connection)).map(toEntry);
+  }
+
+  async sendSnapshot() {
+    const rows = await this.rows.list(this.connection);
+    return {
+      entries: rows.filter((row) => UNANSWERED.has(row.state as QueueState)).map(toEntry),
+      droppedKeys: new Set(
+        rows.filter((row) => row.state === 'dropped').map((row) => row.idempotencyKey),
+      ),
+    };
+  }
+
+  async hasEntry(seq: number) {
+    return (await this.rows.list(this.connection)).some((row) => row.seq === seq);
   }
 
   /** The queued ops of one capture, by idempotency key. */
@@ -118,13 +137,16 @@ export class NativeSyncQueue implements SendStore {
     if (blocked.length) await this.setState(blocked, 'pending');
   }
 
-  /** A manual Retry can replay a schema refusal that never entered the server's ledger. */
+  /** A manual Retry can replay request refusals that never entered the server's ledger. */
   async retryLocalRefusals(capture: string): Promise<void> {
     const entries = await this.ofCapture(capture);
     await this.setState(
       [...entries.values()]
         .filter(
-          (entry) => entry.state === 'dropped' && entry.result?.reason === LOCAL_INVALID_REQUEST,
+          (entry) =>
+            entry.state === 'dropped' &&
+            (entry.result?.reason === LOCAL_INVALID_REQUEST ||
+              entry.result?.reason === LOCAL_REQUEST_TOO_LARGE),
         )
         .map((entry) => entry.seq),
       'pending',

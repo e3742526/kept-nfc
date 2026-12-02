@@ -149,7 +149,7 @@ extension Outbox {
                       AND (state NOT IN ('applied', 'needs_review', 'dropped')
                         OR (? = 'pending' AND state = 'dropped'
                           AND CASE WHEN json_valid(result)
-                            THEN json_extract(result, '$.reason') = 'local_invalid_request' ELSE 0 END))
+                            THEN json_extract(result, '$.reason') IN ('local_invalid_request', 'local_request_too_large') ELSE 0 END))
                     """, [next.rawValue, context, String(seq), next.rawValue])
             }
         }

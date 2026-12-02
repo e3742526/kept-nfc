@@ -50,6 +50,50 @@ describe('BOM matching', () => {
     expect(result.map(({ status }) => status)).toEqual(['covered', 'covered']);
   });
 
+  it('reallocates fractional stock when an identifier overlaps a narrower name, in either row order', () => {
+    const lines = [
+      { partNumber: 'M-1', quantity: 0.75 },
+      { description: 'Shared fastener', quantity: 1.5 },
+    ];
+    const stock = [
+      item('shared', 'Shared fastener', { model: 'M-1', quantity: 1.5 }),
+      item('workshop', 'Workshop fastener', { model: 'M-1', quantity: 0.75 }),
+    ];
+    for (const order of [lines, [...lines].reverse()]) {
+      expect(matchBom(order, stock).map(({ status }) => status)).toEqual(['covered', 'covered']);
+    }
+  });
+
+  it('can shift prior allocations along more than one overlapping match', () => {
+    const result = matchBom(
+      [
+        { partNumber: 'A', quantity: 1 },
+        { partNumber: 'B', quantity: 1 },
+        { description: 'Narrow', quantity: 1 },
+      ],
+      [
+        item('1', 'Narrow', { model: 'A' }),
+        item('2', 'Other', { model: null, barcode: 'A', shortCode: 'B' }),
+        item('3', 'Spare', { model: 'B' }),
+      ],
+    );
+    expect(result.map(({ status }) => status)).toEqual(['covered', 'covered', 'covered']);
+  });
+
+  it('labels a fuzzy result when the posting-list budget is exhausted and still resolves exact stock', () => {
+    const stock = Array.from({ length: 5 }, (_, i) => item(String(i), 'Common red steel screw'));
+    const [limited, exact] = matchBom(
+      [
+        { description: 'Common red steel bolt', quantity: 1 },
+        { description: 'Common red steel screw', quantity: 1 },
+      ],
+      stock,
+      { fuzzyBudget: 10 },
+    );
+    expect(limited).toMatchObject({ status: 'review', shortage: null, limited: true });
+    expect(exact).toMatchObject({ status: 'covered' });
+  });
+
   it('recognizes barcodes and short IDs without dropping leading zeros or punctuation', () => {
     const result = matchBom(
       [

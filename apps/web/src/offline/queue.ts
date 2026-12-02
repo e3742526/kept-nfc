@@ -28,49 +28,50 @@ import {
   type FileClass,
   PAYLOAD_VERSION,
   PayloadVersionError,
-  SYNC_LIMITS,
   UPGRADERS,
   type UpgraderTable,
   upgradePayload,
 } from '@kept/shared';
-import type { QueueEntry, QueueState } from './store';
-
-/** What the engine may send now, and what it must drop without sending. */
-export type Batch = {
-  /** In queue order, at most `SYNC_LIMITS.opsPerBatch`. */
-  send: QueueEntry[];
-  /** Entries whose `dependsOn` parent was dropped on this phone (never reached the server). */
-  parentDropped: QueueEntry[];
-};
+import type { QueueEntry } from './store';
 
 /**
- * The next batch: the longest run of unanswered, unblocked entries, in order, whose files are all
- * uploaded. `stateOf` answers for any idempotency key in the local queue (parents included).
+ * Scan the ordered, unanswered snapshot from its last finished position. An unready or blocked
+ * entry is left for the caller to check, since it may have been removed while an earlier batch
+ * was in flight.
  */
 export function nextBatch(
   entries: readonly QueueEntry[],
+  start: number,
   filesReady: (seq: number) => boolean,
-  stateOf: (idempotencyKey: string) => QueueState | undefined,
-  max: number = SYNC_LIMITS.opsPerBatch,
-): Batch {
+  droppedKeys: ReadonlySet<string>,
+  max: number,
+  fits: (entry: QueueEntry) => boolean,
+) {
   const send: QueueEntry[] = [];
   const parentDropped: QueueEntry[] = [];
   const droppedHere = new Set<string>();
-  for (const e of [...entries].sort((a, b) => a.seq - b.seq)) {
-    if (e.state === 'blocked') break; // a refused batch holds everything after it (D148)
-    if (e.state !== 'pending' && e.state !== 'uploading' && e.state !== 'sent') continue;
+  let end = start;
+  for (; end < entries.length; end++) {
+    const e = entries[end];
+    if (!e || e.state === 'blocked') break;
+    if (droppedKeys.has(e.idempotencyKey)) continue;
     const parents = e.dependsOn ?? [];
-    if (parents.some((k) => droppedHere.has(k) || stateOf(k) === 'dropped')) {
-      // The server would answer `parent_dropped` only for a parent it saw; this one it never did.
+    if (parents.some((key) => droppedHere.has(key) || droppedKeys.has(key))) {
+      // The server can report parent_dropped only for a parent in its ledger.
       parentDropped.push(e);
       droppedHere.add(e.idempotencyKey);
       continue;
     }
     if (!filesReady(e.seq)) break;
+    // Include a lone oversized entry so the sender can preserve it with a recovery notice.
+    if (!fits(e) && send.length) break;
     send.push(e);
-    if (send.length >= max) break;
+    if (send.length >= max) {
+      end++;
+      break;
+    }
   }
-  return { send, parentDropped };
+  return { send, parentDropped, end };
 }
 
 /**

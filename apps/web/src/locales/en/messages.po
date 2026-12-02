@@ -2735,8 +2735,8 @@ msgid "<0>{name}</0> is yours alone: it has no members, invites or share links. 
 msgstr "<0>{name}</0> is yours alone: it has no members, invites or share links. Move a thing into a shared home when it becomes shared."
 
 #: src/components/export/delete-location-sheet.tsx
-msgid "<0>{name}</0> stays restorable for 30 days, then it's gone with its files."
-msgstr "<0>{name}</0> stays restorable for 30 days, then it's gone with its files."
+msgid "<0>{name}</0> stays restorable for 30 days. After that, SheepKeep permanently deletes it, including its project purchase lists."
+msgstr "<0>{name}</0> stays restorable for 30 days. After that, SheepKeep permanently deletes it, including its project purchase lists."
 
 #: src/routes/oauth/consent.tsx
 msgid "<0>{name}</0> wants to use your SheepKeep"
@@ -3018,10 +3018,6 @@ msgstr "A computer: the camera icon in the address bar, then Allow."
 #: src/components/registries/registry-page.tsx
 msgid "A contact, without a SheepKeep account"
 msgstr "A contact, without a SheepKeep account"
-
-#: src/components/export/export-first.tsx
-msgid "A copy of everything in <0>{name}</0>, its files and a readable copy, before it goes."
-msgstr "A copy of everything in <0>{name}</0>, its files and a readable copy, before it goes."
 
 #: src/components/things/action-menu.tsx
 msgid "A copy without the serial or purchase."
@@ -10442,6 +10438,10 @@ msgstr "Discard {count} drafts?"
 msgid "Discard {display}?"
 msgstr "Discard {display}?"
 
+#: src/components/sync-status.tsx
+msgid "Discard change"
+msgstr "Discard change"
+
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
 #: src/native/item-report.tsx
@@ -10465,6 +10465,10 @@ msgstr "Discard my change"
 #: src/components/inbox/keymap.ts
 msgid "Discard or dismiss"
 msgstr "Discard or dismiss"
+
+#: src/components/sync-status.tsx
+msgid "Discard the saved change?"
+msgstr "Discard the saved change?"
 
 #: src/components/inbox/room-review.tsx
 msgid "Discard these photos?"
@@ -10781,6 +10785,10 @@ msgstr "Download recovery kit"
 #: src/components/export/export-list.tsx
 msgid "Download the export of {name}"
 msgstr "Download the export of {name}"
+
+#: src/components/export/export-first.tsx
+msgid "Download the inventory and files for <0>{name}</0>, with a copy you can read without SheepKeep."
+msgstr "Download the inventory and files for <0>{name}</0>, with a copy you can read without SheepKeep."
 
 #: src/components/ops/kit-download.tsx
 msgid "Download the recovery kit"
@@ -23622,6 +23630,10 @@ msgstr "Project"
 msgid "Project name"
 msgstr "Project name"
 
+#: src/components/export/purchase-list-export-warning.tsx
+msgid "Project purchase lists stay on this server. The ZIP leaves out open and completed wishes and their links across projects."
+msgstr "Project purchase lists stay on this server. The ZIP leaves out open and completed wishes and their links across projects."
+
 #: src/components/purchase-lists/forms.tsx
 msgid "Projects"
 msgstr "Projects"
@@ -31606,6 +31618,14 @@ msgstr "This can't be undone."
 msgid "This cannot be undone. Archive them instead to keep them."
 msgstr "This cannot be undone. Archive them instead to keep them."
 
+#: src/components/sync-status.tsx
+msgid "This change exceeds the server’s sync limit. A copy is saved on this device."
+msgstr "This change exceeds the server’s sync limit. A copy is saved on this device."
+
+#: src/native/main.tsx
+msgid "This change exceeds the server’s sync limit. It is still saved on this iPhone."
+msgstr "This change exceeds the server’s sync limit. It is still saved on this iPhone."
+
 #: src/components/page.tsx
 msgid "This changed since you opened it. Reload and try again."
 msgstr "This changed since you opened it. Reload and try again."
@@ -32441,6 +32461,10 @@ msgstr "Too many attempts. Try again in {wait} seconds."
 #: src/routes/signin/two-factor.tsx
 msgid "Too many attempts. Wait a minute and try again."
 msgstr "Too many attempts. Wait a minute and try again."
+
+#: src/components/bom/screen.tsx
+msgid "Too many possible matches to check. Try a part number or a more specific description."
+msgstr "Too many possible matches to check. Try a part number or a more specific description."
 
 #: src/components/ops/status-tiles.tsx
 msgid "Too many requests came from this server's address. SheepKeep asks again tomorrow."
@@ -35775,6 +35799,10 @@ msgstr "Include identifying details and where or when you last saw it."
 #: src/native/item-report.tsx
 msgid "Item name or short description"
 msgstr "Item name or short description"
+
+#: src/components/sync-status.tsx
+msgid "Recover change"
+msgstr "Recover change"
 
 msgid "Recover files"
 msgstr "Recover files"

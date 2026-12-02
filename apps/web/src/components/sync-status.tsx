@@ -29,6 +29,7 @@ import { downloadsWork, saveFile, shareFiles } from '@/lib/files';
 import { formatLocale, usePrefs } from '@/lib/prefs';
 import { asOfTime } from '@/offline/as-of';
 import { useOffline, useSyncStatus } from '@/offline/provider';
+import { LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
 import type { SyncNotice } from '@/offline/store';
 
 /** Notices spelled out one by one; more than this and the rest are counted. */
@@ -46,19 +47,27 @@ function RecoveryActions({
   const confirm = useConfirm();
   const [files, setFiles] = useState<File[]>([]);
   const download = downloadsWork();
+  const oversized = notice.result?.reason === LOCAL_REQUEST_TOO_LARGE;
   const recover = async () => {
     try {
       const originals = (await offline?.engine.noticeFiles(notice.id)) ?? [];
-      setFiles(
-        originals
-          .filter((file) => file.kind === 'original')
-          .map(
-            ({ id, blob }, index) =>
-              new File([blob], originalName(id, blob.type, `file-${index + 1}`), {
-                type: blob.type,
-              }),
-          ),
-      );
+      const recovered = originals
+        .filter((file) => file.kind === 'original')
+        .map(
+          ({ id, blob }, index) =>
+            new File([blob], originalName(id, blob.type, `file-${index + 1}`), {
+              type: blob.type,
+            }),
+        );
+      const change = oversized ? await offline?.engine.oversizedNoticeItem(notice.id) : undefined;
+      if (change) {
+        recovered.unshift(
+          new File([JSON.stringify(change, null, 2)], 'sync-change.json', {
+            type: 'application/json',
+          }),
+        );
+      }
+      setFiles(recovered);
     } catch {
       toast({ title: t`Couldn't get the file ready. Try again.`, tone: 'danger' });
     }
@@ -66,9 +75,9 @@ function RecoveryActions({
   const discard = async () => {
     if (
       await confirm({
-        title: t`Discard the files on this device?`,
+        title: oversized ? t`Discard the saved change?` : t`Discard the files on this device?`,
         body: t`Save a copy first if you want to keep them.`,
-        confirmLabel: t`Discard files`,
+        confirmLabel: oversized ? t`Discard change` : t`Discard files`,
         destructive: true,
       })
     )
@@ -77,10 +86,10 @@ function RecoveryActions({
   const link = 'font-semibold underline underline-offset-2';
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <Trans>Files are still on this device.</Trans>
+      {!oversized && <Trans>Files are still on this device.</Trans>}
       {files.length === 0 ? (
         <AriaButton className={link} onPress={() => void recover()}>
-          <Trans>Recover files</Trans>
+          {oversized ? t`Recover change` : t`Recover files`}
         </AriaButton>
       ) : (
         files.map((file) => (
@@ -101,7 +110,7 @@ function RecoveryActions({
         ))
       )}
       <AriaButton className={link} onPress={() => void discard()}>
-        <Trans>Discard files</Trans>
+        {oversized ? t`Discard change` : t`Discard files`}
       </AriaButton>
     </span>
   );
@@ -119,7 +128,10 @@ function ChangeNotice({
   const n = notice.result?.notice;
   const name = n?.name;
   const by = n?.by.displayName;
-  const text = !n ? (
+  const oversized = notice.result?.reason === LOCAL_REQUEST_TOO_LARGE;
+  const text = oversized ? (
+    t`This change exceeds the server’s sync limit. A copy is saved on this device.`
+  ) : !n ? (
     notice.kind === 'needs_review' ? (
       t`A synced change needs review.`
     ) : (
@@ -152,7 +164,7 @@ function ChangeNotice({
           </Link>
         )}
       </span>
-      {notice.hasLocalFiles ? (
+      {notice.hasLocalFiles || oversized ? (
         <RecoveryActions notice={notice} dismiss={() => onDismiss(true)} />
       ) : (
         <AriaButton

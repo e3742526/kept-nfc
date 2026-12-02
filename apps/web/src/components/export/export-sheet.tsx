@@ -32,6 +32,7 @@ import { useMyDataLocation, usePersonalName } from '@/lib/personal-name';
 import { type Digits, type Locale, usePrefs } from '@/lib/prefs';
 import { useExportErrorText } from './labels';
 import { type Passphrase, PassphraseFields, passphraseReady } from './passphrase-field';
+import { PurchaseListExportWarning } from './purchase-list-export-warning';
 
 export type ExportScopeChoice = { me: true } | { locationId: string };
 
@@ -243,6 +244,8 @@ export function ExportSheet({
               ) : null}
             </div>
           ) : null}
+
+          {!me ? <PurchaseListExportWarning /> : null}
 
           {plainHttp ? (
             <Notice tone="info">

@@ -268,6 +268,13 @@ function ResultRow({
           </span>
         ) : null}
       </div>
+      {row.limited ? (
+        <p className="text-small text-ink-2">
+          <Trans>
+            Too many possible matches to check. Try a part number or a more specific description.
+          </Trans>
+        </p>
+      ) : null}
       {row.candidates.length ? (
         <ul className="grid min-w-0 divide-y divide-line border-t border-line">
           {row.candidates.map((candidate) => (

@@ -18,6 +18,7 @@ import { scopedRead, scopedWrite } from '../http/write.js';
 import { SharedPageSchema, sharedPageOf } from './page.js';
 import {
   createShareLink,
+  isShareLinkActive,
   listShareLinks,
   openSharedPage,
   previewShareLink,
@@ -42,6 +43,12 @@ import {
 // kept.share_link_open() (kept_system's door, 0127) turns the token's hash into the D116
 // whitelist and counts the view; photos leave as five-minute signed URLs, for the things the
 // link shows only. The token is redacted from request logs (http/logger.ts).
+
+// Bound both bursts and sustained work before touching either pool. No key or client IP is
+// stored here. The per-link allowance below is still shared across replicas.
+const PUBLIC_SHARE_BURST = 120;
+const PUBLIC_SHARE_PER_SECOND = 20;
+const PUBLIC_SHARE_IN_FLIGHT = 8;
 
 const IdParams = z.object({ id: z.uuid() });
 const TokenParams = z.object({ token: z.string().min(1).max(200) });
@@ -102,6 +109,9 @@ const redactUrl = (body: unknown) => ({ ...(body as object), url: '' });
 
 export async function shareLinkRoutes(app: KeptApp, deps: InventoryDeps): Promise<void> {
   const { pools } = deps;
+  let available = PUBLIC_SHARE_BURST;
+  let refillAt = performance.now();
+  let active = 0;
 
   app.get(
     '/api/v1/locations/:id/share-links',
@@ -173,24 +183,41 @@ export async function shareLinkRoutes(app: KeptApp, deps: InventoryDeps): Promis
     async (req, reply) => {
       const { token } = req.params;
       if (!SHARE_LINK_TOKEN.test(token)) throw notFound();
-      const hash = shareTokenHash(token);
-      const limit = await reserveInWindow(
-        pools.auth,
-        limiterKey('share-link', hash),
-        SHARE_LINK_VIEWS_PER_MINUTE,
-        60,
+      const now = performance.now();
+      available = Math.min(
+        PUBLIC_SHARE_BURST,
+        available + ((now - refillAt) * PUBLIC_SHARE_PER_SECOND) / 1000,
       );
-      if (!limit.allowed) throw rateLimited(reply, limit.retryAfter);
-      const door = await withSystem(pools.system, (_tx, client) =>
-        openSharedPage(client, hash, req.query.page ?? 0),
-      );
-      if (!door) throw notFound();
-      const page = await sharedPageOf(deps.files, door);
-      reply
-        .header('cache-control', 'no-store')
-        .header('x-robots-tag', 'noindex, nofollow')
-        .header('referrer-policy', 'no-referrer');
-      return page;
+      refillAt = now;
+      if (available < 1 || active >= PUBLIC_SHARE_IN_FLIGHT) throw rateLimited(reply, 1);
+      available--;
+      active++;
+      try {
+        const hash = shareTokenHash(token);
+        const live = await withSystem(pools.system, (_tx, client) =>
+          isShareLinkActive(client, hash),
+        );
+        if (!live) throw notFound();
+        const limit = await reserveInWindow(
+          pools.auth,
+          limiterKey('share-link', hash),
+          SHARE_LINK_VIEWS_PER_MINUTE,
+          60,
+        );
+        if (!limit.allowed) throw rateLimited(reply, limit.retryAfter);
+        const door = await withSystem(pools.system, (_tx, client) =>
+          openSharedPage(client, hash, req.query.page ?? 0),
+        );
+        if (!door) throw notFound();
+        const page = await sharedPageOf(deps.files, door);
+        reply
+          .header('cache-control', 'no-store')
+          .header('x-robots-tag', 'noindex, nofollow')
+          .header('referrer-policy', 'no-referrer');
+        return page;
+      } finally {
+        active--;
+      }
     },
   );
 }

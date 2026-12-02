@@ -222,6 +222,10 @@ export class SyncEngine {
     return this.store.noticeFiles(id);
   }
 
+  oversizedNoticeItem(id: number): Promise<QueueItem | undefined> {
+    return this.store.oversizedNoticeItem(id);
+  }
+
   async dismissNotice(id: number, discardFiles = false): Promise<void> {
     await this.store.dismissNotice(id, discardFiles);
     await this.refresh();

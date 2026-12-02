@@ -363,6 +363,14 @@ export async function previewShareLink(
 }
 
 /** The public page's door (kept_system): the page, or null for any link that doesn't open. */
+export async function isShareLinkActive(client: pg.ClientBase, hash: string): Promise<boolean> {
+  const { rows } = await client.query<{ active: boolean }>(
+    'SELECT kept.share_link_is_active($1) AS active',
+    [hash],
+  );
+  return rows[0]?.active === true;
+}
+
 export async function openSharedPage(
   client: pg.ClientBase,
   tokenHash: string,

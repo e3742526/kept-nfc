@@ -1053,3 +1053,52 @@ it('exports one original shared by a bin and its categorized inventory records',
     expect.objectContaining({ thingId: drill.id, tagId }),
   );
 });
+
+it('exports inventory purchases but leaves the shared and completed project wishes behind', async () => {
+  const location = await createLocation(t, db, ibrahim, 'complete', 'Workshop');
+  const base = `/api/v1/locations/${location.id}`;
+  const projects = [];
+  for (const name of ['Fixture project', 'Shared project']) {
+    projects.push(
+      ok(await call(t, `${base}/purchase-projects`, { as: ibrahim, body: { name } }), 201).id,
+    );
+  }
+  const open = ok(
+    await call(t, `${base}/purchase-wishes`, {
+      as: ibrahim,
+      body: { name: 'Open wish for a clamp', quantity: 1, projectIds: projects },
+    }),
+    201,
+  );
+  const completed = ok(
+    await call(t, `${base}/purchase-wishes`, {
+      as: ibrahim,
+      body: { name: 'Completed wish for a wrench', quantity: 1, projectIds: projects },
+    }),
+    201,
+  );
+  expect(open).toMatchObject({ purchasedOn: null, projectIds: expect.arrayContaining(projects) });
+  const wrench = await createThing(t, ibrahim, location, {
+    name: 'Wrench',
+    purchase: { purchasedOn: '2026-01-02' },
+  });
+  const linked = ok(
+    await call(t, `${base}/purchase-wishes/${completed.id}`, {
+      as: ibrahim,
+      method: 'PATCH',
+      headers: { 'if-match': String(completed.rowVersion) },
+      body: { action: 'link', thingId: wrench.id },
+    }),
+  );
+  expect(linked).toMatchObject({ purchasedOn: '2026-01-02', thing: { id: wrench.id } });
+
+  const { id } = await exported(ibrahim, { scope: { locationId: location.id } });
+  const zip = await zipOf(id);
+  for (const table of ['purchase_projects', 'purchase_wishes', 'purchase_wish_projects']) {
+    expect(zip.has(`data/${table}.ndjson`)).toBe(false);
+  }
+  expect(lines(zip, 'data/things.ndjson')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: wrench.id })]),
+  );
+  expect(lines(zip, 'data/purchases.ndjson')).toHaveLength(1);
+});

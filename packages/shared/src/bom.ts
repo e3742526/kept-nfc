@@ -3,6 +3,8 @@ import { normalize } from './normalize.js';
 
 export const BOM_MAX_LINES = 200;
 export const BOM_MAX_PASTE = 100_000;
+const FUZZY_POSTING_BUDGET = 150_000;
+const PREVIEW_SIZE = 5;
 
 const UNIT_SCALE = 1000; // Thing quantities are stored to three decimal places.
 const units = (quantity: number) => Math.round(quantity * UNIT_SCALE);
@@ -38,6 +40,7 @@ const resultFields = {
   available: z.number(),
   shortage: z.number().nullable(),
   matchCount: z.number().int(),
+  limited: z.literal(true).optional(),
 };
 
 export const BomCheckResult = z.object({
@@ -87,13 +90,6 @@ function wordsOf(text: string): Words {
   return { tokens, specs };
 }
 
-function similarity(a: Words, b: Words): number {
-  if (a.specs && b.specs && a.specs !== b.specs) return 0;
-  let shared = 0;
-  for (const word of a.tokens) if (b.tokens.has(word)) shared += 1;
-  return shared >= 2 ? shared / (a.tokens.size + b.tokens.size - shared) : 0;
-}
-
 function addToIndex<T>(index: Map<string, Set<T>>, value: string, item: T) {
   if (!value) return;
   const items = index.get(value);
@@ -101,7 +97,7 @@ function addToIndex<T>(index: Map<string, Set<T>>, value: string, item: T) {
   else index.set(value, new Set([item]));
 }
 
-function itemIndex<T extends BomInventoryItem>(inventory: T[]) {
+function itemIndex<T extends BomInventoryItem>(inventory: T[], fuzzyBudget: number) {
   const identifiers = new Map<string, Set<T>>();
   const names = new Map<string, Set<T>>();
   const aliases = new Map<string, Set<T>>();
@@ -124,18 +120,34 @@ function itemIndex<T extends BomInventoryItem>(inventory: T[]) {
     identifiers,
     names,
     aliases,
-    similar(description: string): T[] {
+    similar(description: string) {
       const query = wordsOf(description);
-      if (query.tokens.size < 2) return [];
-      const possible = new Set<T>();
-      for (const term of query.tokens) {
-        for (const item of tokens.get(term) ?? []) possible.add(item);
+      const postings = [...query.tokens].map((term) => tokens.get(term));
+      const cost = postings.reduce((sum, items) => sum + (items?.size ?? 0), 0);
+      if (postings.filter(Boolean).length < 2) return { items: [], count: 0 };
+      if (cost > fuzzyBudget) return { items: [], count: 0, limited: true as const };
+      fuzzyBudget -= cost;
+      const hits = new Map<T, number>();
+      for (const posting of postings) {
+        for (const item of posting ?? []) hits.set(item, (hits.get(item) ?? 0) + 1);
       }
-      return [...possible]
-        .map((item) => ({ item, score: similarity(query, words.get(item) as Words) }))
-        .filter(({ score }) => score >= 2 / 3)
-        .sort((a, b) => b.score - a.score || compareStock(a.item, b.item))
-        .map(({ item }) => item);
+      const preview: { item: T; score: number }[] = [];
+      let count = 0;
+      for (const [item, hitsForItem] of hits) {
+        if (hitsForItem < 2) continue;
+        const itemWords = words.get(item);
+        if (!itemWords || (query.specs && itemWords.specs && query.specs !== itemWords.specs))
+          continue;
+        const score = hitsForItem / (query.tokens.size + itemWords.tokens.size - hitsForItem);
+        if (score < 2 / 3) continue;
+        count++;
+        addPreview(
+          preview,
+          { item, score },
+          (a, b) => b.score - a.score || compareStock(a.item, b.item),
+        );
+      }
+      return { items: preview.map(({ item }) => item), count };
     },
   };
 }
@@ -148,82 +160,200 @@ function distinctValues<T extends BomInventoryItem>(items: T[], field: 'model' |
   return new Set(items.map((item) => normalize(item[field] ?? '')).filter(Boolean)).size;
 }
 
+function addPreview<T>(preview: T[], item: T, compare: (a: T, b: T) => number) {
+  const at = preview.findIndex((other) => compare(item, other) < 0);
+  if (at > -1) preview.splice(at, 0, item);
+  else if (preview.length < PREVIEW_SIZE) preview.push(item);
+  if (preview.length > PREVIEW_SIZE) preview.pop();
+}
+
+type Match<T> = { items: T[]; reason: Reason; exact: boolean; count: number; limited?: true };
+
 function findMatch<T extends BomInventoryItem>(
   index: ReturnType<typeof itemIndex<T>>,
-  line: BomLine,
-) {
-  const partNumber = normalize(line.partNumber ?? '');
-  const description = normalize(line.description ?? '');
+  partNumber: string,
+  description: string,
+  cache: Map<string, Match<T>>,
+): Match<T> {
   const key = partNumber || description;
+  const searchName = description || partNumber;
   const identifiers = index.identifiers.get(key);
+  const names = index.names.get(searchName);
+  const aliases = index.aliases.get(searchName);
+  const cacheKey = identifiers
+    ? `identifier:${key}`
+    : names
+      ? `name:${Boolean(partNumber)}:${searchName}`
+      : `search:${searchName}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
+
+  let match: Match<T>;
   if (identifiers) {
     const items = [...identifiers].sort(compareStock);
-    return { items, reason: 'identifier' as const, exact: distinctValues(items, 'model') <= 1 };
-  }
-
-  const searchName = description || partNumber;
-  const names = index.names.get(searchName);
-  if (names) {
+    match = {
+      items,
+      count: items.length,
+      reason: 'identifier',
+      exact: distinctValues(items, 'model') <= 1,
+    };
+  } else if (names) {
     const items = [...names].sort(compareStock);
     const exact =
       !partNumber && distinctValues(items, 'model') <= 1 && distinctValues(items, 'barcode') <= 1;
-    return { items, reason: 'name' as const, exact };
+    match = { items, count: items.length, reason: 'name', exact };
+  } else if (aliases) {
+    match = {
+      items: [...aliases].sort(compareStock),
+      count: aliases.size,
+      reason: 'alias',
+      exact: false,
+    };
+  } else {
+    match = { ...index.similar(searchName), reason: 'similar', exact: false };
   }
-
-  const aliases = index.aliases.get(searchName);
-  if (aliases)
-    return { items: [...aliases].sort(compareStock), reason: 'alias' as const, exact: false };
-  return { items: index.similar(searchName), reason: 'similar' as const, exact: false };
+  cache.set(cacheKey, match);
+  return match;
 }
 
-/** Allocate each inventory quantity once. Exact identifiers take precedence over exact names. */
+type Allocation<T> = { items: T[]; used: Map<T, number> };
+
+function stockAllocator<T extends BomInventoryItem>(inventory: T[]) {
+  const free = new Map(inventory.map((item) => [item, units(item.quantity)]));
+  const owners = new Map<T, Set<Allocation<T>>>();
+  const stock = (item: T) => free.get(item) ?? 0;
+
+  function assign(row: Allocation<T>, item: T, amount: number) {
+    free.set(item, stock(item) - amount);
+    const used = (row.used.get(item) ?? 0) + amount;
+    if (used === 0) {
+      row.used.delete(item);
+      owners.get(item)?.delete(row);
+    } else {
+      row.used.set(item, used);
+      const rows = owners.get(item);
+      if (rows) rows.add(row);
+      else owners.set(item, new Set([row]));
+    }
+  }
+
+  // A shortage can use spare stock indirectly. Follow assigned bins back through prior rows,
+  // then rotate the allocations along that path without reducing any earlier row's total.
+  function moveToSpare(root: Allocation<T>, need: number) {
+    const reached = new Set<T>();
+    const from = new Map<Allocation<T>, { item: T; row: Allocation<T> }>();
+    const queue = [{ row: root, capacity: need }];
+    const visitedSets = new Set<T[]>();
+    for (const { row, capacity } of queue) {
+      if (visitedSets.has(row.items)) continue;
+      visitedSets.add(row.items);
+      for (const item of row.items) {
+        if (reached.has(item)) continue;
+        reached.add(item);
+        const qty = Math.min(capacity, stock(item));
+        if (qty > 0) {
+          let current = item;
+          let owner = row;
+          for (;;) {
+            const previous = from.get(owner);
+            if (previous) assign(owner, previous.item, -qty);
+            assign(owner, current, qty);
+            if (!previous) return qty;
+            current = previous.item;
+            owner = previous.row;
+          }
+        }
+        for (const previous of owners.get(item) ?? []) {
+          if (previous === root || from.has(previous)) continue;
+          const available = Math.min(capacity, previous.used.get(item) ?? 0);
+          from.set(previous, { item, row });
+          queue.push({ row: previous, capacity: available });
+        }
+      }
+    }
+    return 0;
+  }
+
+  return (items: T[], required: number) => {
+    const row: Allocation<T> = { items, used: new Map() };
+    let needed = required;
+    for (const item of [...items].sort((a, b) => stock(b) - stock(a))) {
+      const qty = Math.min(needed, stock(item));
+      if (qty > 0) assign(row, item, qty);
+      needed -= qty;
+      if (needed === 0) break;
+    }
+    while (needed > 0) {
+      const moved = moveToSpare(row, needed);
+      if (!moved) break;
+      needed -= moved;
+    }
+    return row.used;
+  };
+}
+
+/** Allocate stock once, retaining identifier precedence when total stock is insufficient. */
 export function matchBom<T extends BomInventoryItem>(
   lines: BomLine[],
   inventory: T[],
+  { fuzzyBudget = FUZZY_POSTING_BUDGET } = {},
 ): Result<T>[] {
-  const index = itemIndex(inventory);
-  const work = lines.map((line, indexInBom) => ({
-    line,
-    indexInBom,
-    match: findMatch(index, line),
-  }));
-  const remaining = new Map(inventory.map((item) => [item.id, units(item.quantity)]));
-  const results: Result<T>[] = [];
+  const index = itemIndex(inventory, fuzzyBudget);
+  const cache = new Map<string, Match<T>>();
+  const work = lines.map((line, indexInBom) => {
+    const partNumber = normalize(line.partNumber ?? '');
+    const description = normalize(line.description ?? '');
+    const match = findMatch(index, partNumber, description, cache);
+    return { required: units(line.quantity), indexInBom, match };
+  });
   work.sort(
     (a, b) =>
       Number(b.match.exact) - Number(a.match.exact) ||
       Number(b.match.reason === 'identifier') - Number(a.match.reason === 'identifier') ||
-      a.match.items.length - b.match.items.length,
+      a.match.count - b.match.count,
   );
 
-  for (const { line, indexInBom, match } of work) {
-    const required = units(line.quantity);
+  const allocate = stockAllocator(inventory);
+  const allocations = work.map(({ match, required }) =>
+    match.exact ? allocate(match.items, required) : new Map<T, number>(),
+  );
+  const remaining = new Map(inventory.map((item) => [item, units(item.quantity)]));
+  const results: Result<T>[] = [];
+  for (const [i, { required, indexInBom, match }] of work.entries()) {
+    const assigned = allocations[i] ?? new Map<T, number>();
     let available = 0;
     let needed = required;
     const candidates: Candidate<T>[] = [];
-    // Preserve similarity rank for suggestions. For exact matches, show the bins that can
-    // still fill the request before bins whose stock was counted on earlier rows.
-    if (match.exact) {
-      match.items.sort((a, b) => (remaining.get(b.id) ?? 0) - (remaining.get(a.id) ?? 0));
+    for (const item of match.exact ? match.items : match.items.slice(0, PREVIEW_SIZE)) {
+      const stock = remaining.get(item) ?? 0;
+      const candidate = { item, reason: match.reason, available: stock / UNIT_SCALE };
+      if (match.exact) {
+        addPreview(
+          candidates,
+          candidate,
+          (a, b) =>
+            Number(assigned.has(b.item)) - Number(assigned.has(a.item)) ||
+            b.available - a.available,
+        );
+        const used = assigned.get(item) ?? 0;
+        available += stock;
+        needed -= used;
+        remaining.set(item, stock - used);
+      } else candidates.push(candidate);
     }
-    for (const item of match.items) {
-      const stock = remaining.get(item.id) ?? 0;
-      if (candidates.length < 5) {
-        candidates.push({ item, reason: match.reason, available: stock / UNIT_SCALE });
-      }
-      if (!match.exact) continue;
-      available += stock;
-      const used = Math.min(needed, stock);
-      remaining.set(item.id, stock - used);
-      needed -= used;
-    }
-    const matchCount = match.items.length;
-    const status = match.exact ? (needed ? 'short' : 'covered') : matchCount ? 'review' : 'missing';
+    const status = match.exact
+      ? needed
+        ? 'short'
+        : 'covered'
+      : match.count || match.limited
+        ? 'review'
+        : 'missing';
     results[indexInBom] = {
       status,
       available: available / UNIT_SCALE,
       shortage: status === 'review' ? null : needed / UNIT_SCALE,
-      matchCount,
+      matchCount: match.count,
+      ...(match.limited ? { limited: true } : {}),
       candidates,
     };
   }

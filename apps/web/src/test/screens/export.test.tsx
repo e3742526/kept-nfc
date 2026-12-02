@@ -33,6 +33,11 @@ describe('Settings → Export', () => {
     const { user, mock } = await renderApp('/settings/export');
     await user.click(await screen.findByRole('button', { name: 'Export a location' }));
     const dialog = await screen.findByRole('dialog', { name: 'Export a location' });
+    expect(
+      within(dialog).getByText(
+        'Project purchase lists stay on this server. The ZIP leaves out open and completed wishes and their links across projects.',
+      ),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole('switch', { name: 'Include secrets' }));
     expect(
       within(dialog).getByText(
@@ -176,6 +181,12 @@ describe('deleting a location', () => {
     const { user, mock, router } = await renderApp(`/settings/location/${IDS.garage}/general`);
     await user.click(await screen.findByRole('button', { name: 'Delete Garage…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete Garage?' });
+    expect(
+      within(dialog).getByText(
+        'Project purchase lists stay on this server. The ZIP leaves out open and completed wishes and their links across projects.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/including its project purchase lists/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Export first' }));
     await waitFor(() =>
       expect(

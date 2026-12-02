@@ -44,6 +44,9 @@ export type QueueState =
   | 'dropped'
   | 'blocked';
 
+/** A local recovery result for a request that exceeds the sync body limit. */
+export const LOCAL_REQUEST_TOO_LARGE = 'local_request_too_large';
+
 /** A queued op, as the store keeps it: the item, its order and its state. */
 export type QueueEntry = QueueItem & {
   /** Queue order: ops are sent in this order. */

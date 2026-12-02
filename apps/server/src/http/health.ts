@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import type { PoolClient } from 'pg';
 import { opsGauges } from '../backup/metrics.js';
 import type { Pools } from '../db/pools.js';
 import { unauthenticated } from './errors.js';
@@ -44,23 +45,51 @@ function gauge(name: string, help: string, samples: [string, number][]): string 
 }
 
 const READINESS_TIMEOUT_MS = 2_000;
+const READINESS_RETRY_DELAY_MS = 250;
 
 function readinessProbe(pool: Pools[keyof Pools]) {
   let pending: Promise<boolean> | undefined;
+  let retryAt = 0;
   return () => {
-    // Keep one query outstanding per pool, including after a timed-out response.
     if (pending) return pending;
+    if (performance.now() < retryAt) return Promise.resolve(false);
     pending = new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(resolve, READINESS_TIMEOUT_MS, false);
+      let client: PoolClient | undefined;
+      let expired = false;
+      const timeout = setTimeout(() => {
+        expired = true;
+        retryAt = performance.now() + READINESS_RETRY_DELAY_MS;
+        if (client) {
+          // A statement timeout cannot recover a connection that has stopped delivering replies.
+          // Discard the checked-out connection and allow a new probe after the short cooldown.
+          client.release(true);
+          pending = undefined;
+        }
+        resolve(false);
+      }, READINESS_TIMEOUT_MS);
       void pool
-        .query('SELECT 1')
-        .then(
-          () => resolve(true),
-          () => resolve(false),
-        )
+        .connect()
+        .then(async (connection) => {
+          if (expired) {
+            // Keep at most one checkout waiting until the pool's acquisition deadline.
+            connection.release();
+            return;
+          }
+          client = connection;
+          let healthy = false;
+          try {
+            await connection.query('SELECT 1');
+            healthy = true;
+          } finally {
+            if (!expired) connection.release(healthy ? undefined : true);
+          }
+          resolve(true);
+        })
+        .catch(() => resolve(false))
         .finally(() => {
           clearTimeout(timeout);
-          pending = undefined;
+          // A late query may settle during the next probe, which owns its own pending promise.
+          if (!expired || !client) pending = undefined;
         });
     });
     return pending;
