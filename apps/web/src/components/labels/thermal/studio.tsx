@@ -56,7 +56,7 @@ import {
   ThermalPreview,
 } from './output';
 import { thermalPdf } from './pdf';
-import { Choices, PrintNumber, ThermalSettings } from './settings';
+import { Choices, HandwritingLines, PrintNumber, ThermalSettings } from './settings';
 import {
   batchLabels,
   createPrintManifest,
@@ -107,6 +107,7 @@ export function ThermalStudio({
   nativeOutput,
   bluetooth,
   simplifyBluetooth = false,
+  sheetSettings,
   canManageLabels,
   cachedLabel,
   batch,
@@ -120,6 +121,7 @@ export function ThermalStudio({
   nativeOutput?: NativeThermalOutput | undefined;
   bluetooth?: NiimbotOutput | undefined;
   simplifyBluetooth?: boolean;
+  sheetSettings?: ReactNode;
   canManageLabels?: boolean | undefined;
   cachedLabel?: LabelCellContent | undefined;
   batch?: LabelBatch | undefined;
@@ -178,6 +180,7 @@ export function ThermalStudio({
   const bluetoothSelected = profile.adapter === 'niimbot-b1-pro';
   const bluetoothId = bluetoothSelected ? profile.bluetoothId : undefined;
   const simple = simplifyBluetooth && !!bluetooth && !!bluetoothId;
+  const compactSheet = !!sheetSettings;
   const selectedDocument = selected?.layoutError ? undefined : selected?.doc;
   const bluetoothReady = !!(
     bluetooth &&
@@ -834,67 +837,117 @@ export function ThermalStudio({
     (selected.kind !== 'local' || ['registered', 'pending'].includes(selected.job.registration));
   const queue = selected?.queue;
 
+  const labelMode = newNumbered && (
+    <Choices
+      label={t`Label mode`}
+      value={mode}
+      items={[
+        { id: 'temporary', name: t`Temporary write-in (TMP)` },
+        { id: 'category', name: t`Preprinted category` },
+      ]}
+      change={setMode}
+    />
+  );
+  const quantity = newNumbered && (
+    <PrintNumber
+      label={t`Quantity`}
+      value={count}
+      min={1}
+      max={500}
+      change={(value) => setCount(value ?? 0)}
+    />
+  );
+  const categoryFields = newNumbered && mode === 'category' && (
+    <>
+      <TextField
+        label={t`Category prefix`}
+        value={prefix}
+        onChange={(value) => setPrefix(value.toUpperCase())}
+        inputProps={{ maxLength: 3, autoCapitalize: 'characters' }}
+      />
+      <TextField
+        label={t`Category name`}
+        value={category}
+        onChange={setCategory}
+        inputProps={{ maxLength: 100 }}
+      />
+    </>
+  );
+  const thermalSettings = {
+    unselectedPrinter: !destinationChosen,
+    stock,
+    setStock: (value: string) => {
+      const printer = thermalPrinterOnStock(profile, value);
+      setProfile(printer);
+      setStock(value);
+      setLayout(stocksMatch(value, printer.layout));
+    },
+    layout,
+    setLayout,
+    profile,
+    setProfile,
+    profiles: profiles.filter((entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro'),
+    selectProfile: restore,
+    saveProfile: () =>
+      void run(async () => {
+        ThermalBatchSpecSchema.parse(spec);
+        await remember(
+          savePrinterStock(
+            { ...profile, id: profile.id || crypto.randomUUID(), name: profile.name.trim() },
+            stock,
+            layout,
+          ),
+        );
+      }),
+    options,
+    setOptions,
+  };
   const printerSettings = (label: ReactNode) => (
     <DialogTrigger>
       <Button variant="secondary" isDisabled={busy} className="justify-self-start">
         {label}
       </Button>
       <Modal>
-        <Dialog title={<Trans>Printer settings</Trans>}>
-          <div className="grid gap-4">
-            {bluetooth && (
-              <NiimbotSettings
-                owner={owner}
-                output={bluetooth}
-                selectedProfileId={profile.id}
-                stock={stock}
-                onChange={applyPrinterSettings}
-              />
-            )}
-            <ThermalSettings
-              mode="printer"
-              unselectedPrinter={!destinationChosen}
-              stock={stock}
-              setStock={(value) => {
-                const next = thermalPrinterOnStock(profile, value);
-                setProfile(next);
-                setStock(value);
-                setLayout(stocksMatch(value, next.layout));
-              }}
-              layout={layout}
-              setLayout={setLayout}
-              profile={profile}
-              setProfile={setProfile}
-              profiles={profiles.filter(
-                (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
+        <Dialog
+          title={compactSheet ? <Trans>Select printer</Trans> : <Trans>Printer settings</Trans>}
+        >
+          {({ close }) => (
+            <div className="grid gap-4">
+              {bluetooth && (
+                <NiimbotSettings
+                  owner={owner}
+                  output={bluetooth}
+                  selectedProfileId={profile.id}
+                  stock={stock}
+                  onChange={applyPrinterSettings}
+                />
               )}
-              selectProfile={restore}
-              saveProfile={() =>
-                void run(async () => {
-                  ThermalBatchSpecSchema.parse(spec);
-                  await remember(
-                    savePrinterStock(
-                      {
-                        ...profile,
-                        id: profile.id || crypto.randomUUID(),
-                        name: profile.name.trim(),
-                      },
-                      stock,
-                      layout,
-                    ),
-                  );
-                })
-              }
-              options={options}
-              setOptions={setOptions}
-            />
-          </div>
+              <ThermalSettings
+                {...thermalSettings}
+                mode="printer"
+                simple={compactSheet}
+                temporary={temporary}
+                labelMode={compactSheet ? labelMode : undefined}
+                suggestIcon={compactSheet ? suggestIcon : undefined}
+                advanced={
+                  compactSheet && (
+                    <>
+                      {!drawerContents && contentsField}
+                      {calibrationButton(close)}
+                    </>
+                  )
+                }
+              />
+              {sheetSettings}
+            </div>
+          )}
         </Dialog>
       </Modal>
     </DialogTrigger>
   );
 
-  const History = simple ? 'details' : 'section';
+  const collapsedHistory = simple || compactSheet;
+  const History = collapsedHistory ? 'details' : 'section';
 
   const printRangeControls = (
     <div className="grid gap-2 sm:grid-cols-3">
@@ -955,125 +1008,81 @@ export function ThermalStudio({
     />
   );
 
-  const calibrationButton = (
+  const calibrationButton = (close?: () => void) => (
     <Button
       variant="secondary"
       className="justify-self-start"
       isDisabled={!printerReady || !encode || busy}
-      onPress={() =>
+      onPress={() => {
+        close?.();
         void run(async () => {
           if (!encode) return;
           const render: RenderLabel = (stock, _layout, profile) =>
             calibrationDocument(stock, profile, 'https://example.org/calibration', encode);
           await show({ kind: 'calibration', doc: render(stock, layout, profile) }, render);
-        })
-      }
+        });
+      }}
     >
       <Trans>Prepare calibration print</Trans>
     </Button>
   );
 
+  const previewView = preview?.doc && <ThermalPreview doc={preview.doc} />;
+
   return (
     <div className="grid min-w-0 gap-4">
       {(!simple || !selected) && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
+        <div
+          className={
+            compactSheet ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]'
+          }
+        >
           <div className="grid content-start gap-4">
-            {newNumbered && (
+            {compactSheet ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  {destinationChosen && profile.name && (
+                    <bdi className="font-semibold">{profile.name}</bdi>
+                  )}
+                  {printerSettings(<Trans>Select printer</Trans>)}
+                </div>
+                {categoryFields}
+              </>
+            ) : newNumbered ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Choices
-                  label={t`Label mode`}
-                  value={mode}
-                  items={[
-                    { id: 'temporary', name: t`Temporary write-in (TMP)` },
-                    { id: 'category', name: t`Preprinted category` },
-                  ]}
-                  change={setMode}
-                />
-                <PrintNumber
-                  label={t`Quantity`}
-                  value={count}
-                  min={1}
-                  max={500}
-                  change={(value) => setCount(value ?? 0)}
-                />
-                {mode === 'category' && (
-                  <>
-                    <TextField
-                      label={t`Category prefix`}
-                      value={prefix}
-                      onChange={(value) => setPrefix(value.toUpperCase())}
-                      inputProps={{ maxLength: 3, autoCapitalize: 'characters' }}
-                    />
-                    <TextField
-                      label={t`Category name`}
-                      value={category}
-                      onChange={setCategory}
-                      inputProps={{ maxLength: 100 }}
-                    />
-                  </>
-                )}
+                {labelMode}
+                {quantity}
+                {categoryFields}
               </div>
-            )}
-            {!newNumbered && !simple && (
+            ) : !simple ? (
               <p className="m-0 font-semibold">
                 <Trans>Preprinted inventory or batch reprint</Trans>
               </p>
+            ) : null}
+            {!compactSheet && (
+              <ThermalSettings
+                {...thermalSettings}
+                simple={simple}
+                temporary={temporary}
+                advanced={
+                  simple && (
+                    <>
+                      {!drawerContents && contentsField}
+                      {calibrationButton()}
+                    </>
+                  )
+                }
+                printerSettings={printerSettings(<Trans>Printer settings</Trans>)}
+                suggestIcon={suggestIcon}
+                templateRecord={
+                  templateRecord?.label
+                    ? { kind: templateRecord.kind, label: templateRecord.label }
+                    : undefined
+                }
+                nativeOutput={nativeOutput}
+              />
             )}
-            <ThermalSettings
-              simple={simple}
-              temporary={temporary}
-              advanced={
-                simple && (
-                  <>
-                    {!drawerContents && contentsField}
-                    {calibrationButton}
-                  </>
-                )
-              }
-              printerSettings={printerSettings(<Trans>Printer settings</Trans>)}
-              unselectedPrinter={!destinationChosen}
-              stock={stock}
-              setStock={(value) => {
-                const printer = thermalPrinterOnStock(profile, value);
-                setProfile(printer);
-                setStock(value);
-                setLayout(stocksMatch(value, printer.layout));
-              }}
-              layout={layout}
-              setLayout={setLayout}
-              profile={profile}
-              setProfile={setProfile}
-              profiles={profiles.filter(
-                (entry) => usesNativePrinter || entry.adapter !== 'niimbot-b1-pro',
-              )}
-              selectProfile={restore}
-              saveProfile={() =>
-                void run(async () => {
-                  ThermalBatchSpecSchema.parse(spec);
-                  await remember(
-                    savePrinterStock(
-                      {
-                        ...profile,
-                        id: profile.id || crypto.randomUUID(),
-                        name: profile.name.trim(),
-                      },
-                      stock,
-                      layout,
-                    ),
-                  );
-                })
-              }
-              options={options}
-              setOptions={setOptions}
-              suggestIcon={suggestIcon}
-              templateRecord={
-                templateRecord?.label
-                  ? { kind: templateRecord.kind, label: templateRecord.label }
-                  : undefined
-              }
-              nativeOutput={nativeOutput}
-            />
-            {(!simple || drawerContents) && contentsField}
+            {(drawerContents || (!compactSheet && !simple)) && contentsField}
             {newNumbered && !address && (
               <Notice>
                 <Trans>
@@ -1102,6 +1111,20 @@ export function ThermalStudio({
                 </Trans>
               </Notice>
             )}
+            {compactSheet && (
+              <>
+                {previewView}
+                {previewView && (
+                  <HandwritingLines
+                    stock={stock}
+                    temporary={temporary}
+                    value={options.handwriting}
+                    change={(handwriting) => setOptions({ ...options, handwriting })}
+                  />
+                )}
+                {quantity}
+              </>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 isPending={busy}
@@ -1115,10 +1138,10 @@ export function ThermalStudio({
               >
                 {directPrint ? <Trans>Print on B1 Pro</Trans> : <Trans>Prepare labels</Trans>}
               </Button>
-              {!simple && calibrationButton}
+              {!simple && !compactSheet && calibrationButton()}
             </div>
           </div>
-          {preview?.doc && <ThermalPreview doc={preview.doc} />}
+          {!compactSheet && previewView}
         </div>
       )}
       {selected && (
@@ -1136,7 +1159,7 @@ export function ThermalStudio({
               <span role="alert">{selected.layoutError}</span>
             </Notice>
           )}
-          {usesNativePrinter && !simple && (
+          {usesNativePrinter && (compactSheet ? simple : !simple) && (
             <div className="flex flex-wrap items-center gap-2">
               {destinationChosen && (
                 <span>
@@ -1239,7 +1262,7 @@ export function ThermalStudio({
                 <Trans>More print options</Trans>
               </summary>
               <div className="mt-2 flex flex-wrap gap-2">
-                {printerSettings(<Trans>Select printer</Trans>)}
+                {!compactSheet && printerSettings(<Trans>Select printer</Trans>)}
                 {exportPdfButton}
               </div>
             </details>
@@ -1337,11 +1360,11 @@ export function ThermalStudio({
       )}
       {jobs.length > 0 && !batch && (
         <History
-          className={simple ? 'kept-details' : 'grid gap-2'}
+          className={collapsedHistory ? 'rounded-lg border border-line p-3' : 'grid gap-2'}
           aria-label={t`Device batch history`}
         >
-          {simple ? (
-            <summary>
+          {collapsedHistory ? (
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold">
               <Trans>Device batch history</Trans>
             </summary>
           ) : (

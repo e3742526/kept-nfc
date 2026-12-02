@@ -336,48 +336,58 @@ describe('thermal vector pages', () => {
     expect(category.pages[0]?.ink.filter((r) => r.h === 1)).toHaveLength(1);
   });
 
-  it('fills the writing column on a 2 × 1 inch B1 Pro temporary label and preserves its QR', async () => {
-    const stock = 'thermal_2x1in';
-    const doc = thermalDocument(
-      stock,
-      'single',
-      niimbotProfile({ id: 'test-b1-pro', name: 'B1 Pro' }, stock),
-      { ...DEFAULT_THERMAL_OPTIONS, handwriting: 4 },
-      [{ ...label, name: 'Do not print this', writeIn: true }],
-      encode,
-    );
-    const job = niimbotJob(stock, doc, 1, 1, 1, 3);
-    expect(job).toMatchObject({ width: 576, height: 300 });
-    const page = doc.pages[0];
-    const id = page?.text[0];
-    const rules = page?.ink.filter((r) => r.x === id?.x && r.w > 300 && r.h <= 2) ?? [];
-    expect(page?.text.map((line) => line.value)).toEqual([identifier]);
-    expect(rules).toHaveLength(4);
-    expect(rules[0]?.y).toBeLessThan(job.height * 0.4);
-    rules.forEach((rule, index) => {
-      const previous = rules[index - 1];
-      if (previous) expect(rule.y - previous.y).toBeGreaterThanOrEqual(47);
-    });
-    const canvas = createCanvas(job.width, job.height);
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, job.width, job.height);
-    context.fillStyle = '#000';
-    const ink = job.pages[0]?.ink ?? [];
-    for (let offset = 0; offset < ink.length; offset += 4) {
-      const [x, y, w, h] = ink.slice(offset, offset + 4);
-      if (x !== undefined && y !== undefined && w !== undefined && h !== undefined)
-        context.fillRect(x, y, w, h);
-    }
-    for (const line of job.pages[0]?.text ?? []) {
-      context.font = `bold ${line.size}px Courier`;
-      context.fillText(line.value, line.x, line.y);
-    }
-    const raster = context.getImageData(0, 0, job.width, job.height);
-    expect(
-      await readBarcodes(raster as unknown as ImageData, { formats: ['QRCode'] }),
-    ).toContainEqual(expect.objectContaining({ text: url }));
-  });
+  it.each([
+    { stock: 'thermal_2x1in', width: 576, height: 300 },
+    { stock: 'thermal_50x30', width: 567, height: 354 },
+  ])(
+    'fits four writing lines with bottom clearance and a readable QR on $stock',
+    async ({ stock, width, height }) => {
+      const doc = thermalDocument(
+        stock,
+        'single',
+        niimbotProfile({ id: 'test-b1-pro', name: 'B1 Pro' }, stock),
+        { ...DEFAULT_THERMAL_OPTIONS, handwriting: 4 },
+        [{ ...label, name: 'Do not print this', writeIn: true }],
+        encode,
+      );
+      const job = niimbotJob(stock, doc, 1, 1, 1, 3);
+      expect(job).toMatchObject({ width, height });
+      const page = doc.pages[0];
+      const id = page?.text[0];
+      const rules = page?.ink.filter((r) => r.x === id?.x && r.w > 300 && r.h <= 2) ?? [];
+      expect(page?.text.map((line) => line.value)).toEqual([identifier]);
+      expect(rules).toHaveLength(4);
+      expect(rules[0]?.y).toBeLessThan(job.height * 0.4);
+      const last = rules.at(-1);
+      if (!last) throw new Error('Missing writing rules');
+      expect(doc.printable.y + doc.printable.h - last.y - last.h).toBeGreaterThanOrEqual(
+        Math.round((2 * doc.dpi) / 25.4),
+      );
+      rules.forEach((rule, index) => {
+        const previous = rules[index - 1];
+        if (previous) expect(rule.y - previous.y).toBeGreaterThanOrEqual(47);
+      });
+      const canvas = createCanvas(job.width, job.height);
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, job.width, job.height);
+      context.fillStyle = '#000';
+      const ink = job.pages[0]?.ink ?? [];
+      for (let offset = 0; offset < ink.length; offset += 4) {
+        const [x, y, w, h] = ink.slice(offset, offset + 4);
+        if (x !== undefined && y !== undefined && w !== undefined && h !== undefined)
+          context.fillRect(x, y, w, h);
+      }
+      for (const line of job.pages[0]?.text ?? []) {
+        context.font = `bold ${line.size}px Courier`;
+        context.fillText(line.value, line.x, line.y);
+      }
+      const raster = context.getImageData(0, 0, job.width, job.height);
+      expect(
+        await readBarcodes(raster as unknown as ImageData, { formats: ['QRCode'] }),
+      ).toContainEqual(expect.objectContaining({ text: url }));
+    },
+  );
 
   it('rotates the compact design and renders a single calibration page', async () => {
     const rotated = thermalDocument(

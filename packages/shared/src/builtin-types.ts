@@ -61,7 +61,7 @@ const num = (key: string, en: string, ar: string, unit: string): FieldDef => ({
 const DEVICE = ['device'] as const;
 
 export const LOST_AND_FOUND_TYPE_KEY = 'lost_and_found';
-export const LOST_AND_FOUND_MIN_PHOTOS = 2;
+export const LOST_AND_FOUND_MIN_PHOTOS = 1;
 
 export const BUILTIN_TYPES: readonly BuiltinType[] = Object.freeze([
   {

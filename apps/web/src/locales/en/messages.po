@@ -4007,6 +4007,10 @@ msgstr "Add a photo or document"
 msgid "Add a photo to get AI suggestions."
 msgstr "Add a photo to get AI suggestions."
 
+#: src/native/found-item.tsx
+msgid "Add a photo to save."
+msgstr "Add a photo to save."
+
 #: src/native/capture-form.tsx
 msgid "Add a photo, enter a name, or scan a UPC to get AI suggestions."
 msgstr "Add a photo, enter a name, or scan a UPC to get AI suggestions."
@@ -4207,6 +4211,10 @@ msgstr "Add on it"
 #: src/routes/invite.tsx
 msgid "Add one in Sign-in and security"
 msgstr "Add one in Sign-in and security"
+
+#: src/native/found-item.tsx
+msgid "Add one photo. Extra angles can help identify the item."
+msgstr "Add one photo. Extra angles can help identify the item."
 
 #: src/components/webhooks/list.tsx
 msgid "Add one to tell a home server, Home Assistant or a script when a thing is added, moved or changed in this location."
@@ -7496,6 +7504,10 @@ msgstr "Choose a different place."
 msgid "Choose a file"
 msgstr "Choose a file"
 
+#: src/native/found-item.tsx
+msgid "Choose a location you can edit to save."
+msgstr "Choose a location you can edit to save."
+
 #: src/components/incidents/incident-sheet.tsx
 msgid "Choose a location."
 msgstr "Choose a location."
@@ -7508,10 +7520,6 @@ msgstr "Choose a lock"
 #: src/routes/auth/reset.tsx
 msgid "Choose a new password"
 msgstr "Choose a new password"
-
-#: src/native/visual-search.tsx
-msgid "Choose a photo"
-msgstr "Choose a photo"
 
 #. placeholder {0}: fmt.num(VISUAL_IMAGE_MAX_BYTES / 1024 ** 2)
 #: src/components/search/visual-search.tsx
@@ -7528,8 +7536,8 @@ msgid "Choose a place"
 msgstr "Choose a place"
 
 #: src/native/visual-search.tsx
-msgid "Choose a readable photo for visual search."
-msgstr "Choose a readable photo for visual search."
+msgid "Choose a readable image for visual search."
+msgstr "Choose a readable image for visual search."
 
 #: src/assistant/conversation.tsx
 #: src/native/assistant.tsx
@@ -7537,6 +7545,10 @@ msgstr "Choose a readable photo for visual search."
 #: src/native/record.tsx
 msgid "Choose a readable photo."
 msgstr "Choose a readable photo."
+
+#: src/native/visual-search.tsx
+msgid "Choose a reference image"
+msgstr "Choose a reference image"
 
 #: src/components/moving/box-write.tsx
 msgid "Choose a room"
@@ -8128,6 +8140,10 @@ msgstr "Complete {0}"
 #: src/components/notifications/notification-row.tsx
 msgid "Complete {heading}"
 msgstr "Complete {heading}"
+
+#: src/native/found-item.tsx
+msgid "Complete all three fields to save."
+msgstr "Complete all three fields to save."
 
 #. placeholder {0}: record.completes.map((c) => c.name).join(fmt.sep)
 #: src/components/vehicles/recent-services.tsx
@@ -9947,6 +9963,10 @@ msgstr "Decorations"
 msgid "Decrease {label}"
 msgstr "Decrease {label}"
 
+#: src/components/labels/thermal/settings.tsx
+msgid "Decrease handwriting lines"
+msgstr "Decrease handwriting lines"
+
 #: src/components/filters/views.tsx
 #: src/native/main.tsx
 msgid "Default"
@@ -10222,12 +10242,12 @@ msgstr "Describe what you are looking for"
 #: src/native/capture-details.tsx
 #: src/native/capture-form.tsx
 #: src/native/edit-record.tsx
+#: src/native/found-item.tsx
 #: src/native/rooms.tsx
 #: src/routes/_app/p.$id.tsx
 msgid "Description"
 msgstr "Description"
 
-#: src/native/found-item.tsx
 #: src/native/photo-review.tsx
 msgid "Description (optional)"
 msgstr "Description (optional)"
@@ -11518,6 +11538,7 @@ msgstr "Enter a web address starting with https://."
 msgid "Enter a whole number, 0 or more."
 msgstr "Enter a whole number, 0 or more."
 
+#: src/components/labels/thermal/settings.tsx
 #: src/map/size.tsx
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
@@ -12525,7 +12546,6 @@ msgid "Find in {roomName}"
 msgstr "Find in {roomName}"
 
 #: src/components/search/visual-search.tsx
-#: src/native/photo-search-actions.tsx
 #: src/native/visual-search.tsx
 msgid "Find in photos"
 msgstr "Find in photos"
@@ -14465,6 +14485,10 @@ msgstr "Include"
 msgid "Include contents of matching bins"
 msgstr "Include contents of matching bins"
 
+#: src/native/visual-search.tsx
+msgid "Include details such as shape, color or markings. A reference image is optional."
+msgstr "Include details such as shape, color or markings. A reference image is optional."
+
 #: src/components/reports/print-sheet.tsx
 msgid "Include ended things"
 msgstr "Include ended things"
@@ -14504,6 +14528,10 @@ msgstr "Incomplete kits"
 #: src/map/size.tsx
 msgid "Increase {label}"
 msgstr "Increase {label}"
+
+#: src/components/labels/thermal/settings.tsx
+msgid "Increase handwriting lines"
+msgstr "Increase handwriting lines"
 
 #: src/components/admin/embeddings-source.tsx
 msgid "Indexed {indexed} of {total} things"
@@ -15845,6 +15873,7 @@ msgstr "Label preview"
 msgid "Label printer · one label per thing"
 msgstr "Label printer · one label per thing"
 
+#: src/components/labels/thermal/settings.tsx
 #: src/native/label-pdf-controls.tsx
 msgid "Label size"
 msgstr "Label size"
@@ -23404,6 +23433,10 @@ msgstr "Print confirmed."
 msgid "Print density"
 msgstr "Print density"
 
+#: src/native/label-sheets.tsx
+msgid "Print history"
+msgstr "Print history"
+
 #: src/components/reports/print-sheet.tsx
 msgid "Print inventory"
 msgstr "Print inventory"
@@ -23543,7 +23576,6 @@ msgid "Printer profiles, numbered rolls, and calibration"
 msgstr "Printer profiles, numbered rolls, and calibration"
 
 #: src/components/labels/thermal/studio.tsx
-#: src/native/label-sheets.tsx
 #: src/native/main.tsx
 msgid "Printer settings"
 msgstr "Printer settings"
@@ -24605,6 +24637,7 @@ msgstr "Reference photos"
 msgid "Refresh"
 msgstr "Refresh"
 
+#: src/native/found-item.tsx
 #: src/native/main.tsx
 msgid "Refresh after updating your SheepKeep server to use Lost and Found."
 msgstr "Refresh after updating your SheepKeep server to use Lost and Found."
@@ -26590,6 +26623,10 @@ msgstr "Search by address"
 msgid "Search by code or name"
 msgstr "Search by code or name"
 
+#: src/native/photo-search-actions.tsx
+msgid "Search by description"
+msgstr "Search by description"
+
 #: src/components/ops/backup-runs.tsx
 msgid "Search by error or target"
 msgstr "Search by error or target"
@@ -26876,10 +26913,13 @@ msgid "Search webhooks"
 msgstr "Search webhooks"
 
 #: src/components/search/visual-search.tsx
-#: src/native/main.tsx
-#: src/native/photo-search-actions.tsx
 msgid "Search with a photo"
 msgstr "Search with a photo"
+
+#: src/native/main.tsx
+#: src/native/photo-search-actions.tsx
+msgid "Search with an image"
+msgstr "Search with an image"
 
 #: src/components/inbox/labels.ts
 msgid "search word ({language})"
@@ -27094,6 +27134,7 @@ msgid "Select none"
 msgstr "Select none"
 
 #: src/components/labels/thermal/studio.tsx
+#: src/native/label-sheets.tsx
 msgid "Select printer"
 msgstr "Select printer"
 
@@ -29685,10 +29726,6 @@ msgstr "Take a photo to read"
 #: src/components/hints/hint-copy.ts
 msgid "Take a photo, or pick one with Gallery. It waits in your Inbox."
 msgstr "Take a photo, or pick one with Gallery. It waits in your Inbox."
-
-#: src/native/found-item.tsx
-msgid "Take at least two photos of the item from different angles."
-msgstr "Take at least two photos of the item from different angles."
 
 #: src/components/things/purchase-sheet.tsx
 msgid "Take it off"
@@ -33150,10 +33187,6 @@ msgstr "Undone."
 msgid "ungrouped"
 msgstr "ungrouped"
 
-#: src/native/found-item.tsx
-msgid "Unidentified item"
-msgstr "Unidentified item"
-
 #: src/components/fuel/fuel-tab.tsx
 #: src/components/fuel/log-fuel-sheet.tsx
 #: src/components/history/labels.ts
@@ -33722,8 +33755,8 @@ msgstr "Use my authenticator app instead"
 
 #. placeholder {0}: fmt.num(NATIVE_VISUAL_SOURCE_MAX_BYTES / 1024 ** 2)
 #: src/native/visual-search.tsx
-msgid "Use one photo up to {0} MB. Search photos are temporary."
-msgstr "Use one photo up to {0} MB. Search photos are temporary."
+msgid "Use one image up to {0} MB. Search images are temporary."
+msgstr "Use one image up to {0} MB. Search images are temporary."
 
 #. placeholder {0}: names[suggestion]
 #: src/components/labels/thermal/workshop-photo.tsx
@@ -34834,8 +34867,8 @@ msgid "Where backups go"
 msgstr "Where backups go"
 
 #: src/native/found-item.tsx
-msgid "Where is it kept? (optional)"
-msgstr "Where is it kept? (optional)"
+msgid "Where is it kept?"
+msgstr "Where is it kept?"
 
 #: src/components/history/labels.ts
 msgid "Where it came from"
@@ -34909,8 +34942,8 @@ msgid "Where to look"
 msgstr "Where to look"
 
 #: src/native/found-item.tsx
-msgid "Where was it found? (optional)"
-msgstr "Where was it found? (optional)"
+msgid "Where was it found?"
+msgstr "Where was it found?"
 
 #: src/graph/graph-view.tsx
 msgid "Where you are in the graph"
@@ -35265,6 +35298,10 @@ msgstr "You already have <0>{0}</0>."
 #: src/components/delete-account.tsx
 msgid "You asked for it, with your own location and everything in it. Until then nothing else in SheepKeep opens. Keep the account to go back to it as it was."
 msgstr "You asked for it, with your own location and everything in it. Until then nothing else in SheepKeep opens. Keep the account to go back to it as it was."
+
+#: src/native/visual-search.tsx
+msgid "You can also use a photo, a drawing or a screenshot."
+msgstr "You can also use a photo, a drawing or a screenshot."
 
 #: src/routes/setup.tsx
 msgid "You can change these any time in Settings → Admin."

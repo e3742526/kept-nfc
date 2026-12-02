@@ -27,8 +27,8 @@ Run ordinary search, text-semantic search, full-image vectors, and full-image pl
 | `GET /api/v1/visual-search/status` | Returns the generation and scoped counts for ready, waiting, failed and paused photos. Current servers also report encoder health, denied scopes and photos without a supported rendition. |
 | `POST /api/v1/admin/visual-search/reindex` | A signed-in location owner or admin submits `{locationId}`. Each audited request enqueues up to 100 attachments for the configured generation and returns `{queued, next?}`. Pass the optional continuation as `after` in the next request. |
 
-The native Search and Browse screens open **Find in photos** and **Search with a photo**.
-The first can reuse the search phrase. Camera and library queries use the existing native
+The native Search and Browse screens offer **Search by description** and **Search with an image**.
+The first can reuse the search phrase. Camera, Photos and Files queries use the existing native
 session and a temporary JPEG. The app shows the live room and container path, evidence
 thumbnail and an original-photo action. Users can open the record, navigate to a containing
 bin, or continue into Find where the record has a supported bin label. Returning from record

@@ -9,12 +9,13 @@ See the [NFC runbook](../../docs/runbooks/nfc-mvp.md) for the integrated setup a
 - The bottom tab bar contains **Home**, **Browse**, **Scan**, **History** and **More**. Scan sits in the center above the bar. Home shows inventory counts, shortcuts, recently used boxes and sync status. **History** shows recent activity. **Assistant** is in the header. Open **Settings** from the Home gear or **More**. Home offers **Continue finding** when there is a saved Find target.
 - Choose **Add to bin** on Home, then tap the plus on a box card to add an item directly to it. You can choose a 27-gallon tote, shoe box bin or cardboard box when creating a box, or change an existing box's type under **Edit**. The server must be updated and migrated to provide these types.
 - Choose **Missing items** on Home to see records marked missing, including their last recorded locations. On an item, choose **Mark missing**; when you find it at its recorded location, choose **Mark found here**. To record a different location, use **Move**. The list shows cached inventory when offline, while changing the status requires a connection.
-- Tap **Browse** to open the filterable inventory view. When Browse uses cached inventory, it shows 40 matches per page with **Previous** and **Next**; filtering, sorting and the match count still cover the whole cache. Filtering by brand needs a connection. **Find in photos** and **Search with a photo** need a connection and the server’s visual index. Tap **Home** again to focus **Search inventory**. Type to search boxes, rooms, items and documents. Use **Open in Browse** to take that search into the filterable inventory view, or **Add “your text”** to start an entry with that description.
+- Tap **Browse** to open the filterable inventory view. When Browse uses cached inventory, it shows 40 matches per page with **Previous** and **Next**; filtering, sorting and the match count still cover the whole cache. Filtering by brand needs a connection. Tap **Home** again to focus **Search inventory**. Type to search boxes, rooms, items and documents. Use **Open in Browse** to take that search into the filterable inventory view, or **Add “your text”** to start an entry with that description.
+- In **Missing items** or **Browse**, tap **Search by description** and describe the item's shape, color or markings. This searches your stored inventory photos. You can also **Search with an image** using a photo, drawing or screenshot saved in Photos or Files. Both options need a connection and the server's visual index.
 - Open **More → Settings → Locations** to hide Personal or delete another location you own. Personal shows again if it becomes your only location. Deleting another location removes it for everyone who uses it. Its owner can restore it for 30 days from **Settings → Locations** in the web app.
 - Open **Home → Places → Create place** to add a room, spot, closet or floor. **Add sub-location** adds a place inside the current one. With a connection, open a place and tap **Edit** beside its name to rename it or change its description or kind. **Move** changes where it sits in the location.
 - In **Add**, choose **Add item** or **Add container**. At the top of the item form, scan with **Start with NFC** or **Scan UPC**, add photos with **Camera** or **Photos**, then use **AI assist** to suggest an item and its details. Tick the fields to use or choose **Accept all**. **Add Picture** and **Save** stay at the bottom while you scroll. You can also type a description and attach images or PDFs with **Files**, or paste images with **Clipboard**. **Details** holds the action, categories, type, quantity, notes and label. **Review item** or **Review multiple items** opens the same suggestions in photo review when available.
 - After you scan a UPC for an unlabeled item, the app can ask **Assign an NFC tag?** It asks when you are online over HTTPS, can edit the destination, and Labels is on there.
-- Open **Home → Lost and Found → Add found item** to record something unidentified. Take or choose at least two photos from different angles. A description, where it was found and where it is kept are optional. The entry saves on the iPhone first and then syncs. The server must be updated to provide the Lost and Found type.
+- Open **Home → Lost and Found → Add found item** to record something unidentified. Add at least one photo and enter a description, where it was found, and where it is kept. Extra angles can help identify it. The entry saves on the iPhone first and then syncs. Single-photo entries need a SheepKeep server that accepts them.
 - To add public product specifications, turn on **Search online for details** before tapping **AI assist**. Enter an item title, scan its UPC, or attach a photo with the product or UPC visible. A scanned UPC takes priority over a code read from a photo. Select a **Type** under **Details** to fill its compatible fields. Review the source link beside each online suggestion. Facts without a matching field can go into **Notes**. This needs an updated SheepKeep server with AI capture enabled and an OpenAI or OpenRouter model that supports web search. Lookup sends the title, UPC and eligible field definitions to the server provider, and the provider can charge for search.
 - Adding an item starts at your last destination or at Unplaced. A default location in Settings keeps it in that location. Tap **Change** to choose a destination, pick a **Recent** destination, or create a new container. **Container type** offers **Box / bin** and **Cabinet** when the connected server provides the Cabinet type. Use **Contents** to add items one per line when creating a container, or choose **Create container and add items** to open the scan and photo workflow. After saving an item, the form keeps the action and categories for the next item. Item capture works offline with a cached destination. Creating a container requires a connection.
 - Open a bin or item and choose **Add photos** to record its appearance without changing the inventory. The **Photos** section shows thumbnails. Tap a photo to open its display preview when available. If you have access to the full-size file, choose **Open original photo**. **Edit** changes the record, **Move** changes its location, and **More actions** includes **Seen here** and **Not here**. Choose **Move to Trash** directly on the record and confirm. Restore the record from **Trash** under **More**.
@@ -39,23 +40,27 @@ label type and layout.
 
 ## NIIMBOT B1 Pro printing
 
-Open **Printer settings** from **Print label sheets** or **More → Settings**.
+Open **Select printer** from **Print label sheets**, or **Printer settings**
+from **More → Settings**.
 Choose a saved printer, or tap **Find nearby printers** and select the B1 Pro.
 SheepKeep verifies its model before saving it as the preferred printer. With
 a B1 Pro selected, **Print label sheets** and a record’s **QR and NFC label**
 screen open directly to thermal printing.
 
-Load matching NIIMBOT gap stock and choose the stock and label type.
+Load matching NIIMBOT gap stock. In **Select printer**, choose the label size,
+label mode and inventory location. The sheet preview is above the handwriting
+line count. Type the count or tap the up and down arrows to adjust it.
 **Print on B1 Pro** prepares and sends the labels in one tap. Batches over
 40 pages open a prepared job so you can choose a page range. The B1 Pro
 reports completion, and SheepKeep automatically confirms a fully printed batch.
 Temporary labels start with four writing lines beside the QR on 2 × 1 in stock.
 Smaller labels use as many lines as fit with enough room to write. Once a job is
 prepared, use **Pages and copies** to adjust the range or copies. **More label
-options** contains layout settings and **Prepare calibration print**. To
-change the printer or export the PDF for a prepared job, open **More print
-options**. **Office sheets and other stock** opens the AirPrint/share workflow
-for office sheets.
+options** contains layout settings and **Prepare calibration print**. Select
+**More print options** on a prepared job to export the PDF. Open **Select
+printer → Office sheets and other stock** for the AirPrint/share workflow for
+office sheets. Expand **Print history** or **Device batch history** when you
+need to reprint a batch.
 
 Supported stock includes **50 × 20 mm**, 40 × 20, 30 × 20, 40 × 30, 50 × 30,
 50 × 50 mm, and **2 × 1 in** (**50.8 × 25.4 mm** in metric settings).

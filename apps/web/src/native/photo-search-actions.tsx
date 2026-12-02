@@ -32,7 +32,7 @@ export function PhotoSearchActions({
         onPress={() => onOpen('text')}
       >
         <ScanSearch size={16} aria-hidden />
-        <Trans>Find in photos</Trans>
+        <Trans>Search by description</Trans>
       </Button>
       {showPhoto && (
         <Button
@@ -42,7 +42,7 @@ export function PhotoSearchActions({
           onPress={() => onOpen('photo')}
         >
           <Camera size={16} aria-hidden />
-          <Trans>Search with a photo</Trans>
+          <Trans>Search with an image</Trans>
         </Button>
       )}
       {!online && (

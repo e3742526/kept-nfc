@@ -90,9 +90,9 @@ from the record's label screen.
 ## Lost and Found
 
 From Home, open **Lost and Found** and tap **Add found item** to record an unidentified piece.
-Take at least two photos from different angles, or choose existing photos. You can describe the
-piece and record where you found it and where you are keeping it. The iPhone queues the record
-and its originals locally and syncs them when it reconnects.
+Take or choose at least one photo. Enter a description of the piece, where you found it, and
+where you are keeping it. Extra photos from different angles can help identify it. The iPhone
+queues the record and its originals locally and syncs them when it reconnects.
 
 The record starts in Unplaced with a Lost and Found type. The found and kept locations are saved
 in its notes. You can open the record later to review its photos, attach a label, move it, or

@@ -49,7 +49,7 @@ function FailureMessage({ failure }: { failure: Failure }) {
     case 'permission':
       return <Trans>You do not have permission to search photos in this location.</Trans>;
     case 'invalid':
-      return <Trans>Choose a readable photo for visual search.</Trans>;
+      return <Trans>Choose a readable image for visual search.</Trans>;
     case 'expired':
       return <Trans>This search photo is no longer available. Choose it again.</Trans>;
     default:
@@ -461,6 +461,30 @@ export function VisualSearchScreen({
           Photo search uses location only. Browse filters apply to ordinary inventory results.
         </Trans>
       </p>
+      <form
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!unavailable && !busy && text.trim()) void run({ text: text.trim() });
+        }}
+      >
+        <TextField
+          label={t`Describe what you are looking for`}
+          description={t`Include details such as shape, color or markings. A reference image is optional.`}
+          value={text}
+          onChange={(value) => {
+            setText(value);
+            setResult(undefined);
+            setFailure(undefined);
+            initialText.current = '';
+          }}
+          isDisabled={busy}
+          inputProps={{ maxLength: 200, enterKeyHint: 'search' }}
+        />
+        <Button type="submit" isDisabled={unavailable || busy || !text.trim()}>
+          <Trans>Find in photos</Trans>
+        </Button>
+      </form>
       {!online ? (
         <p role="status">
           <FailureMessage failure="offline" />
@@ -501,29 +525,9 @@ export function VisualSearchScreen({
       )}
       {!unavailable && (
         <>
-          <form
-            className="grid gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (text.trim() && !busy) void run({ text: text.trim() });
-            }}
-          >
-            <TextField
-              label={t`Describe what you are looking for`}
-              value={text}
-              onChange={(value) => {
-                setText(value);
-                setResult(undefined);
-                setFailure(undefined);
-                initialText.current = '';
-              }}
-              isDisabled={busy}
-              inputProps={{ maxLength: 200, enterKeyHint: 'search' }}
-            />
-            <Button type="submit" isDisabled={busy || !text.trim()}>
-              <Trans>Find in photos</Trans>
-            </Button>
-          </form>
+          <p className="m-0 text-small text-ink-2">
+            <Trans>You can also use a photo, a drawing or a screenshot.</Trans>
+          </p>
           <div className="flex flex-wrap gap-2">
             <PhotoTrigger
               connection={connection}
@@ -547,11 +551,11 @@ export function VisualSearchScreen({
               isDisabled={busy}
             >
               <Images size={16} aria-hidden />
-              <Trans>Choose a photo</Trans>
+              <Trans>Choose a reference image</Trans>
             </PhotoTrigger>
           </div>
           <p className="m-0 text-small text-ink-2">
-            {t`Use one photo up to ${fmt.num(NATIVE_VISUAL_SOURCE_MAX_BYTES / 1024 ** 2)} MB. Search photos are temporary.`}
+            {t`Use one image up to ${fmt.num(NATIVE_VISUAL_SOURCE_MAX_BYTES / 1024 ** 2)} MB. Search images are temporary.`}
           </p>
           {coverage && <CoverageNotes coverage={result?.coverage ?? coverage} />}
           {busy && (

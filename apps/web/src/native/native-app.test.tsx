@@ -1309,7 +1309,7 @@ describe('KeptPhone mobile workflows', () => {
     }
   });
 
-  it('saves Lost and Found photos and notes offline without a code and syncs the record', async () => {
+  it('saves a found item with one photo and required context offline and syncs it', async () => {
     const origin = 'https://kept.example.com';
     const connection = {
       id: `${origin}|ibrahim|epoch-1`,
@@ -1346,20 +1346,32 @@ describe('KeptPhone mobile workflows', () => {
     const album = view.container.querySelector<HTMLInputElement>('input[type="file"][multiple]');
     if (!camera || !album) throw new Error('Missing Lost and Found photo inputs');
 
+    const description = screen.getByRole('textbox', { name: /Description/ });
+    const foundAt = screen.getByRole('textbox', { name: /Where was it found/ });
+    const keptAt = screen.getByRole('textbox', { name: /Where is it kept/ });
+    await user.type(description, 'Spring clip');
+    await user.type(foundAt, 'Hall floor');
+    await user.type(keptAt, 'Hall drawer');
     expect(save).toBeDisabled();
     await user.upload(camera, new File(['front'], 'front.jpg', { type: 'image/jpeg' }));
     await screen.findByRole('button', { name: 'Remove photo 1' });
+    expect(save).toBeEnabled();
+    expect(description).toBeRequired();
+    expect(foundAt).toBeRequired();
+    expect(keptAt).toBeRequired();
     await user.upload(album, new File(['front'], 'duplicate.jpg', { type: 'image/jpeg' }));
     await screen.findByText('This photo is already attached. Take a photo from another angle.');
+    await user.clear(keptAt);
+    await user.type(keptAt, '   ');
     expect(save).toBeDisabled();
-    await user.upload(album, new File(['back'], 'back.jpg', { type: 'image/jpeg' }));
-    await waitFor(() => expect(save).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Remove photo 2' }));
+    expect(screen.getByText('Complete all three fields to save.')).toBeInTheDocument();
+    await user.type(keptAt, 'Hall drawer');
+    expect(save).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Remove photo 1' }));
     expect(save).toBeDisabled();
+    expect(screen.getByText('Add a photo to save.')).toBeInTheDocument();
     await user.upload(album, new File(['side'], 'side.jpg', { type: 'image/jpeg' }));
     await waitFor(() => expect(save).toBeEnabled());
-    await user.type(screen.getByRole('textbox', { name: /Where was it found/ }), 'Hall floor');
-    await user.type(screen.getByRole('textbox', { name: /Where is it kept/ }), 'Hall drawer');
 
     env.setOnline(false);
     act(() => env.emitAppState(true));
@@ -1367,7 +1379,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(save);
     await screen.findByRole('heading', { name: 'Lost and Found' });
     const [queued] = await env.adapters.outbox.list(connection);
-    expect(queued?.capture.files.map(({ file }) => file.name)).toEqual(['front.jpg', 'side.jpg']);
+    expect(queued?.capture.files.map(({ file }) => file.name)).toEqual(['side.jpg']);
     expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
 
     env.setOnline(true);
@@ -1379,11 +1391,11 @@ describe('KeptPhone mobile workflows', () => {
         {
           payload: {
             typeId: foundTypeId,
-            name: 'Unidentified item',
+            name: 'Spring clip',
             note: 'Found at Hall floor\nKept at Hall drawer',
             skipServerSuggestions: true,
             target: { unplaced: true },
-            files: [{ role: 'photo' }, { role: 'photo' }],
+            files: [{ role: 'photo' }],
           },
         },
       ],
@@ -1392,7 +1404,7 @@ describe('KeptPhone mobile workflows', () => {
       barcode: null,
       labelPrinted: false,
     });
-    const found = await screen.findByRole('button', { name: /Unidentified item/ });
+    const found = await screen.findByRole('button', { name: /Spring clip/ });
     await waitFor(() => expect(found.querySelector('img')).toHaveAttribute('src', origin + cover));
   });
 
@@ -1538,14 +1550,33 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.queryByRole('button', { name: /Label mode$/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(device.name)).toBeVisible();
-    expect(screen.getByRole('button', { name: /Physical stock$/ })).toBeVisible();
-    expect(screen.getByRole('button', { name: /Label mode$/ })).toBeVisible();
-    expect(screen.getByText('More label options').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByRole('button', { name: /Location$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Label size$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Label mode$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Prepare labels' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Physical stock$/ }));
+    const preview = await screen.findByRole('img', { name: 'Thermal label preview' });
+    const lines = screen.getByRole('textbox', { name: 'Handwriting lines' });
+    expect(preview.compareDocumentPosition(lines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lines).toHaveValue('4');
+    await user.click(screen.getByRole('button', { name: 'Decrease handwriting lines' }));
+    expect(lines).toHaveValue('3');
+    await user.click(screen.getByRole('button', { name: 'Increase handwriting lines' }));
+    expect(lines).toHaveValue('4');
+    await user.clear(lines);
+    await user.type(lines, '2{Enter}');
+    expect(lines).toHaveValue('2');
+
+    await user.click(screen.getByRole('button', { name: 'Select printer' }));
+    const thermalSettings = await screen.findByRole('dialog', { name: 'Select printer' });
+    expect(within(thermalSettings).getByRole('button', { name: /Location$/ })).toBeVisible();
+    expect(
+      within(thermalSettings).getByText('More label options').closest('details'),
+    ).not.toHaveAttribute('open');
+    await user.click(within(thermalSettings).getByRole('button', { name: /Label size$/ }));
     await user.click(await screen.findByRole('option', { name: /50\.8 × 25\.4 mm/ }));
-    await user.click(screen.getByRole('button', { name: /Label mode$/ }));
+    await user.click(within(thermalSettings).getByRole('button', { name: /Label mode$/ }));
     await user.click(await screen.findByRole('option', { name: 'Preprinted category' }));
+    await user.click(within(thermalSettings).getByRole('button', { name: 'Close' }));
     await user.type(screen.getByRole('textbox', { name: 'Category name' }), 'Tools');
     expect(print).not.toHaveBeenCalled();
     const send = await screen.findByRole('button', { name: 'Print on B1 Pro' });
@@ -1570,10 +1601,20 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByText(/The printer reports completion/)).toBeVisible();
     expect(print).toHaveBeenCalledTimes(2);
     expect(print.mock.calls[1]?.[1]).toEqual(print.mock.calls[0]?.[1]);
-    await user.click(screen.getByRole('button', { name: 'Office sheets and other stock' }));
+    expect(
+      screen.getByText('Device batch history', { selector: 'summary' }).closest('details'),
+    ).not.toHaveAttribute('open');
+    await user.click(screen.getByRole('button', { name: 'Select printer' }));
+    const preparedSettings = await screen.findByRole('dialog', { name: 'Select printer' });
+    await user.click(
+      within(preparedSettings).getByRole('button', { name: 'Office sheets and other stock' }),
+    );
     expect(await screen.findByRole('button', { name: 'Create blank labels' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Printer settings' }));
-    const settings = await screen.findByRole('dialog', { name: 'Printer settings' });
+    await user.click(screen.getByRole('button', { name: 'Select printer' }));
+    const settings = await screen.findByRole('dialog', { name: 'Select printer' });
+    expect(
+      within(settings).getByRole('button', { name: /Labels per US Letter sheet$/ }),
+    ).toBeVisible();
     await user.click(within(settings).getByRole('button', { name: 'Find nearby printers' }));
     await user.click(await within(settings).findByRole('button', { name: workshop.name }));
     await waitFor(() => expect(settings).not.toBeInTheDocument());
@@ -1851,7 +1892,9 @@ describe('KeptPhone mobile workflows', () => {
       within(await screen.findByRole('navigation')).getByRole('button', { name: 'More' }),
     );
     await user.click(screen.getByRole('button', { name: 'Print label sheets' }));
-    await user.click(screen.getByRole('button', { name: 'Thermal printing' }));
+    await user.click(screen.getByRole('button', { name: 'Select printer' }));
+    const settings = await screen.findByRole('dialog', { name: 'Select printer' });
+    await user.click(within(settings).getByRole('button', { name: 'Thermal printing' }));
 
     async function currentLabel() {
       await user.click(await screen.findByText('Advanced label tools', { selector: 'summary' }));
@@ -1859,6 +1902,9 @@ describe('KeptPhone mobile workflows', () => {
     }
 
     expect(await currentLabel()).toHaveValue('');
+    const history = await screen.findByText('Print history', { selector: 'summary' });
+    expect(history.closest('details')).not.toHaveAttribute('open');
+    await user.click(history);
     await user.click(await screen.findByRole('button', { name: /Reprint label sheet.*7KQ4MZ/ }));
     expect(await currentLabel()).toHaveValue('7KQ4MZ');
     await user.click(screen.getByRole('button', { name: /Reprint label sheet.*9AB2CD/ }));
@@ -6301,18 +6347,54 @@ describe('KeptPhone mobile workflows', () => {
     };
     const user = userEvent.setup();
     const view = env.renderApp();
-    const photo = await screen.findByRole('button', { name: 'Search with a photo' });
+    const photo = await screen.findByRole('button', { name: 'Search with an image' });
     await waitFor(() => expect(photo).toBeEnabled());
     view.unmount();
     env.setOnline(false);
     env.renderApp();
-    expect(await screen.findByRole('button', { name: 'Search with a photo' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Search with an image' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Identify a label' }));
-    await user.type(screen.getByRole('textbox', { name: 'Type the code' }), '8PQ4MT');
+    await user.type(await screen.findByRole('textbox', { name: 'Type the code' }), '8PQ4MT');
     await user.click(screen.getByRole('button', { name: 'Open label' }));
     await user.click(await screen.findByRole('button', { name: 'Search inventory' }));
     expect(await screen.findByRole('textbox', { name: 'Search' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Find in photos' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Search by description' })).toBeDisabled();
+  });
+
+  it('searches from Missing items using a description alone', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const coverage = { generation: 'whole-image-1', ready: 2, pending: 0, failed: 0, paused: 0 };
+    const adapter = {
+      status: vi.fn().mockResolvedValue(coverage),
+      upload: vi.fn(),
+      search: vi.fn().mockResolvedValue({ outcome: 'no_close_match', coverage, matches: [] }),
+      cancel: vi.fn(),
+      thumbnail: vi.fn(),
+    };
+    env.adapters.visualSearch = adapter;
+    const user = userEvent.setup();
+    env.renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Missing items' }));
+    await user.click(await screen.findByRole('button', { name: 'Search by description' }));
+    const description = await screen.findByRole('textbox', {
+      name: 'Describe what you are looking for',
+    });
+    const submit = screen.getByRole('button', { name: 'Find in photos' });
+    expect(submit).toBeDisabled();
+    await user.type(description, '  small blue adapter with two round pins  ');
+    await user.click(submit);
+    expect(await screen.findByText(/No close photo match/)).toBeInTheDocument();
+    expect(adapter.search).toHaveBeenCalledExactlyOnceWith(connection, {
+      text: 'small blue adapter with two round pins',
+      limit: 8,
+    });
+    expect(adapter.upload).not.toHaveBeenCalled();
   });
 
   it('opens photo search from Browse and keeps its result when returning from the matching bin', async () => {
@@ -6353,7 +6435,7 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(itemsTile).toBeEnabled());
     await user.click(itemsTile);
     await user.type(screen.getByRole('textbox', { name: 'Search' }), 'red connector');
-    await user.click(screen.getByRole('button', { name: 'Find in photos' }));
+    await user.click(screen.getByRole('button', { name: 'Search by description' }));
     expect(await screen.findByText('Bin photo')).toBeInTheDocument();
     const results = screen.getByRole('list', { name: 'Possible photo matches' });
     expect(within(results).getByText('Garage')).toBeInTheDocument();

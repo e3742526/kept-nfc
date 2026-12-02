@@ -1,7 +1,7 @@
 import { LOST_AND_FOUND_MIN_PHOTOS, LOST_AND_FOUND_TYPE_KEY } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Images, X } from 'lucide-react';
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { PhotoImage } from '@/components/photo-image';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
@@ -42,6 +42,7 @@ export function FoundItemForm({
   const [locationId, setLocationId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const saveHintId = useId();
   const inFlight = useRef(false);
   const previews = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -51,7 +52,18 @@ export function FoundItemForm({
   const type = cache.types.find(
     (entry) => entry.builtinKey === LOST_AND_FOUND_TYPE_KEY && !entry.copiedFromId,
   );
-  const canSave = !!location && !!type && photos.length >= LOST_AND_FOUND_MIN_PHOTOS;
+  const name = description.trim();
+  const found = foundAt.trim();
+  const kept = keptAt.trim();
+  const saveHint = !type
+    ? t`Refresh after updating your SheepKeep server to use Lost and Found.`
+    : !location
+      ? t`Choose a location you can edit to save.`
+      : photos.length < LOST_AND_FOUND_MIN_PHOTOS
+        ? t`Add a photo to save.`
+        : !name || !found || !kept
+          ? t`Complete all three fields to save.`
+          : undefined;
 
   useEffect(() => {
     const urls = previews.current;
@@ -150,26 +162,21 @@ export function FoundItemForm({
   }
 
   async function save() {
-    if (!canSave || !type || !location || inFlight.current) return;
+    if (saveHint || !type || !location || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setStatus('');
-    const found = foundAt.trim();
-    const kept = keptAt.trim();
-    const note = [
-      ...(found ? [t`Found at ${found}`] : []),
-      ...(kept ? [t`Kept at ${kept}`] : []),
-    ].join('\n');
+    const note = `${t`Found at ${found}`}\n${t`Kept at ${kept}`}`;
     try {
       await saveOnPhone(
         connection,
         {
           locationId: location.id,
           typeId: type.id,
-          name: description.trim() || t`Unidentified item`,
+          name,
           captureIntent: 'add',
           skipServerSuggestions: true,
-          ...(note ? { note } : {}),
+          note,
         },
         photos.map(({ file }) => ({ file, role: 'photo' })),
         adapters,
@@ -210,7 +217,7 @@ export function FoundItemForm({
             <Trans>Photos</Trans>
           </h3>
           <p className="text-small text-ink-2">
-            <Trans>Take at least two photos of the item from different angles.</Trans>
+            <Trans>Add one photo. Extra angles can help identify the item.</Trans>
           </p>
           <div className="flex flex-wrap gap-2">
             <PhotoTrigger
@@ -274,27 +281,30 @@ export function FoundItemForm({
         </section>
         <section className="kept-card">
           <TextField
-            label={t`Description (optional)`}
+            label={t`Description`}
             value={description}
             onChange={setDescription}
+            isRequired
             isDisabled={busy}
             inputProps={{ maxLength: 200 }}
           />
           <TextField
-            label={t`Where was it found? (optional)`}
+            label={t`Where was it found?`}
             value={foundAt}
             onChange={setFoundAt}
+            isRequired
             isDisabled={busy}
             inputProps={{ maxLength: 180 }}
           />
           <TextField
-            label={t`Where is it kept? (optional)`}
+            label={t`Where is it kept?`}
             value={keptAt}
             onChange={setKeptAt}
+            isRequired
             isDisabled={busy}
             inputProps={{ maxLength: 180 }}
           />
-          {locations.length > 1 && (
+          {locations.length > 0 && (!location || locations.length > 1) && (
             <LocationPicker
               cache={cache}
               value={location?.id ?? null}
@@ -306,7 +316,15 @@ export function FoundItemForm({
         <p role="status" className="m-0 text-ink-2 empty:sr-only">
           {status}
         </p>
-        <Button type="submit" isPending={busy} isDisabled={!canSave}>
+        <p id={saveHintId} role="status" className="m-0 text-small text-ink-2 empty:sr-only">
+          {busy ? undefined : saveHint}
+        </p>
+        <Button
+          type="submit"
+          isPending={busy}
+          isDisabled={!!saveHint}
+          aria-describedby={saveHint && !busy ? saveHintId : undefined}
+        >
           <Trans>Save found item</Trans>
         </Button>
       </form>

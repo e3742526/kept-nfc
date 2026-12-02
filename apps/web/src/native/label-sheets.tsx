@@ -257,6 +257,26 @@ export function LabelSheets({
     );
   }
 
+  const locationPicker = (
+    <LocationPicker
+      cache={cache}
+      value={location}
+      onChange={(value) => {
+        setReprint(undefined);
+        setLocation(value);
+        setId(newId());
+      }}
+      disabled={busy}
+    />
+  );
+  const switchStockType = (useThermal: boolean) => {
+    setThermal(useThermal);
+    setReprint(undefined);
+  };
+  const history = batches.filter(
+    (batch) => usesThermalLabelEditor(batch.stock, Boolean(batch.thermal)) === thermal,
+  );
+
   return (
     <section className="grid gap-4">
       <ScreenHeader
@@ -269,81 +289,70 @@ export function LabelSheets({
         <Trans>View print queue</Trans>
       </Button>
       <div className="kept-card">
-        <LocationPicker
-          cache={cache}
-          value={location}
-          onChange={(value) => {
-            setReprint(undefined);
-            setLocation(value);
-            setId(newId());
-          }}
-          disabled={busy}
-        />
         {loadingPrinter ? (
           <p role="status">
             <Trans>Loading printer settings…</Trans>
           </p>
+        ) : thermal && location ? (
+          <NativeThermalPrint
+            key={reprint?.id ?? location}
+            connection={connection}
+            locationId={location}
+            batch={reprint}
+            canManageLabels
+            sheetSettings={
+              <>
+                {locationPicker}
+                <Button variant="secondary" onPress={() => switchStockType(false)}>
+                  <Trans>Office sheets and other stock</Trans>
+                </Button>
+              </>
+            }
+          />
         ) : (
           <>
-            {!thermal && bluetooth && (
-              <DialogTrigger>
-                <Button variant="secondary">
-                  <Trans>Printer settings</Trans>
-                </Button>
-                <Modal>
-                  <Dialog title={<Trans>Printer settings</Trans>}>
+            <DialogTrigger>
+              <Button variant="secondary" className="justify-self-start" isDisabled={busy}>
+                <Trans>Select printer</Trans>
+              </Button>
+              <Modal>
+                <Dialog title={<Trans>Select printer</Trans>}>
+                  {bluetooth && (
                     <PrinterSettingsPanel
                       owner={connection.id}
                       output={bluetooth}
                       onSelect={(printer) => {
-                        if (printer.adapter === 'niimbot-b1-pro') setThermal(true);
+                        if (printer.adapter === 'niimbot-b1-pro') switchStockType(true);
                       }}
                     />
-                  </Dialog>
-                </Modal>
-              </DialogTrigger>
-            )}
-            <Button
-              variant="secondary"
-              onPress={() => {
-                setThermal(!thermal);
-                setReprint(undefined);
-              }}
-            >
-              {thermal ? (
-                <Trans>Office sheets and other stock</Trans>
-              ) : (
-                <Trans>Thermal printing</Trans>
-              )}
-            </Button>
-            {thermal ? (
-              location && (
-                <NativeThermalPrint
-                  key={reprint?.id ?? location}
-                  connection={connection}
-                  locationId={location}
-                  batch={reprint}
-                  canManageLabels
-                />
-              )
-            ) : (
+                  )}
+                  <Select
+                    label={t`Labels per US Letter sheet`}
+                    items={counts.map((value) => ({ id: value }))}
+                    selectedKey={count}
+                    onSelectionChange={(key) => {
+                      if (key != null) setCount(Number(key));
+                      setId(newId());
+                    }}
+                    isDisabled={busy}
+                  >
+                    {(option) => <SelectItem id={option.id}>{String(option.id)}</SelectItem>}
+                  </Select>
+                  {locationPicker}
+                  {!thermal && (
+                    <Button variant="secondary" onPress={() => switchStockType(true)}>
+                      <Trans>Thermal printing</Trans>
+                    </Button>
+                  )}
+                </Dialog>
+              </Modal>
+            </DialogTrigger>
+            {!thermal && (
               <>
                 <TemplateLibrary
                   stock={`letter_writable_${count}`}
                   options={DEFAULT_THERMAL_OPTIONS}
                 />
-                <Select
-                  label={t`Labels per US Letter sheet`}
-                  items={counts.map((value) => ({ id: value }))}
-                  selectedKey={count}
-                  onSelectionChange={(key) => {
-                    if (key != null) setCount(Number(key));
-                    setId(newId());
-                  }}
-                  isDisabled={busy}
-                >
-                  {(option) => <SelectItem id={option.id}>{String(option.id)}</SelectItem>}
-                </Select>
                 <Button
                   isDisabled={!location || !adapters.media.shareLabelSheet}
                   isPending={busy}
@@ -358,13 +367,13 @@ export function LabelSheets({
         )}
       </div>
       {!loadingPrinter && !(thermal && preferredPrinter) && printQueue}
-      {batches.length > 0 && (
-        <ul className="grid gap-2">
-          {batches
-            .filter(
-              (batch) => usesThermalLabelEditor(batch.stock, Boolean(batch.thermal)) === thermal,
-            )
-            .map((batch) => (
+      {history.length > 0 && (
+        <details className="kept-card" key={JSON.stringify([location, thermal])}>
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+            <Trans>Print history</Trans>
+          </summary>
+          <ul className="m-0 grid list-none gap-2 p-0">
+            {history.map((batch) => (
               <li key={batch.id}>
                 <Button
                   variant="secondary"
@@ -395,7 +404,8 @@ export function LabelSheets({
                 </Button>
               </li>
             ))}
-        </ul>
+          </ul>
+        </details>
       )}
       {status && <p role="alert">{status}</p>}
     </section>
