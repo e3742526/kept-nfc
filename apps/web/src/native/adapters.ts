@@ -326,7 +326,7 @@ const imageFile = (
     .catch(networkError);
 
 const images: PlatformImages = {
-  capabilities: ({ id: context }) => native.imageCapabilities({ context }),
+  capabilities: ({ id: context }) => native.imageCapabilities({ context }).catch(networkError),
   pick: async ({ id: context }, camera, limit, sources) =>
     (
       await native
@@ -378,9 +378,10 @@ export const capacitorAdapters: PlatformAdapters = {
                 onProgress({ completed: event.completed, total: event.total });
             });
           }
-          waitingForListener = undefined;
           if (pending.cancelled) return { state: 'cancelled', completed: 0 };
-          return await native.printNiimbot({ ...job, context, deviceId, jobId });
+          return await native
+            .printNiimbot({ ...job, context, deviceId, jobId })
+            .catch(networkError);
         } finally {
           if (waitingForListener === pending) waitingForListener = undefined;
           await listener?.remove().catch(() => {});
@@ -452,11 +453,11 @@ export const capacitorAdapters: PlatformAdapters = {
         )
       ).text;
     },
-    status: ({ id }) => native.captureAIStatus({ context: id }),
-    connect: ({ id }) => native.connectCaptureChatGPT({ context: id }),
-    disconnect: ({ id }) => native.disconnectCaptureChatGPT({ context: id }),
+    status: ({ id }) => native.captureAIStatus({ context: id }).catch(networkError),
+    connect: ({ id }) => native.connectCaptureChatGPT({ context: id }).catch(networkError),
+    disconnect: ({ id }) => native.disconnectCaptureChatGPT({ context: id }).catch(networkError),
     async models({ id }) {
-      return (await native.captureChatGPTModels({ context: id })).models;
+      return (await native.captureChatGPTModels({ context: id }).catch(networkError)).models;
     },
     async suggest({ id }, provider, file, model, multiple, signal) {
       signal?.throwIfAborted();
@@ -472,10 +473,10 @@ export const capacitorAdapters: PlatformAdapters = {
       return 'id' in saved && saved.id ? (saved as Connection) : null;
     },
     connect(address) {
-      return native.connect({ address });
+      return native.connect({ address }).catch(networkError);
     },
     disconnect() {
-      return native.disconnect();
+      return native.disconnect().catch(networkError);
     },
   },
   transport: {

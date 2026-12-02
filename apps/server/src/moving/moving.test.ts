@@ -690,6 +690,67 @@ describe('the move_box_room op (offline)', () => {
     expect(await thingRow(box.containerId)).toMatchObject({ place_id: kitchen });
   });
 
+  it('keeps cross-location trash details private and lets a writer restore the room', async () => {
+    const box = await newBox(louis, move.id);
+    const attic = await place(db, house, 'Attic');
+    ok(await call(t, `/api/v1/places/${attic}/trash`, { as: ibrahim, body: {} }));
+    const [result] = await sentOps(t, louis, [room(box.containerId, attic)]);
+    expect(result).toMatchObject({
+      outcome: 'dropped',
+      reason: 'target_trashed',
+      notice: { name: 'Attic', by: { displayName: 'Ibrahim' }, action: 'trashed' },
+    });
+    const [item] = await own<{ location_id: string; row_version: number; payload: unknown }>(
+      db,
+      'SELECT location_id, row_version, payload FROM public.inbox_items WHERE id = $1',
+      [result?.inboxItemId],
+    );
+    expect(item).toMatchObject({ location_id: flat.id });
+    expect(item?.payload).toEqual({
+      op: {
+        op: 'move_box_room',
+        payload: { moveId: move.id, containerId: box.containerId, placeId: attic },
+      },
+      reason: 'target_trashed',
+      entity: { type: 'place', id: attic, name: '' },
+    });
+    expect(
+      ok(
+        await call(t, `/api/v1/inbox/${result?.inboxItemId}/restore`, {
+          as: ibrahim,
+          headers: ifMatch(item?.row_version ?? 0),
+          body: {},
+        }),
+      ),
+    ).toEqual({ outcome: 'applied' });
+    expect((await boxOf(box.containerId)).destination).toMatchObject({ placeId: attic });
+  });
+
+  it('treats a room in a read-only destination like a missing room', async () => {
+    await join(db, garage.id, louis.userId, 'viewer');
+    const toGarage = await start(ibrahim, { name: 'To garage', toLocationId: garage.id });
+    const box = await newBox(louis, toGarage.id);
+    const workroom = await place(db, garage, 'Workroom');
+    ok(await call(t, `/api/v1/places/${workroom}/trash`, { as: ibrahim, body: {} }));
+    const [result] = await sentOps(t, louis, [
+      op('move_box_room', flat.id, {
+        moveId: toGarage.id,
+        containerId: box.containerId,
+        placeId: workroom,
+      }),
+    ]);
+    expect(result).toMatchObject({ outcome: 'dropped', reason: 'target_missing' });
+    expect(result?.notice).toBeUndefined();
+    const [item] = await own<{ payload: Record<string, unknown> }>(
+      db,
+      'SELECT payload FROM public.inbox_items WHERE id = $1',
+      [result?.inboxItemId],
+    );
+    expect(item?.payload).toBeDefined();
+    expect(item?.payload).not.toHaveProperty('entity');
+    expect(item?.payload).not.toHaveProperty('by');
+  });
+
   it('drops a trashed room with a restore, a room where the move isn’t going, a box out of the move, a done move and a viewer', async () => {
     const box = await newBox(louis, move.id);
     const cellar = await place(db, house, 'Cellar');

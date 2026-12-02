@@ -765,7 +765,25 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
         "video/mp4": "mp4", "video/quicktime": "mov"
     ]
 
+    /// Remove interrupted previews and exports owned by the bridge.
+    private static func sweepTemporaryFiles() {
+        let fs = FileManager.default
+        let prefixes = ["kept-preview-", "kept-export-", "kept-label-"]
+        guard let files = try? fs.contentsOfDirectory(
+            at: fs.temporaryDirectory, includingPropertiesForKeys: [.isDirectoryKey]
+        ) else { return }
+        for file in files {
+            let name = file.lastPathComponent
+            guard let prefix = prefixes.first(where: { name.hasPrefix($0) }),
+                  UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                  (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            else { continue }
+            try? fs.removeItem(at: file)
+        }
+    }
+
     override func load() {
+        Self.sweepTemporaryFiles()
         Task {
             do {
                 let scope = try KeptKeychain.read()?.id
@@ -824,6 +842,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                     self.cancelSessionWork()
                     try self.chatGPT.endSession(context: connection.id)
                     try KeptKeychain.delete()
+                    Self.sweepTemporaryFiles()
                     try? await KeptPhotos.files.clear(scope: connection.id)
                     try? await self.store.use { try $0.clearCache(context: connection.id) }
                     let request = try KeptHTTP.request(
@@ -881,6 +900,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             self.cancelSessionWork()
             if let connection { try self.chatGPT.endSession(context: connection.id) }
             try KeptKeychain.delete()
+            Self.sweepTemporaryFiles()
             self.loggedAuthorizedRequest = false
             var revoked = true
             if let connection {
@@ -1240,7 +1260,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 guard self.nfc == nil else { call.resolve(["status": "busy"]); return }
                 guard let raw = call.getString("url"),
                       case .approved = NFCLabelValidation.validate(urlText: raw, expectedOrigins: origins),
-                      let url = URL(string: raw)
+                      let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines))
                 else { throw KeptNativeError.invalidRequest }
                 if call.getString("mode") == "inspect" { mode = .inspect(url) }
                 else {
@@ -1449,7 +1469,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 "copies": call.getInt("copies") ?? 0, "density": call.getInt("density") ?? 0,
                 "pages": pages,
             ]
-            guard let data = try? JSONSerialization.data(withJSONObject: request) else { throw NiimbotError.invalidImage }
+            guard JSONSerialization.isValidJSONObject(request),
+                  let data = try? JSONSerialization.data(withJSONObject: request) else { throw NiimbotError.invalidImage }
             let preparation = Task.detached(priority: .userInitiated) {
                 try Task.checkCancellation()
                 let job = try NiimbotJobRequest.decode(json: data)
@@ -1510,6 +1531,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
             let connection = try self.requireConnection(call)
             // The PDF is drawn here from the dot pages: the web side sends no PDF bytes.
             guard let object = call.getObject("document"),
+                  JSONSerialization.isValidJSONObject(object),
                   let payload = try? JSONSerialization.data(withJSONObject: object)
             else { throw KeptNativeError.invalidRequest }
             let title = String((call.getString("title") ?? "SheepKeep").prefix(100))
@@ -1762,7 +1784,7 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                       !controller.isBeingDismissed else { throw KeptNativeError.previewUnavailable }
 
                 let metadataURL = folder.appendingPathComponent("kept-held-\(normalizedId).json")
-                try Data(metadata.utf8).write(to: metadataURL, options: .atomic)
+                try Data(metadata.utf8).write(to: metadataURL, options: [.atomic, .completeFileProtection])
                 try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: metadataURL.path)
                 let exportedURLs = [metadataURL] + originals
                 let activity = UIActivityViewController(activityItems: exportedURLs, applicationActivities: nil)

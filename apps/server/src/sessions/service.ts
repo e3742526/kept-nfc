@@ -415,12 +415,18 @@ export type FinishResult = { sessionId: string; eventId: string | null };
 export async function finishSession(
   ctx: Ctx,
   payload: OpPayload<'scan_session_finish'>,
+  locationId?: string,
 ): Promise<FinishResult> {
   const { client, tx, scope } = ctx;
   const id = payload.sessionId.toLowerCase();
   const s = await sessionRow(client, id, true);
   // A count is anyone's who counts there to finish; a pack or a move its own person's.
-  if (!s || (s.started_by !== scope.userId && s.mode !== 'count')) throw notFound();
+  if (
+    !s ||
+    (locationId !== undefined && s.location_id !== locationId.toLowerCase()) ||
+    (s.started_by !== scope.userId && s.mode !== 'count')
+  )
+    throw notFound();
   if (s.finished_at) throw invalid('This session is already saved.');
   await requireAllowed(client, s.location_id, needs(s.mode));
   if (s.mode === 'count') await requireCountsOn(client, s.location_id, 'write');

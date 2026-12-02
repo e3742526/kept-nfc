@@ -642,38 +642,39 @@ export function aiRoutes(state: MockState): MockRoute[] {
       };
     }),
 
-    route('GET', p.aiProviderModels(':id'), ({ params }) => {
-      const provider = cap().providers.find((x) => x.id === params.id);
-      if (!provider) return notFound();
-      if (unreachable(provider))
-        return err(
-          409,
-          'ai_unavailable',
-          "AI isn't available for this location right now.",
-          'The provider did not answer. Try again in a minute.',
-        );
-      const listed = LISTINGS[provider.kind];
-      const chosenMissing = (['vision', 'chat', 'embeddings'] as const).filter((slot) => {
-        const id = provider.models[slot];
-        return (
-          !!id && !listed.some((m) => m.id === id) && !(TYPED.get(provider.id) ?? []).includes(id)
-        );
-      });
-      const typed = (TYPED.get(provider.id) ?? [])
-        .filter((id) => !listed.some((m) => m.id === id))
-        .map((id) => ({
-          id,
-          vision: provider.models.vision === id ? null : false,
-          text: provider.models.embeddings !== id,
-          embeddings: provider.models.embeddings === id,
-          visionSource: null,
-          free: false,
-          typed: true,
-        }));
-      const models = [...listed, ...typed];
-      return { models, fetchedAt: now(), chosenMissing } satisfies AiModelListing;
-    }),
-
+    ...(['GET', 'POST'] as const).map((method) =>
+      route(method, p.aiProviderModels(':id'), ({ params }) => {
+        const provider = cap().providers.find((x) => x.id === params.id);
+        if (!provider) return notFound();
+        if (unreachable(provider))
+          return err(
+            409,
+            'ai_unavailable',
+            "AI isn't available for this location right now.",
+            'The provider did not answer. Try again in a minute.',
+          );
+        const listed = LISTINGS[provider.kind];
+        const chosenMissing = (['vision', 'chat', 'embeddings'] as const).filter((slot) => {
+          const id = provider.models[slot];
+          return (
+            !!id && !listed.some((m) => m.id === id) && !(TYPED.get(provider.id) ?? []).includes(id)
+          );
+        });
+        const typed = (TYPED.get(provider.id) ?? [])
+          .filter((id) => !listed.some((m) => m.id === id))
+          .map((id) => ({
+            id,
+            vision: provider.models.vision === id ? null : false,
+            text: provider.models.embeddings !== id,
+            embeddings: provider.models.embeddings === id,
+            visionSource: null,
+            free: false,
+            typed: true,
+          }));
+        const models = [...listed, ...typed];
+        return { models, fetchedAt: now(), chosenMissing } satisfies AiModelListing;
+      }),
+    ),
     route('DELETE', p.aiProvider(':id'), ({ params }) => {
       const provider = cap().providers.find((x) => x.id === params.id);
       if (!provider) return notFound();

@@ -89,6 +89,19 @@ signature first (below).
 - **Volumes are kept** on `helm uninstall` (`helm.sh/resource-policy: keep`), and so is the bundled
   Postgres's claim (a StatefulSet's claims always are). Delete the PVCs yourself to remove the data.
 
+By default the application pod has no database owner credential. Set `backup.enabled=true`
+to enable scheduled backups. For separate web and worker pods, enable `split.enabled` with that
+setting so only the worker gets the owner credential. Set it explicitly when upgrading a
+release that relied on the previous chart default.
+
+A directory backup PVC must allow multiple pods on the same node during an upgrade. The backup
+worker and migration hook use a database advisory lock to serialize repository writes.
+
+The chart's NetworkPolicies restrict bundled Postgres to this release's server, web, worker
+and migration pods. The web port accepts traffic from the release namespace by default. Add
+the ingress controller namespace to `networkPolicy.webFrom` when it runs elsewhere. The
+cluster's network plugin must support NetworkPolicy.
+
 ## Verify a released chart
 
 ```sh

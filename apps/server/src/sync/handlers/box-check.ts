@@ -10,15 +10,15 @@ import { goneDrop, type Handler, presenceOf, requireLive } from './common.js';
 //   the box"): the count is stale, so the check is dropped as `target_missing`, and the notice
 //   says who moved it. A recount on the phone makes a new check.
 
-export const boxCheckOp: Handler<'box_check'> = async (ctx, { payload }) => {
+export const boxCheckOp: Handler<'box_check'> = async (ctx, { locationId, payload }) => {
   const { client } = ctx;
   const boxId = payload.containerId.toLowerCase();
-  const box = await requireLive(client, [{ type: 'thing', id: boxId }]);
+  const box = await requireLive(client, [{ type: 'thing', id: boxId }], locationId);
   if (box) return box;
 
   for (const line of payload.lines) {
     const id = line.thingId.toLowerCase();
-    const p = await presenceOf(client, 'thing', id);
+    const p = await presenceOf(client, 'thing', id, locationId);
     if (p.state !== 'live') return goneDrop('thing', id, p);
     const { rows } = await client.query<{ container_id: string | null }>(
       'SELECT container_id FROM public.things WHERE id = $1',
@@ -41,6 +41,7 @@ export const boxCheckOp: Handler<'box_check'> = async (ctx, { payload }) => {
   const found = await requireLive(
     client,
     payload.foundElsewhereIds.map((id) => ({ type: 'thing' as const, id })),
+    locationId,
   );
   if (found) return found;
 

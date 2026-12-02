@@ -7,6 +7,7 @@ import {
   type UndoArgs,
   undoConflict,
 } from '../audit/undo.js';
+import { isMoneyRole } from '../files/views.js';
 import { conflict } from '../http/errors.js';
 import { docImagesOf, restoreDocuments } from '../money/documents.js';
 import { moneyOff } from '../money/input.js';
@@ -265,7 +266,10 @@ async function undoClaimDelete(args: UndoArgs): Promise<void> {
   const thingId = await requireThingHere(args, was('thing_id'));
   const { rowCount } = await client.query('SELECT 1 FROM public.claims WHERE id = $1', [id]);
   if (rowCount) throw conflict("Can't undo: that claim is back already.");
-  if (was('cost') !== null || was('covered_amount') !== null) await requireMoney(args);
+  const docs = docImagesOf(was('documents'));
+  const hasMoneyDocs = docs.some((doc) => isMoneyRole(doc.role));
+  if (was('cost') !== null || was('covered_amount') !== null || hasMoneyDocs)
+    await requireMoney(args);
   // A warranty, incident or vendor gone since is left out (their keys and guard would refuse the
   // row).
   const keep = async (table: 'warranties' | 'incidents', ref: unknown) => {
@@ -308,7 +312,6 @@ async function undoClaimDelete(args: UndoArgs): Promise<void> {
       was('closed_on'),
     ],
   );
-  const docs = docImagesOf(was('documents'));
   const back = await restoreDocuments(client, event.locationId, 'claim_id', id, docs);
   const row = await claimRow(client, id);
   await args.audit({
@@ -316,6 +319,7 @@ async function undoClaimDelete(args: UndoArgs): Promise<void> {
     entity: { type: 'claim', id },
     before: null,
     after: { ...claimImage(row), documents: docs.filter((d) => back.includes(d.id)) },
+    ...(hasMoneyDocs ? { fieldClasses: { documents: 'money' as const } } : {}),
     subjects: [thingId],
     rootThingId: thingId,
   });

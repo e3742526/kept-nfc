@@ -227,6 +227,33 @@ export async function runSnapshot(deps: SnapshotDeps, opts: SnapshotOptions): Pr
       throw new BackupRunningError();
     }
     try {
+      if (opts.kind === 'pre_upgrade' && opts.databaseOnly) {
+        const { rows } = await lock.query<{ ready: boolean }>(
+          "SELECT to_regclass('public.backup_runs') IS NOT NULL AS ready",
+        );
+        if (!rows[0]?.ready) {
+          // Older databases can be dumped before they have the operations ledger.
+          const id = randomUUID();
+          const startedAt = new Date().toISOString();
+          const version = deps.version ?? KEPT_VERSION;
+          const { shrank: _shrank, ...figures } = await snapshotOnce(deps, opts, lock, id, version);
+          if (figures.status !== 'ok') {
+            throw new BackupError('the pre-upgrade database snapshot was incomplete');
+          }
+          return {
+            ...figures,
+            id,
+            kind: 'pre_upgrade',
+            startedAt,
+            finishedAt: new Date().toISOString(),
+            storageMode: deps.storage,
+            target: deps.settings.description,
+            fromVersion: opts.fromVersion ?? null,
+            toVersion: opts.toVersion ?? null,
+            verifiedAt: null,
+          };
+        }
+      }
       return await recorded(deps, opts, lock);
     } finally {
       await lock.query('SELECT pg_advisory_unlock($1)', [BACKUP_LOCK_KEY]).catch(() => {});
@@ -419,7 +446,7 @@ async function snapshotOnce(
     }
     const owned = await ownedTables(tx);
     const tables = await countRows(tx, owned);
-    const referenced = await referencedBlobs(tx);
+    const referenced = opts.databaseOnly ? [] : await referencedBlobs(tx);
     const extensions = await extensionsOf(tx);
     await deps.pgTools.dump(deps.ownerUrl, partialDump, { snapshot: head.snapshot });
     const digests = await tableDigests(tx, owned);

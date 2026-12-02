@@ -6,6 +6,7 @@ import {
   type UndoArgs,
   undoConflict,
 } from '../audit/undo.js';
+import { isMoneyRole } from '../files/views.js';
 import { conflict, pgErrorOf } from '../http/errors.js';
 import { gateFor } from '../serialize/gates.js';
 import { moneyOff } from '../things/validate.js';
@@ -120,7 +121,11 @@ async function undoDelete(args: UndoArgs): Promise<void> {
     Object.entries(event.diff).map(([k, c]) => [k, c.before ?? null]),
   ) as DeletedImage;
   if (!img.kind || !img.expires_on) throw notUndoable();
+  const hasMoneyDocs =
+    Array.isArray(img.attachments) && img.attachments.some((entry) => isMoneyRole(entry.role));
   await requireMoney(args);
+  if (hasMoneyDocs && !(await gateFor(args.tx, event.locationId, args.scope)).showMoney)
+    throw moneyOff();
   const { rowCount } = await client.query('SELECT 1 FROM public.expiring_documents WHERE id = $1', [
     id,
   ]);
@@ -199,6 +204,7 @@ async function undoDelete(args: UndoArgs): Promise<void> {
     entity: { type: ENTITY, id },
     before: null,
     after: { ...imageOf(after), attachments: relinked },
+    ...(hasMoneyDocs ? { fieldClasses: { attachments: 'money' as const } } : {}),
     subjects: after.thing_id ? [after.thing_id] : [],
     rootThingId: after.thing_id,
   });

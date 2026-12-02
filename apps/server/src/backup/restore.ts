@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -378,6 +378,20 @@ export async function resolveSnapshot(
   return (found[0] as { id: string }).id;
 }
 
+/** Only regular files inside the extracted tree can supply a restore. */
+async function restoredFile(root: string, key: string): Promise<string> {
+  const base = await realpath(root);
+  const file = path.resolve(base, key);
+  if (
+    !file.startsWith(base + path.sep) ||
+    (await realpath(file)) !== file ||
+    !(await lstat(file)).isFile()
+  ) {
+    throw new RestoreError('an invalid file in the extracted backup');
+  }
+  return file;
+}
+
 export async function runResticRestore(deps: ResticRestoreDeps): Promise<RestoreReport> {
   const print = deps.print ?? (() => {});
   const id = await resolveSnapshot(deps.restic, deps.repo, deps.snapshot);
@@ -387,10 +401,9 @@ export async function runResticRestore(deps: ResticRestoreDeps): Promise<Restore
     const dbTree = path.join(work, 'db');
     await mkdir(dbTree, { mode: 0o700 });
     await deps.restic.restore(deps.repo, id, { target: dbTree, include: ['/backup/db'] });
-    const dbDir = path.join(dbTree, 'backup', 'db');
     let raw: Buffer;
     try {
-      raw = await readFile(path.join(dbDir, 'manifest.json'));
+      raw = await readFile(await restoredFile(dbTree, 'backup/db/manifest.json'));
     } catch {
       throw new RestoreError(`snapshot ${id.slice(0, 8)} holds no Kept backup manifest`);
     }
@@ -408,13 +421,13 @@ export async function runResticRestore(deps: ResticRestoreDeps): Promise<Restore
           : sampleOf(manifest.blobs, deps.checkFiles).map((b) => `/blobs/${b.key}`);
       await deps.restic.restore(deps.repo, id, { target: filesTree, include: wanted });
       fileSource = async (key, file) => {
-        await copyFile(path.join(filesTree, 'blobs', key), file);
+        await copyFile(await restoredFile(filesTree, `blobs/${key}`), file);
       };
     }
     return await restoreCore({
       ownerUrl: deps.ownerUrl,
       manifest,
-      dumpFile: path.join(dbDir, manifest.database.file),
+      dumpFile: await restoredFile(dbTree, `backup/db/${manifest.database.file}`),
       source: id.slice(0, 8),
       files:
         deps.checkFiles === undefined

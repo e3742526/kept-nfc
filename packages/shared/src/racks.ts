@@ -134,7 +134,7 @@ export function rackProblem(
   const units = unitsOf(gear);
   if (!isHalfStep(at.u) || !isHalfStep(units)) return { reason: 'half' };
   if (units === 0) return { reason: 'zero' };
-  if (at.u < 1 || at.u + units > rack.units + 1) {
+  if (units < 0 || at.u < 1 || at.u + units > rack.units + 1) {
     return { reason: 'outside', top: rack.units };
   }
   const mine = new Set(halvesOf(at.u, units));

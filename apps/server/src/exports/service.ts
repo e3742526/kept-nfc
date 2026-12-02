@@ -8,6 +8,7 @@ import {
 } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
+import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import type { SecretKeys } from '../crypto/keyring.js';
 import type { Scope, Tx } from '../db/scope.js';
@@ -223,8 +224,25 @@ export async function createExport(
   if (kind === 'location') {
     requireCan(me.role, 'location.export-import', 'Only owners and admins can export a location.');
   }
+  const { rows: profile } = await client.query<{ locale: string; digits: 'western' | 'eastern' }>(
+    'SELECT locale, digits FROM public.user_profiles WHERE user_id = kept.current_user_id()',
+  );
+  const locale = (['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi'] as const).find(
+    (l) => l === (profile[0]?.locale ?? '').slice(0, 2),
+  );
+  const options: ExportOptions = optionsOf({
+    ...(locale ? { locale } : {}),
+    ...(profile[0]?.digits ? { digits: profile[0].digits } : {}),
+    ...body.options,
+  });
+
   const id = (body.id ?? newId()).toLowerCase();
+  const includeSecrets = body.includeSecrets === true;
   if (body.id) {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('kept.export.id:' || $1, 0))",
+      [id],
+    );
     // The same id again (a retry after a lost answer): the run it made, if it is the caller's.
     const { rows } = await client.query<RunRow>(
       `SELECT ${RUN_COLUMNS} FROM public.export_runs x
@@ -232,10 +250,27 @@ export async function createExport(
         WHERE x.id = $1 AND x.kind IN ('location', 'me')`,
       [id],
     );
-    if (rows[0]) return viewOf(rows[0]);
+    const run = rows[0];
+    if (run) {
+      const saved = optionsOf(run.options);
+      const needsOwner = includeSecrets && me.role !== 'owner';
+      if (needsOwner) throw forbidden('Only the owner can include secrets.');
+      if (
+        run.kind !== kind ||
+        run.location_id !== locationId ||
+        run.include_secrets !== includeSecrets ||
+        Object.entries(options).some(([key, value]) => saved[key as keyof ExportOptions] !== value)
+      ) {
+        throw new AppError(
+          'idempotency_mismatch',
+          409,
+          'That export id was used with different options.',
+        );
+      }
+      return viewOf(run);
+    }
   }
 
-  const includeSecrets = body.includeSecrets === true;
   let sealed: { ciphertext: unknown; keyVersion: number } | null = null;
   if (includeSecrets) {
     if (me.role !== 'owner') throw forbidden('Only the owner can include secrets.');
@@ -257,18 +292,6 @@ export async function createExport(
 
   await checkRate(client);
   await checkRunning(client, locationId);
-
-  const { rows: profile } = await client.query<{ locale: string; digits: 'western' | 'eastern' }>(
-    'SELECT locale, digits FROM public.user_profiles WHERE user_id = kept.current_user_id()',
-  );
-  const locale = (['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi'] as const).find(
-    (l) => l === (profile[0]?.locale ?? '').slice(0, 2),
-  );
-  const options: ExportOptions = optionsOf({
-    ...(locale ? { locale } : {}),
-    ...(profile[0]?.digits ? { digits: profile[0].digits } : {}),
-    ...body.options,
-  });
 
   if (includeSecrets && deps.secretKeys) {
     const salt = newSalt();
@@ -305,7 +328,7 @@ export async function createExport(
   }
   await audited(tx, {
     locationId,
-    actor: { type: 'user', id: scope.userId },
+    actor: actorOf(scope),
     action: 'export.create',
     entity: { type: 'export_run', id },
     before: null,
@@ -404,7 +427,7 @@ export async function exportView(
     });
     await audited(tx, {
       locationId: run.location_id,
-      actor: { type: 'user', id: scope.userId },
+      actor: actorOf(scope),
       action: 'export.download',
       entity: { type: 'export_run', id: run.id },
       before: null,
@@ -476,7 +499,7 @@ export async function cancelExport(
     await client.query('SELECT kept.export_run_finish($1, NULL, $2, NULL)', [run.id, 'cancelled']);
     await audited(tx, {
       locationId: run.location_id,
-      actor: { type: 'user', id: scope.userId },
+      actor: actorOf(scope),
       action: 'export.cancel',
       entity: { type: 'export_run', id: run.id },
       before: { status: run.status },

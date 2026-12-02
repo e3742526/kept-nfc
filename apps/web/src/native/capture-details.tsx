@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Checkbox } from 'react-aria-components';
 import type { ResolvedField } from '@/api/inventory/types';
 import { Button } from '@/components/ui/button';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import type { PhotoSuggestion } from './capture-ai';
 import { equivalentCategory } from './category-picker';
 import { nativeCustomPatch } from './custom-fields';
@@ -199,6 +200,7 @@ export function DetailSuggestions({
         <ul className="m-0 grid list-none gap-1 p-0" aria-label={t`Suggestions`}>
           {rows.map((row) => {
             const current = row.replaces;
+            const source = safeHttpUrl(row.source);
             return (
               <li key={row.key}>
                 <Checkbox
@@ -240,14 +242,14 @@ export function DetailSuggestions({
                     </>
                   )}
                 </Checkbox>
-                {row.source && (
+                {source && (
                   <a
                     className="ms-5 block min-h-9 text-small text-ink underline"
-                    href={row.source}
+                    href={source}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {new URL(row.source).hostname}
+                    {new URL(source).hostname}
                   </a>
                 )}
               </li>

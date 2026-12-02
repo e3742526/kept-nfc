@@ -1,3 +1,5 @@
+import { can } from '@kept/shared';
+import { callerMembership } from '../../locations/access.js';
 import { moveThings } from '../../things/move.js';
 import {
   type Dropped,
@@ -18,17 +20,22 @@ import {
 // - A thing of the move trashed meanwhile stays in the trash (the later change wins); the others
 //   move, and the answer's `notice` names it. When none is left, the op is dropped as trashed.
 
-export const move: Handler<'move'> = async (ctx, { payload }) => {
+export const move: Handler<'move'> = async (ctx, { locationId, payload }) => {
   const { client } = ctx;
   const to = targetRef(payload.to) as { type: 'thing' | 'place'; id: string };
-  const target = await requireLive(client, [to]);
+  const target = await requireLive(client, [to], locationId);
   if (target) return target;
 
   const live: string[] = [];
   let first: Dropped | null = null;
   for (const id of new Set(payload.thingIds.map((x) => x.toLowerCase()))) {
     const p = await presenceOf(client, 'thing', id);
-    if (p.state === 'live') live.push(id);
+    if (p.locationId && p.locationId !== locationId.toLowerCase()) {
+      const membership = await callerMembership(client, p.locationId);
+      if (!membership || !can(membership.role, 'things.edit')) continue;
+      // Only a live, writable source may cross locations. Inbox details stay at the source.
+      if (p.state === 'live') live.push(id);
+    } else if (p.state === 'live') live.push(id);
     else first ??= goneDrop('thing', id, p);
   }
   if (live.length === 0) return first ?? { outcome: 'dropped', reason: 'target_missing' };

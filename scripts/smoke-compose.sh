@@ -25,12 +25,10 @@
 #
 # BOOT_TIMEOUT (seconds, default 180) bounds each wait for /readyz. OLD_IMAGE (default: the image
 # under test) is what scenario 5's first half runs, e.g. ghcr.io/keptinventory/kept:1.12.5.
-# Docker: DOCKER_CONFIG defaults to /tmp/kept-docker-config, as in scripts/ci-local.sh.
 set -euo pipefail
 
 image=${1:?usage: smoke-compose.sh <image>}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-export DOCKER_CONFIG=${DOCKER_CONFIG:-/tmp/kept-docker-config}
 export KEPT_IMAGE=$image
 OLD_IMAGE=${OLD_IMAGE:-$image}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-180}

@@ -48,8 +48,6 @@ export const NOT_IN_ENV_EXAMPLE = {
   // Kept serving TLS itself and rotating its key: the HTTPS page and the key runbook.
   KEPT_TLS_CERT_FILE: 'documented on the HTTPS page',
   KEPT_TLS_KEY_FILE: 'documented on the HTTPS page',
-  KEPT_SECRET_KEY_VERSION: 'a key-rotation runbook step',
-  KEPT_SECRET_KEYS_RETIRED: 'a key-rotation runbook step',
   // Not in the example as of 1.14.4; decide when someone asks.
   KEPT_APPRISE_URL: 'not in the example as of 1.14.4',
   KEPT_BACKUP_KEEP: 'not in the example as of 1.14.4',

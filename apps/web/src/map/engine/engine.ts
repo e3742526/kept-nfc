@@ -59,17 +59,7 @@ import {
 } from '../layout';
 import { nearestTurn, readTurn, writeTurn } from '../turns';
 import { fullHeight, hungShown, wallHeight } from '../walls';
-import {
-  block,
-  cy,
-  drawnModels,
-  floorMaterial,
-  floorMats,
-  type Materials,
-  materials,
-  rb,
-  rgeo,
-} from './draw';
+import { block, cy, drawnModels, floorMaterial, type Materials, materials, rb, rgeo } from './draw';
 import { hasGlb, loadModel, modelStats, readyModel, wasRequested } from './models';
 
 export type Sel = { type: 'room' | 'item'; id: string };
@@ -198,6 +188,11 @@ export class MapEngine {
   private readonly tip: HTMLElement;
 
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly environment: THREE.WebGLRenderTarget;
+  private readonly groundGeo = new THREE.PlaneGeometry(800, 800);
+  // Scene nodes can share cached glTF and drawing resources. Only dispose what the engine owns.
+  private readonly roomMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly transientMaterials = new WeakSet<THREE.Material>();
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);
   private readonly hemi = new THREE.HemisphereLight(0xffffff, 0xb9ad98, 0.6);
@@ -340,7 +335,10 @@ export class MapEngine {
     renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer = renderer;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnvironment = new RoomEnvironment();
+    this.environment = pmrem.fromScene(roomEnvironment, 0.04);
+    this.scene.environment = this.environment.texture;
+    roomEnvironment.dispose();
     pmrem.dispose();
     this.scene.environmentIntensity = 0.55;
     this.F = materials();
@@ -353,7 +351,7 @@ export class MapEngine {
     sun.shadow.normalBias = 0.02;
     sun.shadow.radius = 3;
     this.scene.add(this.hemi, sun, sun.target);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), this.groundMat);
+    const ground = new THREE.Mesh(this.groundGeo, this.groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.21;
     ground.receiveShadow = true;
@@ -398,14 +396,76 @@ export class MapEngine {
   // ---- Lifecycle -----------------------------------------------------------------------------
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.dropHold();
     for (const off of this.cleanup) off();
-    for (const b of this.floorBatches.values()) for (const bm of b.list) bm.dispose();
-    this.partLine.dispose();
-    this.partFill.dispose();
+    this.disposeWorld();
+    this.clearPreview();
+    for (const texture of this.underlayTextures.values()) texture.dispose();
+    this.underlayTextures.clear();
+    for (const group of this.drawn.values()) this.disposeTransient(group);
+    this.drawn.clear();
+    this.groundGeo.dispose();
+    for (const material of [
+      this.groundMat,
+      this.wallMat,
+      this.skirtMat,
+      this.gridMat,
+      this.handleMat,
+      this.partLine,
+      this.partFill,
+      ...this.pinMats.values(),
+      ...this.glowMats.values(),
+      ...this.hoverMats.values(),
+      ...this.fadeMats.values(),
+    ])
+      material.dispose();
+    this.sun.shadow.dispose();
+    this.scene.environment = null;
+    this.environment.dispose();
     this.renderer.dispose();
     this.labelsEl.replaceChildren();
+  }
+
+  private disposeTransient(root: THREE.Object3D): void {
+    root.removeFromParent();
+    root.traverse((node) => {
+      const mesh = node as THREE.Mesh | THREE.Line;
+      mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (material instanceof THREE.Material && this.transientMaterials.has(material)) {
+        material.dispose();
+      }
+    });
+  }
+
+  private clearPreview(): void {
+    if (this.preview) this.disposeTransient(this.preview);
+    this.preview = null;
+  }
+
+  private disposeRoom(id: string): void {
+    const group = this.roomGroups.get(id);
+    if (group) this.disposeTransient(group);
+    this.handles.delete(id);
+    const material = this.roomMaterials.get(id);
+    material?.map?.dispose();
+    this.roomMaterials.delete(id);
+  }
+
+  private disposeWorld(): void {
+    for (const id of this.roomGroups.keys()) this.disposeRoom(id);
+    for (const pin of this.pinMeshes) this.disposeTransient(pin);
+    if (this.partGroup) this.disposeTransient(this.partGroup);
+    this.partGroup = null;
+    for (const level of this.levelGroups.values()) {
+      for (const node of [...level.children]) {
+        if (node.userData.underlay) this.disposeTransient(node);
+      }
+    }
+    for (const b of this.floorBatches.values()) for (const bm of b.list) bm.dispose();
+    this.world.clear();
   }
 
   /** A new plan from the server (after a save, an undo or a reload): rebuild everything. */
@@ -448,7 +508,7 @@ export class MapEngine {
     const d = dark();
     this.wallMat.color.setHex(d ? 0x34312c : 0xede9e0);
     this.skirtMat.color.setHex(d ? 0x2a2824 : 0xffffff);
-    for (const m of floorMats.values()) m.color.setHex(d ? 0x8a8378 : 0xffffff);
+    for (const m of this.roomMaterials.values()) m.color.setHex(d ? 0x8a8378 : 0xffffff);
     this.groundMat.color.set(css('--paper') || (d ? '#151412' : '#F2F1EC'));
     this.scene.background = new THREE.Color(css('--paper') || (d ? '#151412' : '#F2F1EC'));
     this.gridMat.color.setHex(d ? 0x8e887c : 0x8c7f66);
@@ -506,7 +566,8 @@ export class MapEngine {
   }
 
   private buildRoom(r: Room): void {
-    this.roomGroups.get(r.id)?.removeFromParent();
+    this.disposeRoom(r.id);
+    this.walls = this.walls.filter((m) => m.userData.room !== r.id);
     if (r.proposed) {
       this.buildProposal(r);
       return;
@@ -516,13 +577,16 @@ export class MapEngine {
     g.position.set(r.x, 0, r.z);
     g.userData = { type: 'room', id: r.id };
     const pick: Pick = { type: 'room', id: r.id };
-    const floor = new THREE.Mesh(rgeo(r.w, 0.2, r.d, 0.02), floorMaterial(r));
+    const mat = floorMaterial(r);
+    mat.color.setHex(dark() ? 0x8a8378 : 0xffffff);
+    this.roomMaterials.set(r.id, mat);
+    this.transientMaterials.add(mat);
+    const floor = new THREE.Mesh(rgeo(r.w, 0.2, r.d, 0.02, false), mat);
     floor.position.set(r.w / 2, -0.1, r.d / 2);
     floor.receiveShadow = true;
     floor.userData.pick = pick;
     g.add(floor);
     const edge = new THREE.Group();
-    this.walls = this.walls.filter((m) => m.userData.room !== r.id);
     // Each wall its own mesh, standing on the floor, so it can drop to a curb (applyWalls): the
     // two back walls of a room, and any wall something hangs on, tall enough for it (#138).
     const tops = wallTops(this.plan.items, r.id);
@@ -582,11 +646,11 @@ export class MapEngine {
             8,
           );
         if (x0 !== x1) {
-          rb(edge, len, 0.05, 0.06, (x0 + x1) / 2, 1.02, z0, F.walnut, 0.01);
-          rb(edge, len, 0.8, 0.012, (x0 + x1) / 2, 0.5, z0, F.glass, 0);
+          rb(edge, len, 0.05, 0.06, (x0 + x1) / 2, 1.02, z0, F.walnut, 0.01, false);
+          rb(edge, len, 0.8, 0.012, (x0 + x1) / 2, 0.5, z0, F.glass, 0, false);
         } else {
-          rb(edge, 0.06, 0.05, len, x0, 1.02, (z0 + z1) / 2, F.walnut, 0.01);
-          rb(edge, 0.012, 0.8, len, x0, 0.5, (z0 + z1) / 2, F.glass, 0);
+          rb(edge, 0.06, 0.05, len, x0, 1.02, (z0 + z1) / 2, F.walnut, 0.01, false);
+          rb(edge, 0.012, 0.8, len, x0, 0.5, (z0 + z1) / 2, F.glass, 0, false);
         }
       }
     } else if (r.kind === 'terrace') {
@@ -599,11 +663,14 @@ export class MapEngine {
         [r.w, t, r.w / 2, r.d - t / 2, 0.3],
         [t, r.d, r.w - t / 2, r.d / 2, 0.3],
       ] as const) {
-        rb(edge, w, h, d, x, h / 2, z, F.parapet, 0);
-        rb(edge, w + 0.04, 0.05, d + 0.04, x, h + 0.025, z, F.stone, 0.01);
+        rb(edge, w, h, d, x, h / 2, z, F.parapet, 0, false);
+        rb(edge, w + 0.04, 0.05, d + 0.04, x, h + 0.025, z, F.stone, 0.01, false);
       }
     }
-    if (edge.children.length) g.add(this.mergeByMaterial(edge, pick));
+    if (edge.children.length) {
+      g.add(this.mergeByMaterial(edge, pick));
+      this.disposeTransient(edge);
+    }
     const pts: number[] = [];
     for (let x = 0; x <= r.w; x++) pts.push(x, 0.004, 0, x, 0.004, r.d);
     for (let z = 0; z <= r.d; z++) pts.push(0, 0.004, z, r.w, 0.004, z);
@@ -644,6 +711,7 @@ export class MapEngine {
         depthWrite: false,
       }),
     );
+    this.transientMaterials.add(fill.material);
     fill.position.set(r.w / 2, 0.012, r.d / 2);
     fill.userData.pick = pick;
     fill.renderOrder = 2;
@@ -661,6 +729,7 @@ export class MapEngine {
       edge,
       new THREE.LineDashedMaterial({ color: violet, dashSize: 0.25, gapSize: 0.15 }),
     );
+    this.transientMaterials.add(line.material);
     line.computeLineDistances();
     line.renderOrder = 3;
     g.add(line);
@@ -704,6 +773,7 @@ export class MapEngine {
           depthWrite: false,
         }),
       );
+      this.transientMaterials.add(plane.material);
       plane.rotation.x = -Math.PI / 2;
       plane.renderOrder = 1;
       const holder = new THREE.Group();
@@ -720,6 +790,13 @@ export class MapEngine {
   /** The plan images under a floor plan's proposals (D266), or none. */
   setUnderlays(list: readonly Underlay[]): void {
     this.underlays = [...list];
+    const urls = new Set(list.map((underlay) => underlay.url));
+    for (const [url, texture] of this.underlayTextures) {
+      if (!urls.has(url)) {
+        texture.dispose();
+        this.underlayTextures.delete(url);
+      }
+    }
     this.rebuild();
   }
 
@@ -733,7 +810,11 @@ export class MapEngine {
     const old = this.itemGroups.get(it.id);
     if (old) {
       old.removeFromParent();
-      this.pinMeshes = this.pinMeshes.filter((p) => p.userData.item !== it.id);
+      this.pinMeshes = this.pinMeshes.filter((p) => {
+        if (p.userData.item !== it.id) return true;
+        this.disposeTransient(p);
+        return false;
+      });
     }
     const m = mapModel(it.model);
     const r = this.roomOf(it.roomId);
@@ -1036,12 +1117,11 @@ export class MapEngine {
   }
 
   private rebuild(): void {
-    this.world.clear();
+    this.disposeWorld();
     this.levelGroups.clear();
     this.roomGroups.clear();
     this.itemGroups.clear();
     this.handles.clear();
-    for (const b of this.floorBatches.values()) for (const bm of b.list) bm.dispose();
     this.floorBatches.clear();
     this.pinMeshes = [];
     this.walls = [];
@@ -1659,7 +1739,7 @@ export class MapEngine {
 
   private doHover = (): void => {
     this.hoverPending = false;
-    if (!this.hoverAt) return;
+    if (this.disposed || !this.hoverAt) return;
     const [x, y] = this.hoverAt;
     const p = this.pick(x, y);
     let sel: Sel | null = null;
@@ -1927,8 +2007,7 @@ export class MapEngine {
         if (this.drag.held) this.letGo();
       }
       this.drag = null;
-      this.preview?.removeFromParent();
-      this.preview = null;
+      this.clearPreview();
       return;
     }
     this.drag = null;
@@ -2138,6 +2217,7 @@ export class MapEngine {
             opacity: 0.45,
           }),
         );
+        this.transientMaterials.add(this.preview.material as THREE.Material);
         this.scene.add(this.preview);
       }
       this.preview.scale.set(drag.rect.w, 1, drag.rect.d);
@@ -2161,8 +2241,7 @@ export class MapEngine {
       const d = this.drag;
       this.drag = null;
       if (d.type === 'draw') {
-        this.preview?.removeFromParent();
-        this.preview = null;
+        this.clearPreview();
         this.events.onHint(this.s.tool);
         if (d.rect && d.big && !overlapsRoom(this.plan.rooms, d.rect, null, this.s.levelKey)) {
           this.events.onDrawRoom(d.rect, this.s.levelKey);

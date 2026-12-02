@@ -19,6 +19,7 @@ import { isApiError } from '@/api/client';
 import { inventoryApi } from '@/api/inventory/queries';
 import type { ContentsChoiceDetails, PlaceView, TrashResult } from '@/api/inventory/types';
 import { useOfferUndo } from '@/components/history/undo';
+import { useOnLoanConfirm } from '@/components/lending/on-loan';
 import { Notice, useErrorText } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -91,6 +92,7 @@ function TrashForm({
   const { t } = useLingui();
   const errorText = useErrorText();
   const offerUndo = useOfferUndo();
+  const withConfirm = useOnLoanConfirm();
   const nameOf = usePlaceName();
   const invalidate = useInvalidateBrowse();
   const tree = usePlaceTree(place.locationId);
@@ -116,15 +118,20 @@ function TrashForm({
 
   const trash = useMutation({
     mutationFn: () =>
-      inventoryApi.trashPlace(
-        place.id,
-        !hasContents
-          ? {}
-          : choice === 'trash'
-            ? { contents: 'trash' }
-            : { contents: 'move', ...(target ? { moveTo: { placeId: target.placeId } } : {}) },
+      withConfirm(
+        (confirmed) =>
+          inventoryApi.trashPlace(place.id, {
+            ...(hasContents && { contents: choice }),
+            ...(hasContents &&
+              choice === 'move' &&
+              target && { moveTo: { placeId: target.placeId } }),
+            ...(confirmed ? { onLoan: 'confirm' } : {}),
+          }),
+        t`Move to trash`,
       ),
-    onSuccess: ({ body, auditEvents }) => {
+    onSuccess: (result) => {
+      if (!result) return;
+      const { body, auditEvents } = result;
       // In the trash: its own queries aren't asked again (a 404), and the page moves on at once
       // while the lists refresh behind it (#336).
       void invalidate({ gone: place.id });

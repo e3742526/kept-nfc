@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Description, Label } from '@/components/ui/field';
 import { Segmented } from '@/components/ui/segmented';
 import { TickBox } from '@/components/ui/tick-box';
+import { appHref } from '@/lib/base-path';
 import { useLocationName } from '@/lib/labels';
 import { leave } from '@/lib/leave';
 import { useOnline } from '@/lib/online';
@@ -42,7 +43,7 @@ export const Route = createFileRoute('/oauth/consent')({
  */
 function useRawQuery(): string {
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
-  if (typeof window !== 'undefined' && window.location.pathname === '/oauth/consent')
+  if (typeof window !== 'undefined' && window.location.pathname === appHref('/oauth/consent'))
     return window.location.search;
   return searchStr;
 }

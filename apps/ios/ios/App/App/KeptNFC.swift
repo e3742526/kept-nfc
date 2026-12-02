@@ -100,9 +100,8 @@ final class KeptNFC: NSObject, @preconcurrency NFCNDEFReaderSessionDelegate {
 
     func finishFind(alertMessage: String?) {
         guard case .find = mode, result != nil else { return }
-        if let alertMessage, !alertMessage.isEmpty {
-            session?.alertMessage = alertMessage
-        }
+        let message = alertMessage.flatMap { $0.isEmpty ? nil : $0 } ?? messages["matched"]
+        if let message { session?.alertMessage = message }
         finish("matched")
     }
 
@@ -116,8 +115,6 @@ final class KeptNFC: NSObject, @preconcurrency NFCNDEFReaderSessionDelegate {
         if let sessionId { answer["sessionId"] = sessionId }
         if case .write = mode { answer["writeStarted"] = writeStarted }
         if state == "written", let message = messages["written"] {
-            session?.alertMessage = message
-        } else if state == "matched", let message = messages["matched"], !(session?.alertMessage.isEmpty == false) {
             session?.alertMessage = message
         }
         let activeSession = session

@@ -1,4 +1,66 @@
 ---
+# Source: kept/templates/network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kept-postgres
+  labels:
+    app.kubernetes.io/name: kept
+    app.kubernetes.io/instance: kept
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kept-0.0.0-dev
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kept
+      app.kubernetes.io/instance: kept
+      app.kubernetes.io/component: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kept
+              app.kubernetes.io/instance: kept
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [server, web, worker, migrate, db-roles]
+      ports:
+        - port: 5432
+          protocol: TCP
+
+---
+# Source: kept/templates/network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kept-web
+  labels:
+    app.kubernetes.io/name: kept
+    app.kubernetes.io/instance: kept
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: kept-0.0.0-dev
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kept
+      app.kubernetes.io/instance: kept
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [server, web, worker]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 8080
+          protocol: TCP
+
+---
 # Source: kept/templates/postgres.yaml
 apiVersion: v1
 kind: ConfigMap
@@ -258,13 +320,6 @@ spec:
                   key: KEPT_DB_SYSTEM_PASSWORD
             - name: KEPT_SYSTEM_DATABASE_URL
               value: "postgres://kept_system:$(KEPT_DB_SYSTEM_PASSWORD)@kept-postgres:5432/kept"
-            - name: KEPT_DB_OWNER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: kept-db
-                  key: KEPT_DB_OWNER_PASSWORD
-            - name: KEPT_OWNER_DATABASE_URL
-              value: "postgres://kept_owner:$(KEPT_DB_OWNER_PASSWORD)@kept-postgres:5432/kept"
             - name: KEPT_PUBLIC_URL
               value: "https://kept.example.org"
             - name: KEPT_STORAGE

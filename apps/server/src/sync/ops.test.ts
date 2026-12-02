@@ -90,6 +90,16 @@ afterAll(async () => {
   await files.cleanup();
 });
 
+it('keeps details of a trashed item in another location out of this sync response', async () => {
+  const garage = await createLocation(t, db, ibrahim, 'complete', 'Garage');
+  await join(db, garage.id, louis.userId, 'viewer');
+  const target = await createThing(t, ibrahim, garage, { name: 'Box in Garage' });
+  ok(await call(t, `/api/v1/things/${target.id}/trash`, { as: ibrahim, body: {} }));
+  const [result] = await sent(t, louis, [op('mark_seen', home.id, { thingId: target.id })]);
+  expect(result).toMatchObject({ outcome: 'dropped', reason: 'target_missing' });
+  expect(result?.notice).toBeUndefined();
+});
+
 describe('POST /api/v1/sync/ops', () => {
   it('logs only the latest three location photos by capture time, independently of the gallery', async () => {
     const { id, isContainer } = await createThing(t, ibrahim, home, {

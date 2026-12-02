@@ -12,6 +12,7 @@
  */
 import type { Serwist } from '@serwist/window';
 import { useEffect, useSyncExternalStore } from 'react';
+import { appHref } from '@/lib/base-path';
 import type { OfflineStore } from '@/offline/store';
 import { isRuntimeCachedChunk } from './sw-routes';
 
@@ -141,7 +142,7 @@ export function registerServiceWorker(): Updates | null {
   const start = async () => {
     try {
       const { Serwist } = await import('@serwist/window');
-      worker = new Serwist('/sw.js', { scope: '/', type: 'classic' });
+      worker = new Serwist(appHref('/sw.js'), { scope: appHref('/'), type: 'classic' });
       worker.addEventListener('waiting', () => updates.onWaiting());
       worker.addEventListener('controlling', (e) => {
         updates.onControlling(e.isUpdate === true);

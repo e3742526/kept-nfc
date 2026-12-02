@@ -1,5 +1,6 @@
-import { requireMovingOn, unpackBox, updateBox } from '../../moving/service.js';
-import { type Handler, requireLive } from './common.js';
+import { unpackBox, updateBox } from '../../moving/service.js';
+import type { Handler } from './common.js';
+import { checkMovingTargets } from './moving-targets.js';
 
 // `move_box` (1.x, D251) → moving/service.ts: a moving box marked on the phone in the middle of
 // the move, where there may be no signal. `packed` and `in_transit` change its state; `unpacked`
@@ -13,12 +14,7 @@ import { type Handler, requireLive } from './common.js';
 // drops as `target_missing`; one marked done, or Moving mode turned off there, as `invalid`.
 
 export const moveBoxOp: Handler<'move_box'> = async (ctx, { locationId, takenAt, payload }) => {
-  const { client } = ctx;
-  await requireMovingOn(ctx, locationId);
-  const gone = await requireLive(client, [
-    { type: 'thing', id: payload.containerId },
-    ...(payload.placeId ? [{ type: 'place' as const, id: payload.placeId }] : []),
-  ]);
+  const gone = await checkMovingTargets(ctx, locationId, payload);
   if (gone) return gone;
   const opts = { at: takenAt };
   const out =

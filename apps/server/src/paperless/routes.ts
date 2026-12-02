@@ -511,7 +511,12 @@ export async function paperlessRoutes(app: KeptApp, deps: InventoryDeps): Promis
       });
       const baseUrl = paperlessRoot(req.body.url);
       let token = req.body.token !== undefined ? paperlessToken(req.body.token) : undefined;
-      if (!token && existing) token = (await connectionOf(locationId))?.config.token;
+      if (token === undefined && existing?.base_url === baseUrl) {
+        const saved = await connectionOf(locationId);
+        if (saved?.id === existing.id && saved.config.baseUrl === baseUrl) {
+          token = saved.config.token;
+        }
+      }
       if (!token) throw invalid('token: the API token from your Paperless profile.');
       const config: PaperlessConfig = { baseUrl, token };
       await limit('paperless-check', requireScope(req).userId, reply);

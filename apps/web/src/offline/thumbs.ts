@@ -21,7 +21,7 @@ export const fetchThumb: ThumbFetch = async (fileId) => {
   const { url } = await api.post<{ url: string }>(inventoryPaths.fileUrl(fileId), {
     variant: 'thumb',
   });
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await fetch(url, { credentials: 'same-origin' });
   if (!res.ok) throw new Error(`thumb ${fileId}: HTTP ${res.status}`);
   return res.blob();
 };

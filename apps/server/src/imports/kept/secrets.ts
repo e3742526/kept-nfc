@@ -20,6 +20,7 @@ import {
 import type { OpenArchive } from '../../portability/zip/read.js';
 import { setSecret, subjectOf } from '../../secrets/service.js';
 import type { FileStorage } from '../../storage/blob-store.js';
+import { ownAccount } from '../../tokens/service.js';
 import type { IdMap } from './ids.js';
 import { openKeptArchive, readManifest } from './read.js';
 
@@ -48,14 +49,15 @@ type RunHead = {
   source: string;
   status: string;
   archive_bytes: number | null;
+  archive_sha256: string | null;
   archive_ready_at: Date | null;
 };
 
-async function runHead(client: pg.ClientBase, runId: string): Promise<RunHead> {
+async function runHead(client: pg.ClientBase, runId: string, lock = false): Promise<RunHead> {
   const { rows } = await client.query<RunHead>(
     `SELECT id, location_id, source, status, archive_bytes::float8 AS archive_bytes,
-            archive_ready_at
-       FROM public.import_runs WHERE id = $1`,
+            archive_ready_at, archive_sha256
+       FROM public.import_runs WHERE id = $1${lock ? ' FOR UPDATE' : ''}`,
     [runId],
   );
   const run = rows[0];
@@ -128,7 +130,13 @@ export async function unlockSecrets(
   const sealed = sealRunKey(deps.keys, 'import_runs', runId, key);
   key.fill(0);
   await withScope(deps.pools.app, scope, async (tx, client) => {
-    const now = await runHead(client, runId);
+    const now = await runHead(client, runId, true);
+    if (
+      now.archive_sha256 !== head.archive_sha256 ||
+      now.archive_ready_at?.getTime() !== head.archive_ready_at?.getTime()
+    ) {
+      throw conflict('The uploaded export changed. Enter its passphrase again.');
+    }
     if (now.status !== 'draft' && now.status !== 'checked') {
       throw conflict(`This import is ${now.status}; its passphrase is given before it starts.`);
     }
@@ -136,16 +144,15 @@ export async function unlockSecrets(
       `UPDATE public.import_runs SET secrets_key_ciphertext = $2, key_version = $3 WHERE id = $1`,
       [runId, JSON.stringify(sealed.ciphertext), sealed.keyVersion],
     );
-    if (now.location_id) {
-      await audited(tx, {
-        locationId: now.location_id,
-        actor: actorOf(scope),
-        action: 'import.passphrase',
-        entity: { type: 'import_run', id: runId },
-        after: { unlocked: true },
-        requestId,
-      });
-    }
+    await audited(tx, {
+      locationId: now.location_id,
+      ...(now.location_id ? {} : { ownerAccountId: await ownAccount(tx) }),
+      actor: actorOf(scope),
+      action: 'import.passphrase',
+      entity: { type: 'import_run', id: runId },
+      after: { unlocked: true },
+      requestId,
+    });
   });
 }
 

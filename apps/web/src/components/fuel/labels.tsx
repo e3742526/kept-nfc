@@ -85,6 +85,7 @@ export function useConsumptionText() {
   const short = useFuelUnitShort();
   return (perHundred: string, fuelUnit: FuelUnit, distanceUnit: string): string => {
     const d = displayConsumption(perHundred, fuelUnit, distanceUnit, units);
+    if (!d) return '—';
     const v = decimal(d.value, 1);
     switch (d.unit) {
       case 'L/100 km':

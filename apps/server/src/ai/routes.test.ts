@@ -422,6 +422,21 @@ describe('keys: PUT /api/v1/ai/providers/:scope', () => {
     ok(await put(ibrahim, 'account', { models: { chat: 'openai/gpt-oss-120b' } }, now));
   });
 
+  it('requires a replacement key to change the provider endpoint', async () => {
+    const current = await accountKey();
+    const before = fetched.length;
+    const change = await put(
+      ibrahim,
+      'account',
+      { kind: 'openai_compatible', baseUrl: 'https://8.8.8.8/v1' },
+      current.rowVersion as number,
+    );
+    expect(change.statusCode).toBe(400);
+    expect(change.json()).toMatchObject({ hint: expect.stringContaining('Paste the API key') });
+    expect(fetched).toHaveLength(before);
+    expect((await accountKey()).rowVersion).toBe(current.rowVersion);
+  });
+
   it('checks a typed base URL against private addresses, unless the instance allows them', async () => {
     const body = {
       kind: 'openai_compatible',
@@ -517,9 +532,9 @@ describe('"Test connection" and the model list', () => {
     expect(sent).toContainEqual({ name: 'extract', data: { extractionId: waiting } });
   });
 
-  it('lists live when the picker opens, cached ten minutes; a refresh is live again, never a model call', async () => {
+  // catalogue: POST /api/v1/ai/providers/:id/models
+  it('reads the stored listing without side effects and refreshes it on POST', async () => {
     const mine = ok(await put(talia, 'me', { apiKey: groqKey('Li44') }));
-    // A stored snapshot is never what the picker shows.
     await own(
       db,
       `UPDATE public.ai_providers SET model_list = '[{"id": "stale-model", "vision": true, "text": true, "embeddings": false, "visionSource": "listing"}]'::jsonb WHERE id = $1`,
@@ -529,7 +544,14 @@ describe('"Test connection" and the model list', () => {
       (await own<{ n: number }>(db, 'SELECT count(*)::int AS n FROM public.llm_calls'))[0]?.n;
     const n = await calls();
     const before = fetched.length;
-    const live = ok(await call(t, `/api/v1/ai/providers/${mine.id}/models`, { as: talia }));
+    const auditBefore = (await auditRows('ai.provider_models')).length;
+    const stored = ok(await call(t, `/api/v1/ai/providers/${mine.id}/models`, { as: talia }));
+    expect(stored.models).toMatchObject([{ id: 'stale-model' }]);
+    expect(fetched.length).toBe(before);
+    expect((await auditRows('ai.provider_models')).length).toBe(auditBefore);
+    const live = ok(
+      await call(t, `/api/v1/ai/providers/${mine.id}/models`, { as: talia, method: 'POST' }),
+    );
     expect(fetched.length).toBe(before + 1);
     expect(live.models).toEqual([
       {
@@ -552,17 +574,12 @@ describe('"Test connection" and the model list', () => {
       },
     ]);
     expect(live.chosenMissing).toEqual([]);
-    // Opened again within ten minutes: the server's short cache, no listing call.
+    // The next read sees the new snapshot.
     const again = ok(await call(t, `/api/v1/ai/providers/${mine.id}/models`, { as: talia }));
     expect(fetched.length).toBe(before + 1);
     expect(again.fetchedAt).toBe(live.fetchedAt);
-    const fresh = ok(
-      await call(t, `/api/v1/ai/providers/${mine.id}/models?refresh=1`, { as: talia }),
-    );
-    expect(fetched.length).toBe(before + 2);
-    expect(fresh.fetchedAt).not.toBe(live.fetchedAt);
     expect(await calls()).toBe(n);
-    expect((await auditRows('ai.provider_models')).length).toBeGreaterThan(0);
+    expect((await auditRows('ai.provider_models')).length).toBe(auditBefore + 1);
     gone(await call(t, `/api/v1/ai/providers/${mine.id}`, { as: talia, method: 'DELETE' }));
   });
 
@@ -839,6 +856,7 @@ describe('the price table', () => {
   // catalogue: POST /api/v1/admin/ai/prices/prefill
   it('prefills from the cached listing without saving anything', async () => {
     const key = await accountKey();
+    ok(await call(t, `/api/v1/ai/providers/${key.id}/models`, { as: ibrahim, method: 'POST' }));
     const before = ok(await call(t, '/api/v1/ai/prices?history=1', { as: ibrahim }));
     const out = ok(
       await call(t, '/api/v1/admin/ai/prices/prefill', {

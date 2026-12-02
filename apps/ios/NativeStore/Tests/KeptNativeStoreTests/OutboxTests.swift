@@ -232,10 +232,15 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(retargeted.files, saved.files)
         XCTAssertEqual(retargeted.payload, #"{"boxId":"new-box","name":"Winter coats"}"#)
 
+        // Simulate a crash after the SQLite commit and before the manifest mirror is written.
+        let source = try outbox.original(context: context, draft: saved.id, file: file.file.id).0
+        let manifest = source.deletingLastPathComponent().appendingPathComponent("capture.json")
+        try JSONEncoder().encode(saved).write(to: manifest, options: .atomic)
         let reopened = try Outbox(root: root)
         let entry = try XCTUnwrap(reopened.pending(context: context).first)
         XCTAssertNil(entry.failure)
         XCTAssertEqual(entry.capture.payload, #"{"boxId":"new-box","name":"Winter coats"}"#)
+        XCTAssertEqual(try JSONDecoder().decode(PendingCapture.self, from: Data(contentsOf: manifest)), retargeted)
         let original = try reopened.original(context: context, draft: saved.id, file: file.file.id)
         XCTAssertEqual(try Data(contentsOf: original.0), Data("%PDF-1".utf8))
         XCTAssertEqual(original.1.sha256, file.sha256)

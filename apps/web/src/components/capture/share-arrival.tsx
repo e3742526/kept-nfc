@@ -8,9 +8,10 @@
  * - `?share=failed` / `?share=empty`: the worker couldn't read it, or nothing in it was an image
  *   or a PDF.
  */
-import { Trans } from '@lingui/react/macro';
-import { useEffect, useState } from 'react';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/page';
+import { toast } from '@/components/ui/toast';
 import { offlineSupported } from '@/offline/open';
 import { useOffline } from '@/offline/provider';
 import type { OfflineStore, SharedInto } from '@/offline/store';
@@ -41,7 +42,11 @@ export function ShareArrival({
   const [state, setState] = useState<
     { kind: 'loading' } | { kind: 'ready'; share: SharedInto } | { kind: 'gone' } | null
   >(sharedId ? { kind: 'loading' } : null);
+  const { t } = useLingui();
   const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const processing = useRef(false);
+  const kept = useRef<string | null>(null);
   // Wait for the person's own store: a share kept in memory would be lost on reload.
   const loaded = useOffline()?.store;
   const store = storeProp ?? loaded ?? (offlineSupported() ? undefined : pageStore());
@@ -49,6 +54,8 @@ export function ShareArrival({
   useEffect(() => {
     if (!sharedId || !store) return;
     let live = true;
+    setOpen(true);
+    setState({ kind: 'loading' });
     void claimShare(sharedId, store, ask).then(
       (share) => live && setState(share ? { kind: 'ready', share } : { kind: 'gone' }),
       () => live && setState({ kind: 'gone' }),
@@ -82,25 +89,35 @@ export function ShareArrival({
     );
   const { share } = state;
   if (!store) return null;
+  const finish = async (mode?: SharedMode) => {
+    if (processing.current) return;
+    processing.current = true;
+    setBusy(true);
+    try {
+      if (mode && onKeep && kept.current !== share.id) {
+        await onKeep(share, mode);
+        kept.current = share.id;
+      }
+      await store.dropShared(share.id);
+      setOpen(false);
+      onDone();
+    } catch {
+      toast({ title: t`Couldn't save that capture`, tone: 'danger' });
+    } finally {
+      processing.current = false;
+      setBusy(false);
+    }
+  };
   return (
     <SharedSheet
       share={share}
       isOpen={open}
-      onClose={() => setOpen(false)}
-      onDiscard={() => {
-        void store.dropShared(share.id).then(onDone);
-        setOpen(false);
+      busy={busy}
+      onClose={() => {
+        if (!processing.current) setOpen(false);
       }}
-      onKeep={
-        onKeep
-          ? (mode) => {
-              void onKeep(share, mode)
-                .then(() => store.dropShared(share.id))
-                .then(onDone);
-              setOpen(false);
-            }
-          : undefined
-      }
+      onDiscard={() => void finish()}
+      onKeep={onKeep ? (mode) => void finish(mode) : undefined}
     />
   );
 }

@@ -68,6 +68,8 @@ x-ops-env: &ops-env
   # The keys open the backup settings sealed in the database (Admin → Backups). Both or neither;
   # unset, they are read from the kept-config volume's secrets.json (D193).
   KEPT_SECRET_KEY: ${KEPT_SECRET_KEY:-}
+  KEPT_SECRET_KEY_VERSION: ${KEPT_SECRET_KEY_VERSION:-}
+  KEPT_SECRET_KEYS_RETIRED: ${KEPT_SECRET_KEYS_RETIRED:-}
   KEPT_AUTH_SECRET: ${KEPT_AUTH_SECRET:-}
   # One-version rollback: `1` lets an older image start on a newer database anyway,
   # audited. Only for a restore runbook.
@@ -93,6 +95,7 @@ services:
         fi; exec docker-entrypoint.sh "$$@"
       - db
     command: [postgres]
+    security_opt: [no-new-privileges:true]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${KEPT_DB_SUPERUSER_PASSWORD:-}
@@ -258,7 +261,7 @@ services:
       - kept-config:/config
       # - /mnt/backup/kept:/backups
     ports:
-      - "${KEPT_HTTP_PORT:-8080}:8080"
+      - "${KEPT_HTTP_PORT:-127.0.0.1:8080}:8080"
     depends_on:
       db:
         condition: service_healthy
@@ -337,6 +340,7 @@ services:
 
   caddy:
     profiles: [https]
+    security_opt: [no-new-privileges:true]
     # Tag read from Docker Hub, pinned by its multi-arch index digest (D193: chosen at build
     # time, tag verified on the registry).
     image: caddy:2.11.4-alpine@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b
@@ -385,6 +389,7 @@ services:
     # Tag read from Docker Hub (the latest stable release on 2026-10-06), pinned by its
     # multi-arch index digest; about 3.8 GB (amd64) or 2.8 GB (arm64) to pull, before any model.
     profiles: [ollama]
+    security_opt: [no-new-privileges:true]
     image: ollama/ollama:0.35.1@sha256:292ee7945dfc3d5840a181f3ab86fedb1e66703e02c8af98b50f4da56b7e278c
     restart: unless-stopped
     volumes:

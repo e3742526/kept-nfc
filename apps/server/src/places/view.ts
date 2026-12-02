@@ -786,7 +786,11 @@ export async function placeContents(
         ? tagGroupSql('t.id')
         : `''`;
   const sortCol =
-    sort === 'updated' ? 't.updated_at' : sort === 'lastSeen' ? 't.last_seen_at' : null;
+    sort === 'updated'
+      ? 't.updated_at'
+      : sort === 'lastSeen'
+        ? `coalesce(t.last_seen_at, 'infinity'::timestamptz)`
+        : null;
   const s = sortCol ? `${sortCol}::text` : thingNameSql('t');
   // D211: the name A to Z and the dates newest first, unless `dir` turns them around.
   const desc = query.dir ? query.dir === 'desc' : sortCol !== null;

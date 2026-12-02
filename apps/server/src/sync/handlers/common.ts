@@ -63,6 +63,7 @@ export async function presenceOf(
   client: pg.ClientBase,
   type: 'thing' | 'place',
   id: string,
+  locationId?: string,
 ): Promise<Presence> {
   const table = type === 'thing' ? 'things' : 'places';
   const { rows } = await client.query<{
@@ -85,8 +86,8 @@ export async function presenceOf(
                 ORDER BY e.at DESC LIMIT 1)
             END AS trashed_by
        FROM public.${table} x
-      WHERE x.id = $1`,
-    [id.toLowerCase()],
+      WHERE x.id = $1 AND ($2::uuid IS NULL OR x.location_id = $2)`,
+    [id.toLowerCase(), locationId ?? null],
   );
   const row = rows[0];
   if (!row) return MISSING;
@@ -122,12 +123,11 @@ export function goneDrop(type: 'thing' | 'place', id: string, p: Presence): Drop
 export async function requireLive(
   client: pg.ClientBase,
   refs: readonly { type: 'thing' | 'place'; id: string }[],
-  locationId?: string,
+  locationId: string,
 ): Promise<Dropped | null> {
   for (const ref of refs) {
-    const p = await presenceOf(client, ref.type, ref.id);
-    const elsewhere = locationId !== undefined && p.locationId !== locationId.toLowerCase();
-    if (p.state !== 'live' || elsewhere) return goneDrop(ref.type, ref.id, elsewhere ? MISSING : p);
+    const p = await presenceOf(client, ref.type, ref.id, locationId);
+    if (p.state !== 'live') return goneDrop(ref.type, ref.id, p);
   }
   return null;
 }

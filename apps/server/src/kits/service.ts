@@ -370,24 +370,65 @@ export async function dissolveKit(ctx: Ctx, thingId: string): Promise<void> {
   await auditKit(ctx, 'kit.dissolve', kit, before, null);
 }
 
-/** GET /api/v1/locations/:id/kits?incomplete: the location's kits, with how complete each is. */
+/** A page of the location's kits. Aggregate visible parts with the same rules as kitView. */
 export async function listKits(
   client: pg.ClientBase,
   locationId: string,
   incomplete: boolean,
-): Promise<{ items: { thing: { id: string; name: string | null }; summary: Kit['summary'] }[] }> {
-  const { rows } = await client.query<{ thing_id: string; name: string | null }>(
-    `SELECT k.thing_id, t.name FROM public.kits k JOIN public.things t ON t.id = k.thing_id
-      WHERE k.location_id = $1 AND t.deleted_at IS NULL ORDER BY t.name NULLS LAST, k.thing_id`,
-    [locationId],
+  limit: number,
+  offset: number,
+): Promise<{
+  items: { thing: { id: string; name: string | null }; summary: Kit['summary'] }[];
+  nextOffset: number | null;
+}> {
+  const { rows } = await client.query<{
+    id: string;
+    name: string | null;
+    parts: number;
+    inside: number;
+  }>(
+    `WITH RECURSIVE kits AS (
+       SELECT t.id, t.name
+       FROM public.kits k JOIN public.things t ON t.id = k.thing_id
+       WHERE k.location_id = $1 AND t.deleted_at IS NULL
+     ), inside(kit_id, id, depth) AS (
+       SELECT k.id, t.id, 1 FROM kits k JOIN public.things t ON t.container_id = k.id
+       WHERE t.deleted_at IS NULL
+       UNION ALL
+       SELECT i.kit_id, t.id, i.depth + 1 FROM inside i
+       JOIN public.things t ON t.container_id = i.id
+       WHERE t.deleted_at IS NULL AND i.depth < 20
+     ), summary AS (
+       SELECT k.id, k.name, count(part.id)::int AS parts,
+              count(part.id) FILTER (WHERE part.deleted_at IS NULL AND (
+                (lent.id IS NULL AND i.id IS NOT NULL) OR
+                (lent.handover_id IS NOT NULL AND lent.handover_id = kit_lent.handover_id)
+              ))::int AS inside
+       FROM kits k
+       LEFT JOIN public.kit_parts p ON p.kit_id = k.id
+       LEFT JOIN public.things part ON part.id = p.thing_id
+       LEFT JOIN inside i ON i.kit_id = k.id AND i.id = part.id
+       LEFT JOIN public.loans lent ON lent.thing_id = part.id AND lent.returned_at IS NULL AND lent.direction = 'out'
+       LEFT JOIN public.loans kit_lent ON kit_lent.thing_id = k.id AND kit_lent.returned_at IS NULL AND kit_lent.direction = 'out'
+       GROUP BY k.id, k.name
+     )
+     SELECT id, name, parts, inside FROM summary
+     WHERE NOT $2::boolean OR parts = 0 OR inside <> parts
+     ORDER BY name NULLS LAST, id LIMIT $3 OFFSET $4`,
+    [locationId, incomplete, limit + 1, offset],
   );
-  const items = [];
-  for (const r of rows) {
-    const kit = await kitView(client, r.thing_id);
-    if (!kit || (incomplete && kit.summary.complete)) continue;
-    items.push({ thing: { id: r.thing_id, name: r.name }, summary: kit.summary });
-  }
-  return { items };
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      thing: { id: row.id, name: row.name },
+      summary: {
+        parts: row.parts,
+        inKit: row.inside,
+        notInKit: row.parts - row.inside,
+        complete: row.parts > 0 && row.inside === row.parts,
+      },
+    })),
+    nextOffset: rows.length > limit ? offset + limit : null,
+  };
 }
 
 // ----- undo --------------------------------------------------------------------------------------

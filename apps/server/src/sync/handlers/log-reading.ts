@@ -11,16 +11,16 @@ import { goneDrop, type Handler, presenceOf } from './common.js';
 // photo becomes the reading's `proof` attachment (step 5, Q10; before, the thing's). A meter
 // whose thing was trashed meanwhile is dropped with who trashed it (D35).
 
-export const logReading: Handler<'log_reading'> = async (ctx, { payload }) => {
+export const logReading: Handler<'log_reading'> = async (ctx, { locationId, payload }) => {
   const { client } = ctx;
   const meterId = payload.meterId.toLowerCase();
   const { rows } = await client.query<{ thing_id: string; location_id: string }>(
-    'SELECT thing_id, location_id FROM public.meters WHERE id = $1',
-    [meterId],
+    'SELECT thing_id, location_id FROM public.meters WHERE id = $1 AND location_id = $2',
+    [meterId, locationId],
   );
   const meter = rows[0];
   if (!meter) return { outcome: 'dropped', reason: 'target_missing' };
-  const thing = await presenceOf(client, 'thing', meter.thing_id);
+  const thing = await presenceOf(client, 'thing', meter.thing_id, locationId);
   if (thing.state !== 'live') return goneDrop('thing', meter.thing_id, thing);
 
   const source = payload.proofFileId ? 'photo' : 'manual';

@@ -62,13 +62,23 @@ const s3Target = z
     kind: z.literal('s3'),
     /** Empty for AWS itself. */
     endpoint: httpUrl.nullable().optional(),
-    region: text(64).default('us-east-1'),
+    region: z
+      .string()
+      .trim()
+      .max(64)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+      .default('us-east-1'),
     bucket: z
       .string()
       .min(3)
       .max(63)
       .regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/, { message: 'an S3 bucket name' }),
-    prefix: z.string().max(512).regex(BACKUP_S3_PREFIX).default('kept-backups/'),
+    prefix: z
+      .string()
+      .max(512)
+      .regex(BACKUP_S3_PREFIX)
+      .refine((prefix) => !prefix.split('/').some((part) => part === '.' || part === '..'))
+      .default('kept-backups/'),
     forcePathStyle: z.boolean().default(false),
     accessKeyId: text(256),
     /** Write-only. Absent on a PUT keeps the stored one. */
@@ -82,15 +92,27 @@ const sftpTarget = z
       .string()
       .min(1)
       .max(253)
-      .regex(/^[A-Za-z0-9.:[\]-]+$/, { message: 'a host name or address' }),
+      .refine(
+        (host) => {
+          if (host.includes(':'))
+            return z.ipv6().safeParse(host.replace(/^\[(.+)\]$/, '$1')).success;
+          return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.?$/i.test(
+            host,
+          );
+        },
+        { message: 'a host name or address' },
+      ),
     port: z.number().int().min(1).max(65535).default(22),
     user: z
       .string()
       .min(1)
       .max(64)
-      .regex(/^[A-Za-z0-9._-]+$/, { message: 'a user name' }),
+      .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*$/, { message: 'a user name' }),
     /** The repository's path on the server (absolute, or relative to the user's home). */
-    path: text(1024),
+    path: text(1024).refine(
+      (path) => !/^[-~]/.test(path) && !/[?#%\\]/.test(path) && !path.split('/').includes('..'),
+      { message: 'an SFTP repository path without URL delimiters or parent segments' },
+    ),
     /** Write-only: an OpenSSH private key. Absent on a PUT keeps the stored one. */
     privateKey: z
       .string()

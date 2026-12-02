@@ -201,27 +201,20 @@ const FLOORS: Record<MapSurface, Floor> = {
 };
 
 const floorTex = new Map<MapSurface, THREE.Texture>();
-export const floorMats = new Map<string, THREE.MeshStandardMaterial>();
 
-/** A room's floor, its texture repeated to the room's size, shared by rooms of one size. */
+/** A room owns its material and repeat transform. The source image is shared by surface. */
 export function floorMaterial(r: { surface: MapSurface; w: number; d: number }) {
   const kind = FLOORS[r.surface] ? r.surface : 'wood';
-  const key = `${kind}|${r.w}|${r.d}`;
-  let mat = floorMats.get(key);
-  if (!mat) {
-    const f = FLOORS[kind];
-    let base = floorTex.get(kind);
-    if (!base) {
-      base = tex(kind === 'deck' || kind === 'grass' ? 256 : 512, f.draw);
-      floorTex.set(kind, base);
-    }
-    const t = base.clone();
-    t.repeat.set(r.w / f.m, r.d / f.m);
-    t.needsUpdate = true;
-    mat = new THREE.MeshStandardMaterial({ map: t, roughness: f.rough });
-    floorMats.set(key, mat);
+  const f = FLOORS[kind];
+  let base = floorTex.get(kind);
+  if (!base) {
+    base = tex(kind === 'deck' || kind === 'grass' ? 256 : 512, f.draw);
+    floorTex.set(kind, base);
   }
-  return mat;
+  const map = base.clone();
+  map.repeat.set(r.w / f.m, r.d / f.m);
+  map.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map, roughness: f.rough });
 }
 
 // ---- Materials ------------------------------------------------------------------------------
@@ -307,15 +300,21 @@ export function materials() {
 // ---- Shapes ---------------------------------------------------------------------------------
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
-export function rgeo(w: number, h: number, d: number, r: number): THREE.BufferGeometry {
+export function rgeo(
+  w: number,
+  h: number,
+  d: number,
+  r: number,
+  shared = true,
+): THREE.BufferGeometry {
   const k = `${w}|${h}|${d}|${r}`;
-  let g = geoCache.get(k);
+  let g = shared ? geoCache.get(k) : undefined;
   if (!g) {
     g =
       r >= 0.008
         ? new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) / 2 - 0.0005))
         : new THREE.BoxGeometry(w, h, d);
-    geoCache.set(k, g);
+    if (shared) geoCache.set(k, g);
   }
   return g;
 }
@@ -331,8 +330,9 @@ export function rb(
   z: number,
   m: Mat,
   r = 0.02,
+  shared = true,
 ) {
-  const o = new THREE.Mesh(rgeo(w, h, d, r), m);
+  const o = new THREE.Mesh(rgeo(w, h, d, r, shared), m);
   o.position.set(x, y, z);
   g.add(o);
   return o;

@@ -703,6 +703,10 @@ export async function loadBackupSettings(
   raw: RawEnv,
   keyring: Keyring | null,
 ): Promise<ResolvedBackupSettings | BackupNotConfigured> {
-  const { stored } = await readStoredBackupSettings(client);
+  // A pre-upgrade run can start on a database older than instance settings.
+  const { rows } = await client.query<{ ready: boolean }>(
+    "SELECT to_regclass('public.instance_settings') IS NOT NULL AS ready",
+  );
+  const stored = rows[0]?.ready ? (await readStoredBackupSettings(client)).stored : {};
   return resolveBackupSettings(stored, backupEnvOverlay(raw), keyring);
 }

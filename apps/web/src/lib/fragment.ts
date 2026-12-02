@@ -9,6 +9,10 @@ export function tokenFromHash(hash: string): string | null {
     const value = new URLSearchParams(raw).get('token');
     return value?.trim() ? value.trim() : null;
   }
-  const bare = decodeURIComponent(raw).trim();
-  return /^[A-Za-z0-9_-]{6,}$/.test(bare) ? bare : null;
+  try {
+    const bare = decodeURIComponent(raw).trim();
+    return /^[A-Za-z0-9_-]{6,}$/.test(bare) ? bare : null;
+  } catch {
+    return null;
+  }
 }

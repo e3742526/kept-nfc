@@ -262,17 +262,25 @@ export async function mailboxRoutes(app: KeptApp, deps: InventoryDeps): Promise<
         await requireSettings(client, locationId);
         return rowOf(client, locationId);
       });
+      const port = body.port ?? IMAP_PORTS[body.security];
       let password = body.password;
       let saved: MailboxConfig | null = null;
       if (existing) {
         const sealed = await sealedOf(pools, existing.id);
         if (sealed) saved = openMailboxConfig(keys.keyring, existing.id, sealed.config_ciphertext);
-        password ??= saved?.password;
+        if (
+          saved?.host === body.host &&
+          saved.port === port &&
+          saved.security === body.security &&
+          saved.username === body.username
+        ) {
+          password ??= saved.password;
+        }
       }
       if (!password) throw invalid('password: the mailbox password.');
       const config: MailboxConfig = {
         host: body.host,
-        port: body.port ?? IMAP_PORTS[body.security],
+        port,
         security: body.security,
         username: body.username,
         password,

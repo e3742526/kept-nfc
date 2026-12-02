@@ -58,7 +58,8 @@ exist". Any other proxy works instead; it forwards to Kept's port, as in the sec
 Caddy gets and renews the certificate and forwards everything to Kept. Compose gives Caddy a fixed
 address on its own network and passes that address to Kept as `KEPT_TRUSTED_PROXIES`, so Kept
 believes Caddy's `X-Forwarded-For` and nothing else's. You can then bind plain HTTP to loopback
-only, with `KEPT_HTTP_PORT=127.0.0.1:8080`.
+only. This is the default with `compose.full.yaml` when `KEPT_HTTP_PORT` is unset. For an existing
+installation, set `KEPT_HTTP_PORT=127.0.0.1:8080` explicitly.
 
 If `172.29.72.0/24` clashes with your LAN, change the network's subnet, its `ip_range`, Caddy's
 `ipv4_address` and `KEPT_TRUSTED_PROXIES` together in `compose.full.yaml`.

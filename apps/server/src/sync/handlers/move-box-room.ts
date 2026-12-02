@@ -1,5 +1,6 @@
-import { chooseRoom, requireMovingOn } from '../../moving/service.js';
-import { type Handler, requireLive } from './common.js';
+import { chooseRoom } from '../../moving/service.js';
+import type { Handler } from './common.js';
+import { checkMovingTargets } from './moving-targets.js';
 
 // `move_box_room` (1.x, D251) → moving/service.ts chooseRoom(): the room a moving box goes to,
 // chosen on a phone in the middle of the move, where there may be no signal.
@@ -12,12 +13,7 @@ import { type Handler, requireLive } from './common.js';
 // room where the move isn't going, a move marked done, or Moving mode turned off, as `invalid`.
 
 export const moveBoxRoomOp: Handler<'move_box_room'> = async (ctx, { locationId, payload }) => {
-  const { client } = ctx;
-  await requireMovingOn(ctx, locationId);
-  const gone = await requireLive(client, [
-    { type: 'thing', id: payload.containerId },
-    { type: 'place', id: payload.placeId },
-  ]);
+  const gone = await checkMovingTargets(ctx, locationId, payload);
   if (gone) return gone;
   const out = await chooseRoom(ctx, payload.moveId, payload.containerId, payload.placeId);
   return {

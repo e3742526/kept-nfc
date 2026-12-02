@@ -154,7 +154,7 @@ type Cam =
   /** Waiting for "Start the camera": the guided tour brought the page, not the person (D239). */
   | { state: 'idle' }
   | { state: 'opening' }
-  | { state: 'live'; stream: MediaStream; stop: () => void }
+  | { state: 'live'; stream: MediaStream }
   | { state: 'problem'; problem: CameraProblem };
 
 function useOnline() {
@@ -353,7 +353,11 @@ export function CaptureScreen({
   const [phase, setPhase] = useState<'camera' | 'summary'>('camera');
   useHoldUpdates(true);
   useEffect(() => {
-    if (phase !== 'camera' || !asked) return;
+    if (phase !== 'camera' || !asked) {
+      setCam({ state: 'idle' });
+      return;
+    }
+    setCam({ state: 'opening' });
     let live = true;
     let stop: (() => void) | null = null;
     void openCamera(camera ?? cameraEnv()).then((r) => {
@@ -363,7 +367,7 @@ export function CaptureScreen({
       }
       if (r.ok) {
         stop = r.stop;
-        setCam({ state: 'live', stream: r.stream, stop: r.stop });
+        setCam({ state: 'live', stream: r.stream });
       } else setCam({ state: 'problem', problem: r.problem });
     });
     return () => {
@@ -390,6 +394,7 @@ export function CaptureScreen({
     return () => {
       v.removeEventListener('loadeddata', check);
       v.removeEventListener('resize', check);
+      v.srcObject = null;
     };
   }, [cam]);
 
@@ -480,7 +485,13 @@ export function CaptureScreen({
   const [shots, setShots] = useState<Shot[]>([]);
   /** ROOM: the photos of the room being taken, on this phone until Send. */
   const [roomShots, setRoomShots] = useState<(RoomShot & { image: CapturedImage })[]>([]);
+  const roomTray = useRef<typeof roomShots>([]);
+  const updateRoomShots = (next: typeof roomShots) => {
+    roomTray.current = next;
+    setRoomShots(next);
+  };
   const [sendingRoom, setSendingRoom] = useState(false);
+  const roomRequest = useRef(false);
   const [armed, setArmed] = useState(false);
   const [name, setName] = useState('');
   // #209: the tags each new thing gets, kept from one photo to the next.
@@ -488,6 +499,11 @@ export function CaptureScreen({
   const [nameError, setNameError] = useState<string | null>(null);
   /** Quick add: the template the next capture starts from. */
   const picked = useRef<string | null>(null);
+  const takeTemplate = () => {
+    const templateId = picked.current;
+    picked.current = null;
+    return templateId;
+  };
   const [announce, setAnnounce] = useState(0);
   const [waiting, setWaiting] = useState(0);
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -575,7 +591,13 @@ export function CaptureScreen({
     return th ? { id: th.id, name: th.name, receipt: false } : null;
   }, [shots, mode]);
 
-  const record = async (m: CaptureMode, image: CapturedImage | null, typed: string, value = '') => {
+  const record = async (
+    m: CaptureMode,
+    image: CapturedImage | null,
+    typed: string,
+    value = '',
+    templateId: string | null = null,
+  ) => {
     if (m === 'reading') return recordReading(image, typed, value);
     if (!target) return;
     // The capture's own mode decides what the typed text is, not the strip's (a PDF from the
@@ -585,10 +607,8 @@ export function CaptureScreen({
     const parent = add ? shots.find((s) => s.id === add.id) : undefined;
     // `?label=`: a LABEL shot goes on that thing, in its location.
     const onThing = m === 'label' && !add && labelThing ? labelThing : null;
-    const templateId = text === 'name' && !add ? picked.current : null;
-    picked.current = null;
     const q = await enqueueCapture(store, {
-      ...(templateId ? { templateId } : {}),
+      ...(templateId && text === 'name' && !add ? { templateId } : {}),
       target,
       batchId,
       mode: m,
@@ -720,11 +740,12 @@ export function CaptureScreen({
     if (value === null) return;
     const m = mode;
     const typed = name.trim();
+    const templateId = takeTemplate();
     setName('');
     setNameError(null);
     later(async () => {
       const image = await grabFrame(v, m).catch(() => null);
-      if (image) await record(m, image, typed, value);
+      if (image) await record(m, image, typed, value, templateId);
     });
     setArmed(false);
   };
@@ -751,7 +772,8 @@ export function CaptureScreen({
     setName('');
     setNameError(null);
     const m = mode === 'label' ? 'label' : 'thing';
-    later(() => record(m, null, typed));
+    const templateId = takeTemplate();
+    later(() => record(m, null, typed, '', templateId));
     setArmed(false);
   };
 
@@ -779,15 +801,16 @@ export function CaptureScreen({
     const value = m === 'reading' && fromCamera ? takeReadingValue() : '';
     if (value === null) return;
     const typed = fromCamera ? name.trim() : '';
+    const templateId = takeTemplate();
     if (fromCamera) setName('');
     later(async () => {
       if (fromCamera && files[0]) {
-        await record(m, await fromFile(files[0], m, decode), typed, value);
+        await record(m, await fromFile(files[0], m, decode), typed, value, templateId);
         return;
       }
-      for (const f of files) {
+      for (const [index, f] of files.entries()) {
         const fm = modeForFile(f.type, m);
-        await record(fm, await fromFile(f, fm, decode), '');
+        await record(fm, await fromFile(f, fm, decode), '', '', index === 0 ? templateId : null);
       }
     });
     setArmed(false);
@@ -795,33 +818,33 @@ export function CaptureScreen({
 
   /** ROOM: a photo into the tray, at most ROOM_LIMITS.photos. */
   const addRoomPhoto = (image: CapturedImage) => {
-    setRoomShots((list) => {
-      if (list.length >= ROOM_LIMITS.photos) {
-        toast({
-          title: t`Five photos at most. Send these, then take the next wall.`,
-          tone: 'danger',
-        });
-        return list;
+    const list = roomTray.current;
+    if (list.length >= ROOM_LIMITS.photos) {
+      toast({
+        title: t`Five photos at most. Send these, then take the next wall.`,
+        tone: 'danger',
+      });
+      return;
+    }
+    const blob = image.display ?? image.original;
+    let thumb: string | null = null;
+    if (blob.type.startsWith('image/') && typeof URL.createObjectURL === 'function') {
+      try {
+        thumb = URL.createObjectURL(blob);
+        thumbs.current.push(thumb);
+      } catch {
+        // A thumbnail is a nicety.
       }
-      const b = image.display ?? image.original;
-      let thumb: string | null = null;
-      if (b.type.startsWith('image/') && typeof URL.createObjectURL === 'function') {
-        try {
-          thumb = URL.createObjectURL(b);
-          thumbs.current.push(thumb);
-        } catch {
-          // A thumbnail is a nicety.
-        }
-      }
-      return [...list, { id: newId(), thumb, image }];
-    });
+    }
+    updateRoomShots([...list, { id: newId(), thumb, image }]);
     setAnnounce((n) => n + 1);
   };
 
   /** ROOM: the tray as one capture, with the SheepKeep labels read in its photos. */
   const sendRoom = () => {
-    if (!target || roomShots.length === 0 || roomBlock) return;
-    const photos = roomShots;
+    if (!target || roomTray.current.length === 0 || roomBlock || roomRequest.current) return;
+    const photos = roomTray.current;
+    roomRequest.current = true;
     setSendingRoom(true);
     later(async () => {
       try {
@@ -846,7 +869,8 @@ export function CaptureScreen({
             target,
           },
         ]);
-        setRoomShots([]);
+        const sent = new Set(photos.map((photo) => photo.id));
+        updateRoomShots(roomTray.current.filter((photo) => !sent.has(photo.id)));
         rememberTarget(target);
         noteQueued();
         void refreshCounts();
@@ -856,6 +880,7 @@ export function CaptureScreen({
           tone: 'ok',
         });
       } finally {
+        roomRequest.current = false;
         setSendingRoom(false);
       }
     });
@@ -864,7 +889,7 @@ export function CaptureScreen({
   /** "Shared into SheepKeep" (T23's sheet): one capture per file, into the chip's place. */
   const keepShare = useCallback(
     async (share: SharedInto, m: SharedMode) => {
-      if (!target) return;
+      if (!target) throw new Error('No capture destination');
       const queued = await enqueueFiles(
         store,
         share.files.map((f) => ({ blob: f.blob, type: f.type || f.blob.type })),
@@ -1173,7 +1198,7 @@ export function CaptureScreen({
       {mode === 'room' ? (
         <RoomTray
           shots={roomShots}
-          onRemove={(id) => setRoomShots((list) => list.filter((x) => x.id !== id))}
+          onRemove={(id) => updateRoomShots(roomTray.current.filter((x) => x.id !== id))}
           onSend={sendRoom}
           sending={sendingRoom}
           block={roomBlock}

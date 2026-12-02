@@ -296,6 +296,18 @@ function MapBody({
   const [adding, setAdding] = useState(false);
   /** The image picked in this session, per plan: the underlay before the server's display is. */
   const previews = useRef(new Map<string, string>());
+  useEffect(() => {
+    const localPreviews = previews.current;
+    return () => {
+      for (const url of localPreviews.values()) URL.revokeObjectURL(url);
+      localPreviews.clear();
+    };
+  }, []);
+  const forgetPreview = (id: string) => {
+    const preview = previews.current.get(id);
+    if (preview) URL.revokeObjectURL(preview);
+    previews.current.delete(id);
+  };
   const reviewWords = useMemo(
     () => ({ room: (n: number) => t`Room ${n}`, floor: (n: number) => t`Floor ${n}` }),
     [t],
@@ -875,9 +887,10 @@ function MapBody({
     setReview(null);
     setUnderlayUrl(null);
     setReviewMessage(null);
+    e?.setReviewing(false);
+    e?.setUnderlays([]);
+    if (planId) forgetPreview(planId);
     if (!e) return;
-    e.setReviewing(false);
-    e.setUnderlays([]);
     e.setArranging(false);
     e.setPlan(clone(serverPlan));
     setDirty(false);
@@ -954,6 +967,7 @@ function MapBody({
     try {
       await mapApi.discardPlan(id);
       if (reviewRef.current) endReview();
+      else forgetPreview(id);
       setPlanId(null);
       void qc.invalidateQueries({ queryKey: mapKeys.map(locationId) });
     } catch (err) {
@@ -1594,8 +1608,11 @@ function MapBody({
         onOpenChange={setStartOpen}
         locationId={locationId}
         provider={planAi.provider}
-        onStarted={(view, preview) => {
-          if (preview) previews.current.set(view.id, preview);
+        onStarted={(view, image) => {
+          if (image) {
+            forgetPreview(view.id);
+            previews.current.set(view.id, URL.createObjectURL(image));
+          }
           qc.setQueryData(mapKeys.plan(view.id), view);
           setPlanId(view.id);
         }}

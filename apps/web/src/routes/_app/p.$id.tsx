@@ -105,6 +105,7 @@ import { isolate } from '@/lib/bidi';
 import { sep } from '@/lib/format';
 import { useLocationName } from '@/lib/labels';
 import { DOCKED, useMediaQuery } from '@/lib/media';
+import { safeHttpUrl } from '@/lib/safe-http-url';
 import { LocationMapLazy } from '@/map/lazy';
 import { LayoutSwitch, useRememberedLayout } from '@/map/remembered';
 
@@ -721,7 +722,7 @@ function PlaceAttachment({ attachment: a }: { attachment: PlaceView['attachments
       : null,
   );
   const title = a.url ?? a.file?.mime ?? t`File`;
-  const url = a.url;
+  const url = safeHttpUrl(a.url);
   return (
     <ActionRow
       icon={url ? <LinkIcon /> : <DocumentIcon />}
@@ -730,7 +731,7 @@ function PlaceAttachment({ attachment: a }: { attachment: PlaceView['attachments
       {...(file.mode === 'share' ? { trailing: <ShareIcon className="size-5 text-ink-2" /> } : {})}
       {...(url
         ? { onPress: () => window.open(url, '_blank', 'noopener') }
-        : a.file
+        : a.file && !a.url
           ? { onPress: file.press }
           : {})}
     />

@@ -561,7 +561,7 @@ export async function putLayout(
     action: 'place.arrange',
     entity: { type: 'location', id: locationId },
     before: { layout: imageOf(before) },
-    after: { layout: image },
+    after: { layout: imageOf(after) },
     requestId: c.requestId,
     undoableUntil: new Date(Date.now() + ARRANGE_UNDO_MS),
   });

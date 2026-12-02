@@ -35887,3 +35887,6 @@ msgstr "Review sync conflict"
 #: src/native/main.tsx
 msgid "The record changed before this edit synced. Review the current record to apply your pending changes."
 msgstr "The record changed before this edit synced. Review the current record to apply your pending changes."
+
+msgid "Remove filters that require all selected values to share this list."
+msgstr "Remove filters that require all selected values to share this list."

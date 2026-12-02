@@ -24,7 +24,6 @@
 set -euo pipefail
 
 image=${1:?usage: smoke-ha-image.sh <image>}
-export DOCKER_CONFIG=${DOCKER_CONFIG:-/tmp/kept-docker-config}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-180}
 
 run_id="kept-ha-smoke-$(date +%s)-$$"
@@ -179,17 +178,25 @@ kept_pid=$(docker exec "$app" node -e '
   process.stdout.write(pid ?? "");
 ')
 [[ -n $kept_pid ]] || fail "no kept process"
-docker exec --privileged "$app" sh -c "tr '\0' '\n' </proc/$kept_pid/environ" >/tmp/kept-ha-smoke-env.$$ || fail "can't read Kept's environment"
-if grep -q '^SUPERVISOR_TOKEN=' /tmp/kept-ha-smoke-env.$$; then rm -f /tmp/kept-ha-smoke-env.$$; fail "the kept process holds SUPERVISOR_TOKEN"; fi
-grep -q '^KEPT_HA=1$' /tmp/kept-ha-smoke-env.$$ || { rm -f /tmp/kept-ha-smoke-env.$$; fail "the kept process has no KEPT_HA=1"; }
-grep -q '^KEPT_TRUSTED_PROXIES=172.30.32.2$' /tmp/kept-ha-smoke-env.$$ || { rm -f /tmp/kept-ha-smoke-env.$$; fail "Kept trusts more than the Supervisor"; }
-# No Supervisor here to say its version: setup without the code stays off, even though the
-# container was started with KEPT_HA_TRUST_GROUPS=1 (see start()).
-grep -q '^KEPT_HA_TRUST_GROUPS=0$' /tmp/kept-ha-smoke-env.$$ || { rm -f /tmp/kept-ha-smoke-env.$$; fail "KEPT_HA_TRUST_GROUPS isn't 0 without a Supervisor"; }
-# #376: the link secret is made on the first start, Kept's own and nobody else's, and Kept is told
-# where it is; with no Supervisor to send the discovery message to, the log says so.
-grep -q '^KEPT_HA_LINK_SECRET_FILE=/data/config/home-assistant-link$' /tmp/kept-ha-smoke-env.$$ || { rm -f /tmp/kept-ha-smoke-env.$$; fail "Kept has no KEPT_HA_LINK_SECRET_FILE"; }
-rm -f /tmp/kept-ha-smoke-env.$$
+docker exec --privileged "$app" node -e '
+  const fs = require("node:fs");
+  const env = fs.readFileSync(`/proc/${process.argv[1]}/environ`, "utf8").split("\0");
+  if (env.some((line) => line.startsWith("SUPERVISOR_TOKEN="))) {
+    console.error("the Kept process holds SUPERVISOR_TOKEN");
+    process.exit(1);
+  }
+  for (const [key, value] of Object.entries({
+    KEPT_HA: "1",
+    KEPT_TRUSTED_PROXIES: "172.30.32.2",
+    KEPT_HA_TRUST_GROUPS: "0",
+    KEPT_HA_LINK_SECRET_FILE: "/data/config/home-assistant-link",
+  })) {
+    if (!env.includes(`${key}=${value}`)) {
+      console.error(`the Kept process does not have the expected ${key}`);
+      process.exit(1);
+    }
+  }
+' "$kept_pid" || fail "Kept environment check failed"
 link=$(docker exec "$app" stat -c '%U %a %s' /data/config/home-assistant-link)
 [[ $link == 'kept 600 44' ]] || fail "the link secret is '$link', expected Kept's own, 0600, 43 characters and a newline"
 grep -qF "app: Home Assistant couldn't be told Kept is here" <<<"$logs" || fail "no line about the discovery message"

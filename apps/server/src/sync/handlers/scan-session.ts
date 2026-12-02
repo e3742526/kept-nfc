@@ -17,14 +17,17 @@ export const scanSessionLinesOp: Handler<'scan_session_lines'> = async (
 ) => {
   const ref = targetRef(payload.session.target as { placeId?: string; containerId?: string });
   if (ref) {
-    const gone = await requireLive(ctx.client, [ref]);
+    const gone = await requireLive(ctx.client, [ref], locationId);
     if (gone) return gone;
   }
   const { sessionId } = await addSessionLines(ctx, locationId, payload, takenAt);
   return { outcome: 'applied', entity: { type: 'scan_session', id: sessionId } };
 };
 
-export const scanSessionFinishOp: Handler<'scan_session_finish'> = async (ctx, { payload }) => {
-  const { sessionId } = await finishSession(ctx, payload);
+export const scanSessionFinishOp: Handler<'scan_session_finish'> = async (
+  ctx,
+  { locationId, payload },
+) => {
+  const { sessionId } = await finishSession(ctx, payload, locationId);
   return { outcome: 'applied', entity: { type: 'scan_session', id: sessionId } };
 };

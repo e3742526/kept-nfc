@@ -37,7 +37,7 @@
 # Under load (other test runs on the same machine and Postgres), KEPT_TEST_WORKERS=<n> caps
 # vitest's workers for `test` and `unit` (vitest.config.ts).
 #
-# Docker: DOCKER_CONFIG defaults to /tmp/kept-docker-config, a copy of ~/.docker without the
+# Docker: CI steps can create a private Docker config from ~/.docker without the
 # Docker Desktop credential helper (`credsStore: desktop`), which can hang or fail when no
 # desktop session is attached. The copy is made on first use; set DOCKER_CONFIG to override.
 set -euo pipefail
@@ -120,10 +120,11 @@ ensure_docker_config() {
   if [[ -n ${DOCKER_CONFIG:-} ]]; then return; fi
   # A CI runner has no Docker Desktop credential helper: its own config is the right one.
   if [[ -n ${CI:-} ]]; then return; fi
-  export DOCKER_CONFIG=/tmp/kept-docker-config
-  if [[ -f $DOCKER_CONFIG/config.json ]]; then return; fi
-  echo "ci-local: creating $DOCKER_CONFIG (~/.docker without credsStore)"
-  mkdir -p "$DOCKER_CONFIG"
+  DOCKER_CONFIG=$(mktemp -d "${TMPDIR:-/tmp}/kept-docker-config.XXXXXX") || return
+  export DOCKER_CONFIG
+  local remove_config
+  printf -v remove_config 'rm -rf -- %q' "$DOCKER_CONFIG"
+  cleanup_cmds+=("$remove_config")
   local src="$HOME/.docker"
   for d in cli-plugins contexts; do
     [[ -e $src/$d ]] && ln -sfn "$src/$d" "$DOCKER_CONFIG/$d"
@@ -133,10 +134,10 @@ ensure_docker_config() {
       const fs = require("node:fs");
       const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
       delete c.credsStore;
-      fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2));
+      fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2), { mode: 0o600, flag: "wx" });
     ' "$src/config.json" "$DOCKER_CONFIG/config.json"
   else
-    echo '{}' >"$DOCKER_CONFIG/config.json"
+    (umask 077; echo '{}' >"$DOCKER_CONFIG/config.json")
   fi
 }
 

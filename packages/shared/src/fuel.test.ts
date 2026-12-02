@@ -165,6 +165,15 @@ describe('consumption()', () => {
 });
 
 describe('displayConsumption()', () => {
+  it('omits an undefined reciprocal when the stored consumption rounded to zero', () => {
+    expect(displayConsumption('0', 'L', 'km', 'imperial')).toBeNull();
+    expect(displayConsumption('0', 'kWh', 'km', 'imperial')).toBeNull();
+    expect(displayConsumption('0', 'L', 'km', 'metric')).toEqual({
+      value: '0',
+      unit: 'L/100 km',
+    });
+  });
+
   it.each([
     // [perHundred, fuel, distance unit, system, value, unit]
     ['15', 'kWh', 'km', 'metric', '15', 'kWh/100 km'],

@@ -12,7 +12,7 @@
  */
 import { FLOOR_PLAN_FILE, type ProviderKind, planEstimate } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileTrigger } from 'react-aria-components';
 import { mapApi } from '@/api/map/queries';
 import type { FloorPlanView } from '@/api/map/types';
@@ -30,7 +30,7 @@ const JPEG_Q = 0.92;
 const TURNS = [0, 90, 180, 270] as const;
 type Turn = (typeof TURNS)[number];
 
-type Picked = { file: File; preview: string | null; size: { w: number; h: number } | null };
+type Picked = { file: File; size: { w: number; h: number } | null };
 
 /** The plan as it is sent: a decodable image re-encoded without its metadata, else as it is. */
 export async function planUpload(
@@ -39,7 +39,13 @@ export async function planUpload(
   if (!file.type.startsWith('image/')) return { file, size: null };
   try {
     const img = await decodeWithBitmap(file);
-    const canvas = drawScaled(img, FLOOR_PLAN_FILE.maxPx);
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = drawScaled(img, FLOOR_PLAN_FILE.maxPx);
+    } finally {
+      if (typeof ImageBitmap !== 'undefined' && img.source instanceof ImageBitmap)
+        img.source.close();
+    }
     const jpeg = await canvasToJpeg(canvas, JPEG_Q);
     return {
       file: new File([jpeg], 'floor-plan.jpg', { type: 'image/jpeg' }),
@@ -62,26 +68,46 @@ export function StartPlanSheet({
   locationId: string;
   /** The provider that would read it, for the cost and privacy lines; null when unknown. */
   provider: ProviderKind | null;
-  onStarted: (plan: FloorPlanView, preview: string | null) => void;
+  onStarted: (plan: FloorPlanView, image: File | null) => void;
 }) {
   const { t } = useLingui();
   const f = useFormat();
   const errorText = useErrorText();
   const providerName = useProviderName();
   const [picked, setPicked] = useState<Picked | null>(null);
+  const pickedVersion = useRef(0);
+  const [preview, setPreview] = useState<string | null>(null);
   const [turn, setTurn] = useState<Turn>(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) return;
+    pickedVersion.current += 1;
     setPicked(null);
     setTurn(0);
     setProblem(null);
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || !picked?.file.type.startsWith('image/')) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(picked.file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [isOpen, picked]);
+  useEffect(
+    () => () => {
+      pickedVersion.current += 1;
+    },
+    [],
+  );
+
   async function pick(file: File | null) {
     if (!file) return;
+    const version = ++pickedVersion.current;
     setProblem(null);
     const isImage = file.type.startsWith('image/');
     let size: Picked['size'] = null;
@@ -89,16 +115,21 @@ export function StartPlanSheet({
       try {
         const img = await decodeWithBitmap(file);
         size = { w: img.width, h: img.height };
+        if (typeof ImageBitmap !== 'undefined' && img.source instanceof ImageBitmap)
+          img.source.close();
       } catch {
         size = null;
       }
     }
-    setPicked({ file, preview: isImage ? URL.createObjectURL(file) : null, size });
+    if (version !== pickedVersion.current) return;
+    setPicked({ file, size });
     setTurn(0);
   }
 
   async function pickSample() {
+    const version = ++pickedVersion.current;
     const blob = await samplePlanImage();
+    if (version !== pickedVersion.current) return;
     await pick(new File([blob], 'sample-floor-plan.png', { type: 'image/png' }));
   }
 
@@ -117,7 +148,7 @@ export function StartPlanSheet({
         // Its own name, not the re-encoded copy's: what a kept document is called.
         ...(fileName ? { name: fileName } : {}),
       });
-      onStarted(plan, picked.preview);
+      onStarted(plan, picked.file.type.startsWith('image/') ? picked.file : null);
       onOpenChange(false);
     } catch (e) {
       setProblem(errorText(e));
@@ -178,10 +209,10 @@ export function StartPlanSheet({
         </div>
         {picked ? (
           <div className="grid gap-2">
-            {picked.preview ? (
+            {preview ? (
               <div className="grid min-h-40 place-items-center overflow-hidden rounded-[10px] border border-line bg-sunken p-2">
                 <img
-                  src={picked.preview}
+                  src={preview}
                   alt={t`The plan you chose`}
                   className="max-h-64 max-w-full object-contain transition-transform"
                   style={{ transform: `rotate(${turn}deg)` }}

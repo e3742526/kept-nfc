@@ -4,7 +4,7 @@ import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import { lastChangedBy, undoableUntil } from '../audit/undo.js';
 import { createAttachment } from '../files/attachments.js';
-import { MONEY_ROLES } from '../files/views.js';
+import { isMoneyRole } from '../files/views.js';
 import { assertClientId, checkVersion, decodeCursor, encodeCursor } from '../http/conventions.js';
 import { invalid, notFound } from '../http/errors.js';
 import { attachProof } from '../meters/proofs.js';
@@ -640,7 +640,7 @@ export async function deleteFuel(ctx: Ctx, id: string, expected: number): Promis
   await requireVersion(client, row, expected, []);
   const image = imageOf(row);
   const attachments = await heldAttachments(client, 'fuel_entry_id', id);
-  if (row.cost !== null || attachments.some((a) => (MONEY_ROLES as string[]).includes(a.role))) {
+  if (row.cost !== null || attachments.some((a) => isMoneyRole(a.role))) {
     if (!(await gateFor(ctx.tx, row.location_id, ctx.scope)).showMoney) throw moneyOff();
   }
   let reading: HeldReading | null = null;
@@ -672,6 +672,7 @@ export async function deleteFuel(ctx: Ctx, id: string, expected: number): Promis
     action: 'fuel.delete',
     entity: { type: FUEL_ENTITY, id },
     before: { ...image, attachments, reading },
+    fieldClasses: { attachments: 'money' },
     after: null,
     subjects: [row.thing_id],
     rootThingId: row.thing_id,

@@ -48,6 +48,7 @@ import {
   isLocaleChunk,
   isOptionalFont,
   NAVIGATE_FALLBACK_DENYLIST,
+  withoutIngressPrefix,
 } from './pwa/sw-routes';
 
 declare global {
@@ -61,7 +62,8 @@ declare const self: ServiceWorkerGlobalScope;
 const held = new Map<string, { share: SharedInto; release: () => void }>();
 
 async function receiveShare({ request, event }: RouteHandlerCallbackOptions): Promise<Response> {
-  const to = (path: string) => Response.redirect(new URL(path, self.location.origin).href, 303);
+  const to = (path: string) =>
+    Response.redirect(new URL(path.slice(1), self.registration.scope).href, 303);
   let form: FormData;
   try {
     form = await request.formData();
@@ -106,7 +108,7 @@ const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
   precacheOptions: {
     cleanupOutdatedCaches: true,
-    navigateFallback: '/index.html',
+    navigateFallback: new URL('index.html', self.registration.scope).href,
     navigateFallbackDenylist: NAVIGATE_FALLBACK_DENYLIST,
   },
   skipWaiting: false,
@@ -118,7 +120,8 @@ const serwist = new Serwist({
       handler: new NetworkOnly(),
     },
     {
-      matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname === SHARE_ACTION,
+      matcher: ({ url, sameOrigin }) =>
+        sameOrigin && withoutIngressPrefix(url.pathname) === SHARE_ACTION,
       method: 'POST',
       handler: receiveShare,
     },

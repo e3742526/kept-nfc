@@ -31,6 +31,10 @@ export const DIFFERS_IN_FULL = {
       '      KEPT_TRUSTED_PROXIES: ${KEPT_TRUSTED_PROXIES:-}',
       '      KEPT_TRUSTED_PROXIES: ${KEPT_TRUSTED_PROXIES:-172.29.72.200}',
     ],
+    [
+      `      - "\${KEPT_HTTP_PORT:-8080}:8080"`,
+      `      - "\${KEPT_HTTP_PORT:-127.0.0.1:8080}:8080"`,
+    ],
   ],
 };
 

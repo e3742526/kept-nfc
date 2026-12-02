@@ -7,6 +7,7 @@ import {
   EXPORT_VERSION,
   type ExportManifest,
   type ExportSecretRecord,
+  newId,
 } from '@kept/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import yauzl from 'yauzl';
@@ -298,6 +299,23 @@ describe('who may export', () => {
 });
 
 describe('a location export', () => {
+  it('replays an export ID only for the same scope, flags and options', async () => {
+    const id = newId();
+    const scope = { locationId: home.id };
+    const body = { id, scope, options: { history: false } };
+    expect((await createExport(ibrahim, body)).statusCode).toBe(202);
+    expect((await createExport(ibrahim, body)).statusCode).toBe(202);
+    for (const mismatch of [
+      { id, scope },
+      { ...body, includeSecrets: true },
+      { ...body, scope: { me: true } },
+    ]) {
+      const response = await createExport(ibrahim, mismatch);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: 'idempotency_mismatch' });
+    }
+  });
+
   // catalogue: POST /api/v1/exports
   it('holds every entity, every original and the readable copy, and no secret', async () => {
     const { id, outcome } = await exported(bruce, {

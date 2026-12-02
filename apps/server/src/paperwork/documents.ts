@@ -5,6 +5,7 @@ import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import { lastChangedBy, undoableUntil } from '../audit/undo.js';
 import type { Scope, Tx } from '../db/scope.js';
+import { isMoneyRole } from '../files/views.js';
 import { checkVersion, pageOf } from '../http/conventions.js';
 import { AppError, conflict, invalid, notFound } from '../http/errors.js';
 import { requireCan, requireMembership } from '../locations/access.js';
@@ -496,15 +497,18 @@ export async function deleteDocument(
   await requireWriter(client, seen.location_id);
   const row = await lockDocumentRow(client, id);
   await stale(client, row, expected, []);
-  // Removing a cost the caller can't see would erase money they never saw.
-  if (row.cost !== null && !(await gateFor(tx, row.location_id, scope)).showMoney) {
-    throw moneyOff();
-  }
   const { rows: attachments } = await client.query<HeldAttachment>(
     `SELECT id, file_id, url, role, sort, name FROM public.attachments
       WHERE expiring_document_id = $1 ORDER BY sort, created_at, id`,
     [id],
   );
+  const hasMoneyDocs = attachments.some((attachment) => isMoneyRole(attachment.role));
+  if (
+    (row.cost !== null || hasMoneyDocs) &&
+    !(await gateFor(tx, row.location_id, scope)).showMoney
+  ) {
+    throw moneyOff();
+  }
   // The terms this one renewed: their superseded_by_id goes back to null with it (0053's
   // ON DELETE SET NULL), so the previous term is current again; the undo points them back.
   const { rows: renewed } = await client.query<{ id: string }>(
@@ -523,6 +527,7 @@ export async function deleteDocument(
       renewed_from: renewed.map((r) => r.id),
     },
     after: null,
+    ...(hasMoneyDocs ? { fieldClasses: { attachments: 'money' as const } } : {}),
     subjects: thingOf(row),
     rootThingId: row.thing_id,
     requestId,

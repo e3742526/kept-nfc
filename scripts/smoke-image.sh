@@ -33,15 +33,12 @@
 # (node, pg_dump, restic, ssh) run. The default, SMOKE_SCOPE=full, runs everything.
 # Everything it creates (containers, network, volumes) is removed on exit, pass or fail.
 #
-# Docker: DOCKER_CONFIG defaults to /tmp/kept-docker-config, as in scripts/ci-local.sh (the
-# Docker Desktop credential helper can hang without a desktop session).
 set -euo pipefail
 
 image=${1:?usage: smoke-image.sh <image> [--ha]}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The Home Assistant app's image (Dockerfile --target ha, D272) has its own smoke.
 if [[ ${2:-} == --ha ]]; then exec bash "$repo/scripts/smoke-ha-image.sh" "$image"; fi
-export DOCKER_CONFIG=${DOCKER_CONFIG:-/tmp/kept-docker-config}
 
 # Same pinned image as compose.yaml.
 PG_IMAGE=pgvector/pgvector:0.8.6-pg18-bookworm@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a

@@ -8,6 +8,7 @@ postgres:
 roles:
   existingSecret: kept-db
 backup:
+  enabled: true
   existingSecret: kept-backup
   env:
     KEPT_BACKUP_TIME: "03:15"

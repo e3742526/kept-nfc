@@ -575,8 +575,10 @@ export const TOOL_DEFS = Object.freeze({
             handover_id: uuid,
             since: z.string(),
             due_on: z.string().nullable(),
-            in_box: z.string().nullable().describe('Lent inside this, when it went in a box'),
-            untrusted: z.object({ person: z.string() }),
+            untrusted: z.object({
+              person: z.string(),
+              in_box: z.string().nullable().describe('Lent inside this, when it went in a box'),
+            }),
           })
           .optional()
           .describe('Lent out: to whom, since when'),
@@ -1512,7 +1514,11 @@ export const TOOL_DEFS = Object.freeze({
         message: 'a state or a room',
         path: ['state'],
       }),
-    output: writeResult.extend({ box: moveBox, changed: z.boolean() }),
+    output: writeResult.extend({
+      audit_event_id: uuid.nullable(),
+      box: moveBox,
+      changed: z.boolean(),
+    }),
   }),
   unpack_box: tool({
     name: 'unpack_box',
@@ -1529,7 +1535,11 @@ export const TOOL_DEFS = Object.freeze({
       box_id: boxId,
       place_id: idOrCode.optional().describe('The room; the one chosen for the box when left out'),
     }),
-    output: writeResult.extend({ box: moveBox, changed: z.boolean() }),
+    output: writeResult.extend({
+      audit_event_id: uuid.nullable(),
+      box: moveBox,
+      changed: z.boolean(),
+    }),
   }),
 });
 

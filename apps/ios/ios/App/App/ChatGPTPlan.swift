@@ -462,6 +462,7 @@ private final class ChatGPTCallback: NSObject, ASWebAuthenticationPresentationCo
     func authorize(
         window: UIWindow, state: String, url: @escaping (String) throws -> URL
     ) async throws -> Reply {
+        try Task.checkCancellation()
         self.window = window
         self.state = state
         let parameters = NWParameters.tcp
@@ -469,53 +470,57 @@ private final class ChatGPTCallback: NSObject, ASWebAuthenticationPresentationCo
         let listener = try NWListener(using: parameters)
         self.listener = listener
 
-        return try await withCheckedThrowingContinuation { continuation in
-            result = continuation
-            listener.stateUpdateHandler = { [weak self] status in
-                Task { @MainActor in
-                    guard let self, self.result != nil else { return }
-                    switch status {
-                    case .ready:
-                        guard let port = self.listener?.port?.rawValue else {
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                result = continuation
+                listener.stateUpdateHandler = { [weak self] status in
+                    Task { @MainActor in
+                        guard let self, self.result != nil else { return }
+                        switch status {
+                        case .ready:
+                            guard let port = self.listener?.port?.rawValue else {
+                                self.finish(.failure(CaptureAIError.signInFailed))
+                                return
+                            }
+                            let redirect = "http://\(Self.loopback):\(port)\(Self.path)"
+                            do {
+                                self.redirect = redirect
+                                try self.present(url(redirect))
+                            } catch {
+                                self.finish(.failure(error))
+                            }
+                        case .failed, .waiting:
                             self.finish(.failure(CaptureAIError.signInFailed))
+                        default: break
+                        }
+                    }
+                }
+                listener.newConnectionHandler = { [weak self] socket in
+                    Task { @MainActor in
+                        guard let self, self.result != nil, self.sockets.count < 8 else {
+                            socket.cancel()
                             return
                         }
-                        let redirect = "http://\(Self.loopback):\(port)\(Self.path)"
-                        do {
-                            self.redirect = redirect
-                            try self.present(url(redirect))
-                        } catch {
-                            self.finish(.failure(error))
+                        let id = ObjectIdentifier(socket)
+                        self.sockets[id] = socket
+                        socket.start(queue: .main)
+                        self.receive(socket, header: Data())
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 10_000_000_000)
+                            self?.sockets.removeValue(forKey: id)?.cancel()
                         }
-                    case .failed, .waiting:
-                        self.finish(.failure(CaptureAIError.signInFailed))
-                    default: break
                     }
                 }
-            }
-            listener.newConnectionHandler = { [weak self] socket in
-                Task { @MainActor in
-                    guard let self, self.result != nil, self.sockets.count < 8 else {
-                        socket.cancel()
-                        return
-                    }
-                    let id = ObjectIdentifier(socket)
-                    self.sockets[id] = socket
-                    socket.start(queue: .main)
-                    self.receive(socket, header: Data())
-                    Task { @MainActor [weak self] in
-                        try? await Task.sleep(nanoseconds: 10_000_000_000)
-                        self?.sockets.removeValue(forKey: id)?.cancel()
-                    }
+                listener.start(queue: .main)
+                timeout = Task { @MainActor [weak self] in
+                    do {
+                        try await Task.sleep(nanoseconds: 300_000_000_000)
+                        self?.finish(.failure(CaptureAIError.cancelled))
+                    } catch {}
                 }
             }
-            listener.start(queue: .main)
-            timeout = Task { @MainActor [weak self] in
-                do {
-                    try await Task.sleep(nanoseconds: 300_000_000_000)
-                    self?.finish(.failure(CaptureAIError.cancelled))
-                } catch {}
-            }
+        } onCancel: {
+            Task { @MainActor in self.finish(.failure(CaptureAIError.cancelled)) }
         }
     }
 

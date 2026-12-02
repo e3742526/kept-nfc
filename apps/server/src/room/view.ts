@@ -82,7 +82,7 @@ type PhotoRow = {
   status_reason: string | null;
 };
 
-const ENDED = new Set(['succeeded', 'failed', 'no_provider', 'superseded']);
+const ENDED = new Set(['succeeded', 'failed', 'no_provider']);
 
 /** The Room cards of these room captures, by id. */
 export async function roomViews(
@@ -104,7 +104,7 @@ export async function roomViews(
   );
   const { rows: photos } = await client.query<PhotoRow>(
     `SELECT room_capture_id, attachment_id, status, paused_until, status_reason
-       FROM public.extractions WHERE room_capture_id = ANY ($1::uuid[])
+       FROM public.extractions WHERE room_capture_id = ANY ($1::uuid[]) AND status <> 'superseded'
       ORDER BY created_at, id`,
     [[...ids]],
   );

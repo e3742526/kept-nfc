@@ -51,6 +51,8 @@ x-ops-env: &ops-env
   # The keys open the backup settings sealed in the database (Admin → Backups). Both or neither;
   # unset, they are read from the kept-config volume's secrets.json (D193).
   KEPT_SECRET_KEY: ${KEPT_SECRET_KEY:-}
+  KEPT_SECRET_KEY_VERSION: ${KEPT_SECRET_KEY_VERSION:-}
+  KEPT_SECRET_KEYS_RETIRED: ${KEPT_SECRET_KEYS_RETIRED:-}
   KEPT_AUTH_SECRET: ${KEPT_AUTH_SECRET:-}
   # One-version rollback: `1` lets an older image start on a newer database anyway,
   # audited. Only for a restore runbook.
@@ -76,6 +78,7 @@ services:
         fi; exec docker-entrypoint.sh "$$@"
       - db
     command: [postgres]
+    security_opt: [no-new-privileges:true]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${KEPT_DB_SUPERUSER_PASSWORD:-}

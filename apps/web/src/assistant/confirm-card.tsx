@@ -806,9 +806,14 @@ export function ConfirmCard({
   const [edits, setEdits] = useState<Record<string, Edit | null>>({});
   const [putAll, setPutAll] = useState<MoveTarget>({ placeId: '' });
   const addRows = rows.filter((r) => r.editable);
-  const [outcome, setOutcome] = useState<Outcome>(() => initialOutcome(proposals));
   const batchId = proposals[0]?.batchId ?? '';
-  const left = useSecondsLeft(outcome.kind === 'open' ? cardExpiry(proposals) : null);
+  const [local, setLocal] = useState<{ batchId: string; outcome: Outcome } | null>(null);
+  const persisted = initialOutcome(proposals);
+  const current = local?.batchId === batchId ? local.outcome : null;
+  const outcome =
+    current && (persisted.kind === 'open' || persisted.kind === current.kind) ? current : persisted;
+  const setOutcome = (outcome: Outcome) => setLocal({ batchId, outcome });
+  const left = useSecondsLeft(cardExpiry(proposals));
   const expired = outcome.kind === 'expired' || (outcome.kind === 'open' && left === 0);
   const state: Outcome['kind'] = expired ? 'expired' : outcome.kind;
   const locked = state !== 'open';

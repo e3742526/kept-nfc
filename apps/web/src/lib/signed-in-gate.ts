@@ -67,6 +67,7 @@ export async function signedInGate({
     if (isApiError(e) && e.code === 'unauthenticated') {
       // D181, D210: a 401 clears the phone's cached copy, even one this tab never opened; the
       // person's own unsent captures stay, locked, for their next sign-in (offline/open.ts).
+      qc.clear();
       void lockOffline();
       throw redirect({ to: '/signin', search: next, replace: true });
     }

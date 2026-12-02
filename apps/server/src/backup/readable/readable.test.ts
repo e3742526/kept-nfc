@@ -440,5 +440,19 @@ describe('in the nightly snapshot', () => {
     const top = await readFile(path.join(dir, 'index.html'), 'utf8');
     expect(top).toContain('Not included tonight (file_error)');
     await expect(stat(path.join(dir, home.id))).rejects.toThrow();
+
+    // A subsequent failed refresh keeps the last valid copy on disk and linked from the index.
+    const retained = path.join(scratch, 'retained');
+    await readableCopy(depsFor())(retained);
+    const locationIndex = path.join(retained, home.id, 'index.html');
+    const saved = await readFile(locationIndex, 'utf8');
+    const refreshed = await readableCopy(
+      depsFor({ storage: 's3', files: { ...files, blobs: failing } }),
+    )(retained);
+    expect(refreshed.failed).toContainEqual({ locationId: home.id, error: 'file_error' });
+    expect(await readFile(locationIndex, 'utf8')).toBe(saved);
+    expect(await readFile(path.join(retained, 'index.html'), 'utf8')).toContain(
+      'Showing the previous copy.',
+    );
   });
 });

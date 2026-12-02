@@ -94,7 +94,8 @@ Compose starts the database and waits for it to be healthy. Then:
   password into a volume; on every start it sets each login's password to that value, so Postgres
   and Kept always agree.
 - **`migrate`** (one-shot, `kept migrate`) applies the database migrations once, under a lock.
-- **Kept** starts on port 8080 (`KEPT_HTTP_PORT` changes the host port).
+- **Kept** starts on port 8080. With `compose.full.yaml`, the default host binding is loopback.
+  Set `KEPT_HTTP_PORT=8080` if you want other devices to reach the direct HTTP listener.
 
 ## 3. Finish setup
 

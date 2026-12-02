@@ -25,7 +25,7 @@ export const claimLabelOp: Handler<'claim_label'> = async (ctx, { locationId, pa
       : 'placeId' in target
         ? { type: 'place' as const, id: target.placeId }
         : targetRef(target.newContainer);
-  const gone = ref ? await requireLive(client, [ref]) : null;
+  const gone = ref ? await requireLive(client, [ref], locationId) : null;
   if (gone) return gone;
 
   const code = claimableCode(payload.code);

@@ -8,6 +8,7 @@ import {
   undoConflict,
   undoRefused,
 } from '../audit/undo.js';
+import { isMoneyRole } from '../files/views.js';
 import { conflict } from '../http/errors.js';
 import { placementOf } from '../meters/service.js';
 import { gateFor } from '../serialize/gates.js';
@@ -234,6 +235,11 @@ async function undoDelete(args: UndoArgs): Promise<void> {
     attachments?: HeldAttachment[] | null;
     reading?: HeldReading | null;
   };
+  if (
+    b.attachments?.some((a) => isMoneyRole(a.role)) &&
+    !(await gateFor(args.tx, event.locationId, args.scope)).showMoney
+  )
+    throw moneyOff();
   const { rowCount: exists } = await client.query(
     'SELECT 1 FROM public.fuel_entries WHERE id = $1',
     [id],
@@ -305,13 +311,15 @@ async function undoDelete(args: UndoArgs): Promise<void> {
       b.note,
     ],
   );
-  await restoreAttachments(client, event.locationId, 'fuel_entry_id', id, b.attachments ?? []);
+  const attachments = b.attachments ?? [];
+  await restoreAttachments(client, event.locationId, 'fuel_entry_id', id, attachments);
   const now = imageOf(await entryRecord(client, id));
   await args.audit({
     action: 'fuel.delete',
     entity: { type: FUEL_ENTITY, id },
     before: null,
-    after: now,
+    after: { ...now, attachments },
+    fieldClasses: { attachments: 'money' },
     subjects: [b.thing_id],
     rootThingId: b.thing_id,
   });
