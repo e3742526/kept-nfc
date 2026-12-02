@@ -1,5 +1,6 @@
-import { chooseRoom, findMove, requireMovingOn } from '../../moving/service.js';
-import { goneDrop, type Handler, presenceOf, requireLive } from './common.js';
+import { chooseRoom } from '../../moving/service.js';
+import type { Handler } from './common.js';
+import { checkMovingTargets } from './moving-targets.js';
 
 // `move_box_room` (1.x, D251) → moving/service.ts chooseRoom(): the room a moving box goes to,
 // chosen on a phone in the middle of the move, where there may be no signal.
@@ -12,28 +13,7 @@ import { goneDrop, type Handler, presenceOf, requireLive } from './common.js';
 // room where the move isn't going, a move marked done, or Moving mode turned off, as `invalid`.
 
 export const moveBoxRoomOp: Handler<'move_box_room'> = async (ctx, { locationId, payload }) => {
-  const { client } = ctx;
-  await requireMovingOn(ctx, locationId);
-  const move = await findMove(client, payload.moveId);
-  if (move?.location_id !== locationId.toLowerCase()) {
-    return { outcome: 'dropped', reason: 'target_missing' };
-  }
-  const box = await presenceOf(client, 'thing', payload.containerId);
-  const destination = move.to_location_id ?? move.location_id;
-  if (
-    box.locationId !== locationId.toLowerCase() &&
-    !(box.state === 'live' && box.locationId === destination)
-  ) {
-    return { outcome: 'dropped', reason: 'target_missing' };
-  }
-  if (box.state !== 'live') return goneDrop('thing', payload.containerId, box);
-  const placeId = payload.placeId;
-  const gone = placeId
-    ? await requireLive(client, [{ type: 'place', id: placeId }], destination)
-    : null;
-  if (gone && destination !== locationId.toLowerCase()) {
-    return { outcome: 'dropped', reason: 'target_missing' };
-  }
+  const gone = await checkMovingTargets(ctx, locationId, payload);
   if (gone) return gone;
   const out = await chooseRoom(ctx, payload.moveId, payload.containerId, payload.placeId);
   return {
