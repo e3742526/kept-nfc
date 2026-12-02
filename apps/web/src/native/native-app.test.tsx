@@ -1,5 +1,9 @@
 import 'fake-indexeddb/auto';
-import { LOST_AND_FOUND_TYPE_KEY, type SnapshotPage } from '@kept/shared';
+import {
+  LOST_AND_FOUND_TYPE_KEY,
+  NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
+  type SnapshotPage,
+} from '@kept/shared';
 import { I18nProvider } from '@lingui/react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -292,12 +296,20 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
           if (capabilitiesOverride) return capabilitiesOverride(_conn) as T;
           return {
             contractVersion: 1,
-            capturePayloadVersions: [2, 3, 4, 5, 7],
+            capturePayloadVersions: [2, 3, 4, 5, 7, NATIVE_MISSING_ITEM_PAYLOAD_VERSION],
             placeDescriptions: true,
             placeCreationPayloadVersion: 6,
             account: _conn.account,
             epoch: _conn.epoch,
           } as T;
+        }
+        const url = new URL(path, origin);
+        if (
+          url.pathname === inventoryPaths.things &&
+          url.searchParams.get('state') === 'uncertain'
+        ) {
+          const items = [...serverThings.values()].filter((thing) => thing.locationUncertain);
+          return { items, next_cursor: null, total: items.length } as T;
         }
         if (path === paths.me) {
           if (meOverride) return meOverride(_conn) as T;
@@ -470,6 +482,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                 name?: string;
                 typeId?: string;
                 note?: string;
+                captureIntent?: string;
                 quantity?: string;
                 serial?: string;
                 barcode?: string;
@@ -553,7 +566,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                 ended: null,
                 acquiredFrom: null,
                 provenanceNotes: null,
-                locationUncertain: false,
+                locationUncertain: op.payload.captureIntent === 'report_missing',
                 reviewState: 'confirmed',
                 fieldStatus: {},
                 fields: [],
@@ -4349,6 +4362,98 @@ describe('KeptPhone mobile workflows', () => {
     });
   });
 
+  it.each([false, true])(
+    'reports a missing item offline (reference image: %s)',
+    async (withImage) => {
+      const origin = 'https://kept.example.com';
+      const connection = {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      };
+      const env = createFakeEnvironment({ initialConnection: connection });
+      const request = vi.spyOn(env.adapters.transport, 'request');
+      const upload = vi.spyOn(env.adapters.transport, 'uploadOriginal');
+      const user = userEvent.setup();
+      const view = env.renderApp();
+
+      await user.click(await screen.findByRole('button', { name: 'Missing items' }));
+      await user.click(await screen.findByRole('button', { name: 'Report missing item' }));
+      await screen.findByRole('heading', { name: 'Report missing item' });
+      const name = screen.getByRole('textbox', { name: /Item name or short description/ });
+      const save = screen.getByRole('button', { name: 'Save missing item' });
+      expect(name).toBeRequired();
+      await user.type(name, '   ');
+      expect(save).toBeDisabled();
+      await user.type(name, 'Blue socket wrench');
+      expect(save).toBeEnabled();
+      const note = 'Worn logo on the handle. Last seen near the toolbox.';
+      await user.type(screen.getByRole('textbox', { name: 'Details (optional)' }), note);
+      if (withImage) {
+        const picker = view.container.querySelector<HTMLInputElement>(
+          'input[type="file"][multiple]',
+        );
+        if (!picker) throw new Error('Missing reference image picker');
+        await user.upload(picker, new File(['drawing'], 'manual.png', { type: 'image/png' }));
+        await screen.findByRole('button', { name: 'Remove photo 1' });
+      }
+
+      env.setOnline(false);
+      act(() => env.emitAppState(true));
+      await screen.findByText('Offline. Changes stay on this iPhone until SheepKeep is reachable.');
+      await user.click(save);
+      await screen.findByRole('heading', { name: 'Missing items' });
+      const queue = await screen.findByRole('region', { name: 'Pending captures' });
+      expect(within(queue).getByText('Blue socket wrench')).toBeVisible();
+      const [queued] = await env.adapters.outbox.list(connection);
+      expect(queued?.capture.files.map(({ file }) => file.name)).toEqual(
+        withImage ? ['manual.png'] : [],
+      );
+      expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
+
+      if (withImage) {
+        env.setCapabilitiesHandler((context) => ({
+          contractVersion: 1,
+          account: context.account,
+          epoch: context.epoch,
+          capturePayloadVersions: [2, 3, 4, 5, 7],
+        }));
+      }
+      env.setOnline(true);
+      act(() => env.emitAppState(true));
+      if (withImage) {
+        await screen.findByText(
+          /This SheepKeep server is older and cannot accept this capture yet/,
+        );
+        expect(upload).not.toHaveBeenCalled();
+        expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
+        env.setCapabilitiesHandler(null);
+        await user.click(screen.getByRole('button', { name: 'Retry sync' }));
+      }
+      await waitFor(async () => expect(await env.adapters.outbox.list(connection)).toEqual([]));
+      const replay = request.mock.calls.find(([, path]) => path === capturePaths.syncOps)?.[2];
+      expect(replay?.body).toMatchObject({
+        ops: [
+          {
+            payloadVersion: NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
+            payload: {
+              captureIntent: 'report_missing',
+              name: 'Blue socket wrench',
+              note,
+              target: { unplaced: true },
+              skipServerSuggestions: true,
+              files: withImage ? [{ role: 'photo' }] : [],
+            },
+          },
+        ],
+      });
+      await user.click(await screen.findByRole('button', { name: /^Blue socket wrench/ }));
+      expect(await screen.findByText(note)).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Mark found here' })).toBeVisible();
+    },
+  );
+
   it('marks an item missing and finds it from Home, then marks it found', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
@@ -4359,19 +4464,6 @@ describe('KeptPhone mobile workflows', () => {
         epoch: 'epoch-1',
       },
     });
-    const request = env.adapters.transport.request.bind(env.adapters.transport);
-    env.adapters.transport.request = async <T,>(
-      conn: Connection,
-      path: string,
-      options?: NativeRequestOptions,
-    ) => {
-      const url = new URL(path, origin);
-      if (url.pathname === inventoryPaths.things && url.searchParams.get('state') === 'uncertain') {
-        const items = [...env.serverThings.values()].filter((thing) => thing.locationUncertain);
-        return { items, next_cursor: null, total: items.length } as T;
-      }
-      return request<T>(conn, path, options);
-    };
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);

@@ -4007,9 +4007,13 @@ msgstr "Add a photo or document"
 msgid "Add a photo to get AI suggestions."
 msgstr "Add a photo to get AI suggestions."
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Add a photo to save."
 msgstr "Add a photo to save."
+
+#: src/native/item-report.tsx
+msgid "Add a photo, drawing, or screenshot if you have one."
+msgstr "Add a photo, drawing, or screenshot if you have one."
 
 #: src/native/capture-form.tsx
 msgid "Add a photo, enter a name, or scan a UPC to get AI suggestions."
@@ -4150,7 +4154,7 @@ msgstr "Add exchange rates"
 msgid "Add expiring document"
 msgstr "Add expiring document"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/main.tsx
 msgid "Add found item"
 msgstr "Add found item"
@@ -4212,7 +4216,7 @@ msgstr "Add on it"
 msgid "Add one in Sign-in and security"
 msgstr "Add one in Sign-in and security"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Add one photo. Extra angles can help identify the item."
 msgstr "Add one photo. Extra angles can help identify the item."
 
@@ -7504,7 +7508,7 @@ msgstr "Choose a different place."
 msgid "Choose a file"
 msgstr "Choose a file"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Choose a location you can edit to save."
 msgstr "Choose a location you can edit to save."
 
@@ -7608,6 +7612,10 @@ msgstr "Choose existing box"
 msgid "Choose how reminders reach you: in SheepKeep, by email, push or a channel."
 msgstr "Choose how reminders reach you: in SheepKeep, by email, push or a channel."
 
+#: src/native/item-report.tsx
+msgid "Choose images"
+msgstr "Choose images"
+
 #: src/components/import/homebox-choices.tsx
 msgid "Choose none"
 msgstr "Choose none"
@@ -7622,7 +7630,7 @@ msgstr "Choose photo"
 
 #: src/components/capture/file-fallback.tsx
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Choose photos"
 msgstr "Choose photos"
 
@@ -7712,7 +7720,7 @@ msgstr "Choose two different currencies."
 msgid "Choose up to 20 files, each no larger than 25 MB."
 msgstr "Choose up to 20 files, each no larger than 25 MB."
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Choose up to 20 photos, each no larger than 25 MB."
 msgstr "Choose up to 20 photos, each no larger than 25 MB."
 
@@ -8141,7 +8149,7 @@ msgstr "Complete {0}"
 msgid "Complete {heading}"
 msgstr "Complete {heading}"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Complete all three fields to save."
 msgstr "Complete all three fields to save."
 
@@ -8904,8 +8912,8 @@ msgid "Could not open this pending original."
 msgstr "Could not open this pending original."
 
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
 #: src/native/home.tsx
+#: src/native/item-report.tsx
 msgid "Could not read these photos. Try choosing them again."
 msgstr "Could not read these photos. Try choosing them again."
 
@@ -10242,7 +10250,7 @@ msgstr "Describe what you are looking for"
 #: src/native/capture-details.tsx
 #: src/native/capture-form.tsx
 #: src/native/edit-record.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/rooms.tsx
 #: src/routes/_app/p.$id.tsx
 msgid "Description"
@@ -10306,6 +10314,10 @@ msgstr "Detailed models"
 #: src/native/photo-review.tsx
 msgid "Details"
 msgstr "Details"
+
+#: src/native/item-report.tsx
+msgid "Details (optional)"
+msgstr "Details (optional)"
 
 #: src/components/places/offline-pages.tsx
 msgid "Details need a connection."
@@ -10440,7 +10452,7 @@ msgstr "Discard {display}?"
 
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/photo-review.tsx
 msgid "Discard draft"
 msgstr "Discard draft"
@@ -10468,7 +10480,7 @@ msgstr "Discard these photos?"
 
 #: src/components/vehicles/services-tab.tsx
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/photo-review.tsx
 msgid "Discard this draft?"
 msgstr "Discard this draft?"
@@ -12915,7 +12927,7 @@ msgstr "Found ({0})"
 msgid "Found {0}."
 msgstr "Found {0}."
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Found at {found}"
 msgstr "Found at {found}"
 
@@ -15568,7 +15580,7 @@ msgstr "Kept as a draft on its Services tab until you save it."
 msgid "Kept as proof"
 msgstr "Kept as proof"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Kept at {kept}"
 msgstr "Kept at {kept}"
 
@@ -22766,7 +22778,7 @@ msgstr "photos"
 #: src/components/things/photos.tsx
 #: src/native/box-photos.tsx
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/photo-input.tsx
 #: src/native/record.tsx
 msgid "Photos"
@@ -24637,7 +24649,7 @@ msgstr "Reference photos"
 msgid "Refresh"
 msgstr "Refresh"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/main.tsx
 msgid "Refresh after updating your SheepKeep server to use Lost and Found."
 msgstr "Refresh after updating your SheepKeep server to use Lost and Found."
@@ -24902,7 +24914,7 @@ msgstr "Remove photo"
 #. placeholder {0}: fmt.num(i + 1)
 #. placeholder {0}: index + 1
 #: src/components/capture/room-tray.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Remove photo {0}"
 msgstr "Remove photo {0}"
 
@@ -26088,7 +26100,7 @@ msgstr "Save contents"
 msgid "Save documents"
 msgstr "Save documents"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Save found item"
 msgstr "Save found item"
 
@@ -27891,7 +27903,7 @@ msgid "SheepKeep could not read the saved session."
 msgstr "SheepKeep could not read the saved session."
 
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "SheepKeep could not save on this iPhone. Check available storage and try again."
 msgstr "SheepKeep could not save on this iPhone. Check available storage and try again."
 
@@ -29706,7 +29718,7 @@ msgstr "Take {title} out of the move?"
 #: src/components/things/photos.tsx
 #: src/map/floor-plan/start-sheet.tsx
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 #: src/native/visual-search.tsx
 msgid "Take a photo"
 msgstr "Take a photo"
@@ -32002,7 +32014,7 @@ msgstr "This phone may be out of space."
 msgid "This photo had more; take a closer one."
 msgstr "This photo had more; take a closer one."
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "This photo is already attached. Take a photo from another angle."
 msgstr "This photo is already attached. Take a photo from another angle."
 
@@ -34866,7 +34878,7 @@ msgstr "Where and who"
 msgid "Where backups go"
 msgstr "Where backups go"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Where is it kept?"
 msgstr "Where is it kept?"
 
@@ -34941,7 +34953,7 @@ msgstr "Where to find it"
 msgid "Where to look"
 msgstr "Where to look"
 
-#: src/native/found-item.tsx
+#: src/native/item-report.tsx
 msgid "Where was it found?"
 msgstr "Where was it found?"
 
@@ -35588,8 +35600,8 @@ msgid "Your insurance report is ready"
 msgstr "Your insurance report is ready"
 
 #: src/native/capture-form.tsx
-#: src/native/found-item.tsx
 #: src/native/home.tsx
+#: src/native/item-report.tsx
 #: src/native/photo-details.tsx
 msgid "Your iPhone storage is full. Free up space and try again."
 msgstr "Your iPhone storage is full. Free up space and try again."
@@ -35759,14 +35771,47 @@ msgstr "Save a copy first if you want to keep them."
 msgid "Discard files"
 msgstr "Discard files"
 
+#: src/native/item-report.tsx
+msgid "Enter a name or short description to save."
+msgstr "Enter a name or short description to save."
+
 msgid "Files are still on this device."
 msgstr "Files are still on this device."
 
+#: src/native/item-report.tsx
+msgid "Include identifying details and where or when you last saw it."
+msgstr "Include identifying details and where or when you last saw it."
+
+#: src/native/item-report.tsx
+msgid "Item name or short description"
+msgstr "Item name or short description"
+
 msgid "Recover files"
 msgstr "Recover files"
+
+#: src/native/item-report.tsx
+msgid "Reference images (optional)"
+msgstr "Reference images (optional)"
+
+#: src/native/browse.tsx
+#: src/native/item-report.tsx
+msgid "Report missing item"
+msgstr "Report missing item"
+
+#: src/components/history/labels.ts
+msgid "Reported {name} missing"
+msgstr "Reported {name} missing"
+
+#: src/native/item-report.tsx
+msgid "Save missing item"
+msgstr "Save missing item"
 
 msgid "The item synced, but its NFC tag was not registered. Retry to register it."
 msgstr "The item synced, but its NFC tag was not registered. Retry to register it."
 
 msgid "Stay signed in to finish syncing or recover any files still on this device first."
 msgstr "Stay signed in to finish syncing or recover any files still on this device first."
+
+#: src/native/item-report.tsx
+msgid "This image is already attached."
+msgstr "This image is already attached."

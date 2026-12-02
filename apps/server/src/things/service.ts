@@ -322,6 +322,7 @@ export type CaptureExtras = {
   captureReviewOnly?: boolean;
   capturePhotoCount?: number;
   observedAt?: Date;
+  locationUncertain?: boolean;
   fieldStatus?: Record<string, unknown>;
   /** The caller checked the client id already (a sync op's 90-day window). */
   idChecked?: boolean;
@@ -340,6 +341,7 @@ export async function insertThing(
   const { client, tx, scope } = ctx;
   const locationId = body.locationId.toLowerCase();
   await requireRole(client, locationId, 'things.edit');
+  if (extras.locationUncertain) await requireRole(client, locationId, 'things.mark-seen');
   if (body.name === null && !extras.draft) throw invalid('body.name: a thing needs a name.');
   const gate = await gateFor(tx, locationId, scope);
   let id = newId();
@@ -452,9 +454,10 @@ export async function insertThing(
                                 brand_id, model, serial, barcode, colour, condition, notes,
                                 aliases, belongs_to_person_id, purchase_line_id, manual_url,
                                 expires_on, expiry_lead_days, custom, created_via, review_state,
-                                field_status, capture_batch_id, acquired_from, capture_review_only, last_seen_at)
+                                field_status, capture_batch_id, acquired_from, capture_review_only,
+                                last_seen_at, location_uncertain)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-             $19, $20, $21, $25, $22, $23, $24, $26, $27, coalesce($28::timestamptz, now()))`,
+             $19, $20, $21, $25, $22, $23, $24, $26, $27, coalesce($28::timestamptz, now()), $29)`,
     [
       id,
       locationId,
@@ -484,6 +487,7 @@ export async function insertThing(
       body.acquiredFrom ?? null,
       extras.captureReviewOnly ?? false,
       extras.observedAt ?? null,
+      extras.locationUncertain ?? false,
     ],
   );
   if (body.tagIds?.length) await setTags(client, locationId, id, body.tagIds);

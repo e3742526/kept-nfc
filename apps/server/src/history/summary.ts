@@ -69,6 +69,7 @@ const ENGLISH: Record<SummaryKey, Sentence> = {
   'thing.move.corrected': (p) => `Corrected the recorded location of ${p.name}`,
   'thing.move.removed': (p) => `Removed ${p.name}, destination not recorded`,
   'thing.capture.recorded': (p) => `Recorded ${p.name}`,
+  'thing.capture.missing': (p) => `Reported ${p.name} missing`,
   'box.check.unchanged': (p) => `Checked ${p.name}, no changes reported`,
   'thing.move.in': () => 'Moved in from another location',
   'thing.move.out': (p) => `Moved ${p.name} to another location`,
@@ -557,6 +558,7 @@ function keyOf(event: RenderedAuditEvent, ctx: SummaryContext): SummaryKey {
       const intent = afterOf(event, 'capture_intent');
       if (intent === 'record') return 'thing.capture.recorded';
       if (intent === 'add') return 'thing.capture.named';
+      if (intent === 'report_missing') return 'thing.capture.missing';
       const files = afterOf(event, 'file_ids');
       return Array.isArray(files) && files.length === 0 ? 'thing.capture.named' : action;
     }

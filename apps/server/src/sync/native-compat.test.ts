@@ -6,6 +6,7 @@ import {
   NATIVE_CREATE_AREA_PAYLOAD_VERSION,
   NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
   NATIVE_INVENTORY_PAYLOAD_VERSION,
+  NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
   NativeCaptureCapabilitiesSchema,
   newId,
   PAYLOAD_VERSION,
@@ -305,6 +306,79 @@ it('syncs Add item custom fields and holds an equivalent UPC from another captur
     headers,
   });
   expect(view.json()).toMatchObject({ custom: { battery_platform: 'Fixture 18V' } });
+});
+
+it('creates a missing item from text alone and records its missing status once', async () => {
+  const headers = { ...(await nativeSession()), origin: t.publicUrl };
+  const capability = await t.app.inject({ url: capabilityUrl, headers });
+  expect(capability.statusCode, capability.body).toBe(200);
+  expect(NativeCaptureCapabilitiesSchema.parse(capability.json()).capturePayloadVersions).toContain(
+    NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
+  );
+
+  const fields = {
+    name: 'Blue socket wrench',
+    note: 'Blue handle with a worn logo. Last seen near the toolbox.',
+    reviewSuggestions: true,
+    captureIntent: 'report_missing',
+    skipServerSuggestions: true,
+  };
+  const unplaced = { unplaced: true };
+  const version = { payloadVersion: NATIVE_MISSING_ITEM_PAYLOAD_VERSION };
+  const report = captureOp(home.id, unplaced, fields, version);
+  const send = (...ops: ReturnType<typeof captureOp>[]) =>
+    t.app.inject({
+      method: 'POST',
+      url: syncUrl,
+      headers,
+      remoteAddress: freshIp(),
+      payload: { clientVersion: CLIENT_VERSION, ops },
+    });
+  const incompatible = [
+    captureOp(home.id, unplaced, fields, { payloadVersion: PAYLOAD_VERSION }),
+    captureOp(home.id, unplaced, fields, {
+      payloadVersion: NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
+    }),
+    captureOp(home.id, unplaced, { ...fields, name: undefined }, version),
+    captureOp(home.id, { placeId: home.unplacedId }, fields, version),
+  ];
+  const rejected = await send(...incompatible);
+  expect(rejected.statusCode, rejected.body).toBe(200);
+  expect(rejected.json().results).toMatchObject(
+    incompatible.map(() => ({ outcome: 'dropped', reason: 'invalid' })),
+  );
+
+  const first = await send(report);
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.json().results).toMatchObject([
+    { outcome: 'applied', entity: { id: report.payload.id } },
+  ]);
+  expect((await send(report)).json()).toEqual(first.json());
+  const view = await t.app.inject({ url: `/api/v1/things/${report.payload.id}`, headers });
+  expect(view.statusCode, view.body).toBe(200);
+  expect(view.json()).toMatchObject({
+    name: fields.name,
+    notes: fields.note,
+    placeId: home.unplacedId,
+    locationUncertain: true,
+    reviewState: 'confirmed',
+  });
+  const list = await t.app.inject({ url: '/api/v1/things?state=uncertain&q=socket', headers });
+  expect(list.statusCode, list.body).toBe(200);
+  expect(list.json().items).toContainEqual(expect.objectContaining({ id: report.payload.id }));
+  const history = await t.app.inject({
+    url: `/api/v1/things/${report.payload.id}/history`,
+    headers,
+  });
+  expect(history.statusCode, history.body).toBe(200);
+  expect(history.json().items).toEqual([
+    expect.objectContaining({
+      summaryKey: 'thing.capture.missing',
+      diff: expect.objectContaining({
+        location_uncertain: expect.objectContaining({ after: true }),
+      }),
+    }),
+  ]);
 });
 
 it('replays versioned recording intent once and keeps the device capture time in history', async () => {

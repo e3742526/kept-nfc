@@ -158,6 +158,7 @@ export function Browse({
   onBack,
   onOpen,
   onCreateContainer,
+  onReportMissing,
   onAddToBox,
   onPhotoSearch,
   onRooms,
@@ -176,6 +177,7 @@ export function Browse({
   onBack: () => void;
   onOpen: (target: Target) => void;
   onCreateContainer?: () => void;
+  onReportMissing?: () => void;
   onAddToBox: (destination: Destination) => void;
   onPhotoSearch: (mode: VisualSearchIntent['mode']) => void;
   onRooms: () => void;
@@ -371,11 +373,12 @@ export function Browse({
     { id: 'uncertain', name: t`Missing` },
     { id: 'archived', name: t`Archived` },
   ];
+  const missingItems = f.state === 'uncertain' && f.mode === 'all';
   return (
     <section className="grid gap-3">
       <ScreenHeader
         title={
-          f.state === 'uncertain' && f.mode === 'all' ? (
+          missingItems ? (
             <Trans>Missing items</Trans>
           ) : f.mode === 'bins' ? (
             <Trans>Containers</Trans>
@@ -404,6 +407,12 @@ export function Browse({
           ) : undefined
         }
       />
+      {missingItems && onReportMissing && (
+        <Button className="justify-self-start" onPress={onReportMissing}>
+          <Plus size={16} aria-hidden />
+          <Trans>Report missing item</Trans>
+        </Button>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onPress={onRooms}>
           <Trans>Rooms</Trans>

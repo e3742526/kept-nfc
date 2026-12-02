@@ -94,6 +94,17 @@ Take or choose at least one photo. Enter a description of the piece, where you f
 where you are keeping it. Extra photos from different angles can help identify it. The iPhone
 queues the record and its originals locally and syncs them when it reconnects.
 
+## Reporting a missing item
+
+From Home, open **Missing items** and tap **Report missing item**. Enter a name or short description.
+Use **Details** for identifying marks, model numbers, or where and when you last saw the item.
+A photo, drawing, or screenshot from Photos or Files is optional. The report stays in the
+phone's queue while offline. When it syncs, it appears in the selected inventory location
+as a missing item with an unknown placement. Use **Move** to record its location once found.
+
+Reports require native capture payload version 8. An older server holds the report and any
+originals on the phone until it can accept them. No database migration is required.
+
 The record starts in Unplaced with a Lost and Found type. The found and kept locations are saved
 in its notes. You can open the record later to review its photos, attach a label, move it, or
 change its type once identified.

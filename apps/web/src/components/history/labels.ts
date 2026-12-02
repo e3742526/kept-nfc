@@ -273,6 +273,7 @@ export function useSummary() {
       undo: () => t`Undid a change to ${name}`,
       'thing.capture.attach': () => t`Added a photo to ${name}`,
       'thing.capture.recorded': () => t`Recorded ${name}`,
+      'thing.capture.missing': () => t`Reported ${name} missing`,
       'thing.capture.documents': () => t`Added documents to ${name}`,
       'thing.capture.named': () => t`Added ${name}`,
       // Step 2 onwards: what used to fall back to the action's words.

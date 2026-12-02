@@ -6,6 +6,7 @@ import {
   NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
   NATIVE_INVENTORY_PAYLOAD_VERSION,
   NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION,
+  NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
   NativeCaptureCapabilitiesSchema,
   newId,
 } from '@kept/shared';
@@ -515,6 +516,7 @@ ${
           NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
           NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION,
           NATIVE_ADD_ITEM_PAYLOAD_VERSION,
+          NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
         ],
         ...context,
       } satisfies z.infer<typeof NativeCaptureCapabilitiesSchema>;

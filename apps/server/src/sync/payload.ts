@@ -12,6 +12,7 @@ import {
   NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
   NATIVE_INVENTORY_PAYLOAD_VERSION,
   NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION,
+  NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
   type OpKind,
   type OpPayload,
   PAYLOAD_VERSION,
@@ -55,6 +56,7 @@ export function usesNativePayloadVersion(item: Pick<QueueItem, 'op' | 'payloadVe
       NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
       NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION,
       NATIVE_ADD_ITEM_PAYLOAD_VERSION,
+      NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
     ].includes(item.payloadVersion)
   );
 }
@@ -96,12 +98,15 @@ export function parsedPayload<K extends OpKind>(
     }
     const parsed = CreateThingPayload.safeParse(payload);
     if (!parsed.success) return null;
+    const missing = payloadVersion === NATIVE_MISSING_ITEM_PAYLOAD_VERSION;
+    if ((parsed.data.captureIntent === 'report_missing') !== missing) return null;
+    if (missing && (!parsed.data.name || !('unplaced' in parsed.data.target))) return null;
     if (parsed.data.custom && payloadVersion !== NATIVE_ADD_ITEM_PAYLOAD_VERSION) return null;
     if (payloadVersion === NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION) {
       return parsed.data.locationPhoto === true ? (parsed.data as OpPayload<K>) : null;
     }
     const hasIntent = payloadVersion !== NATIVE_CAPTURE_PAYLOAD_VERSION;
-    const skipsServer = payloadVersion === NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION;
+    const skipsServer = missing || payloadVersion === NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION;
     return !parsed.data.locationPhoto &&
       parsed.data.reviewSuggestions === true &&
       (payloadVersion === NATIVE_ADD_ITEM_PAYLOAD_VERSION ||

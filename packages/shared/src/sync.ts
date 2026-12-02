@@ -38,6 +38,8 @@ export const NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION = 4;
 export const NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION = 5;
 export const NATIVE_CREATE_AREA_PAYLOAD_VERSION = 6;
 export const NATIVE_ADD_ITEM_PAYLOAD_VERSION = 7;
+/** A manual report creates a named item with its location already marked uncertain. */
+export const NATIVE_MISSING_ITEM_PAYLOAD_VERSION = 8;
 
 export const DEVICE_PHOTO_PROPOSAL_LIMIT = 12;
 export const DevicePhotoProposals = z.strictObject({
@@ -192,12 +194,12 @@ export const CreateThingPayload = z.strictObject({
    * pages of the receipt captured with that capture `id`, not a new receipt.
    */
   pageOf: uuid.optional(),
-  /** RECEIPT and READING modes' "Note (optional)": text kept with the capture, never a name. */
+  /** Additional context kept with the capture. */
   note: z.string().trim().min(1).max(500).optional(),
   /** A named box capture keeps image interpretations in the review inbox. */
   reviewSuggestions: z.literal(true).optional(),
-  captureIntent: z.enum(['record', 'add']).optional(),
-  /** This capture uses a suggestion already reviewed on the phone. */
+  captureIntent: z.enum(['record', 'add', 'report_missing']).optional(),
+  /** The phone has supplied the record details and needs no server suggestions. */
   skipServerSuggestions: z.literal(true).optional(),
   meterId: uuid.optional(),
   barcode: z.string().trim().min(1).max(64).optional(),
@@ -209,6 +211,8 @@ export const CreateThingPayload = z.strictObject({
   /** ROOM: the Kept labels the phone read in the photos, so those things are known exactly. */
   codes: z.array(shortCode).max(60).optional(),
 });
+
+export type NativeCaptureIntent = NonNullable<z.infer<typeof CreateThingPayload>['captureIntent']>;
 
 export const MovePayload = z.strictObject({
   thingIds: z.array(uuid).min(1).max(SYNC_LIMITS.moveThings),

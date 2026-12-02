@@ -5,6 +5,7 @@ import {
   CreateThingPayload,
   can,
   type ExtractionMode,
+  type NativeCaptureIntent,
   newId,
   type Role,
 } from '@kept/shared';
@@ -114,7 +115,7 @@ export type CaptureOptions = {
    * it here (±7 days). */
   via: 'online' | 'op';
   takenAt?: Date;
-  captureIntent?: 'record' | 'add';
+  captureIntent?: NativeCaptureIntent;
 };
 
 export type CaptureResult = {
@@ -568,6 +569,7 @@ export async function capture(
       captureBatchId: batchId,
       captureReviewOnly: input.reviewSuggestions ?? false,
       capturePhotoCount: fileIds.length,
+      locationUncertain: opts.captureIntent === 'report_missing',
       ...(opts.captureIntent ? { observedAt: opts.takenAt } : {}),
       fieldStatus: name ? { name: { state: 'manual' } } : {},
       idChecked: true,

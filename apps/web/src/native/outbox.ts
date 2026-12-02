@@ -7,6 +7,8 @@ import {
   NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION,
   NATIVE_INVENTORY_PAYLOAD_VERSION,
   NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION,
+  NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
+  type NativeCaptureIntent,
   newId,
   PAYLOAD_VERSION,
   type QueueItem,
@@ -84,7 +86,7 @@ export type DraftFields = {
   dependsOnPlace?: string;
   attachToThingId?: string;
   locationPhoto?: true;
-  captureIntent?: 'record' | 'add';
+  captureIntent?: NativeCaptureIntent;
   skipServerSuggestions?: true;
   name: string;
   note?: string;
@@ -272,7 +274,13 @@ export function draftFields(capture: Capture): StoredFields {
 
 export function canRetarget(entry: PendingCapture): boolean {
   const fields = draftFields(entry.capture);
-  if (fields.review || fields.placeCreation || fields.placePhoto) return false;
+  if (
+    fields.review ||
+    fields.placeCreation ||
+    fields.placePhoto ||
+    fields.captureIntent === 'report_missing'
+  )
+    return false;
   return (
     (entry.failure === 'target_trashed' ||
       entry.failure === 'target_missing' ||
@@ -592,15 +600,18 @@ export async function replayCapture(
   if (reviewed && !reviewed.length) throw new ReplayError('validation');
   const barcode = fields.itemDetails?.barcode?.trim() || fields.barcode;
   const serial = fields.itemDetails?.serial?.trim();
-  const required = fields.locationPhoto
-    ? NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION
-    : barcode || fields.custom
-      ? NATIVE_ADD_ITEM_PAYLOAD_VERSION
-      : fields.skipServerSuggestions
-        ? NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION
-        : fields.captureIntent
-          ? NATIVE_INVENTORY_PAYLOAD_VERSION
-          : NATIVE_CAPTURE_PAYLOAD_VERSION;
+  const required =
+    fields.captureIntent === 'report_missing'
+      ? NATIVE_MISSING_ITEM_PAYLOAD_VERSION
+      : fields.locationPhoto
+        ? NATIVE_LOCATION_PHOTO_PAYLOAD_VERSION
+        : barcode || fields.custom
+          ? NATIVE_ADD_ITEM_PAYLOAD_VERSION
+          : fields.skipServerSuggestions
+            ? NATIVE_DEVICE_SUGGESTIONS_PAYLOAD_VERSION
+            : fields.captureIntent
+              ? NATIVE_INVENTORY_PAYLOAD_VERSION
+              : NATIVE_CAPTURE_PAYLOAD_VERSION;
   await checkCompatibility(required);
   const verified = new Set(fields.review?.verified);
   const entries = reviewed ?? [

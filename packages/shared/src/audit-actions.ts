@@ -358,6 +358,7 @@ export const SUMMARY_REFINEMENTS = [
   'thing.capture.attach',
   'thing.capture.named',
   'thing.capture.recorded',
+  'thing.capture.missing',
   'thing.capture.documents',
   'box.check.unchanged',
   'thing.capture.reading',

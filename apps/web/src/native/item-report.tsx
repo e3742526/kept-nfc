@@ -2,9 +2,11 @@ import { LOST_AND_FOUND_MIN_PHOTOS, LOST_AND_FOUND_TYPE_KEY } from '@kept/shared
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Images, X } from 'lucide-react';
 import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { TextField as AriaTextField, TextArea } from 'react-aria-components';
 import { PhotoImage } from '@/components/photo-image';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
+import { Description, inputClass, Label } from '@/components/ui/field';
 import { TextField } from '@/components/ui/text-field';
 import { hashBlob } from '@/lib/sha256';
 import { usePlatform } from './adapters';
@@ -19,13 +21,15 @@ const MAX_PHOTOS = 20;
 
 type Photo = { file: PhotoInput; hash: string; url?: string };
 
-export function FoundItemForm({
+export function ItemReportForm({
+  kind,
   connection,
   cache,
   leaveRef,
   onBack,
   onSaved,
 }: {
+  kind: 'found' | 'missing';
   connection: Connection;
   cache: InventoryCache;
   leaveRef: Ref<() => Promise<boolean>>;
@@ -33,11 +37,13 @@ export function FoundItemForm({
   onSaved: () => void;
 }) {
   const { t } = useLingui();
+  const missing = kind === 'missing';
   const adapters = usePlatform();
   const confirm = useConfirm();
   const [description, setDescription] = useState('');
   const [foundAt, setFoundAt] = useState('');
   const [keptAt, setKeptAt] = useState('');
+  const [details, setDetails] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [locationId, setLocationId] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -55,15 +61,18 @@ export function FoundItemForm({
   const name = description.trim();
   const found = foundAt.trim();
   const kept = keptAt.trim();
-  const saveHint = !type
-    ? t`Refresh after updating your SheepKeep server to use Lost and Found.`
-    : !location
-      ? t`Choose a location you can edit to save.`
-      : photos.length < LOST_AND_FOUND_MIN_PHOTOS
-        ? t`Add a photo to save.`
-        : !name || !found || !kept
-          ? t`Complete all three fields to save.`
-          : undefined;
+  let saveHint: string | undefined;
+  if (!missing && !type) {
+    saveHint = t`Refresh after updating your SheepKeep server to use Lost and Found.`;
+  } else if (!location) {
+    saveHint = t`Choose a location you can edit to save.`;
+  } else if (missing) {
+    if (!name) saveHint = t`Enter a name or short description to save.`;
+  } else if (photos.length < LOST_AND_FOUND_MIN_PHOTOS) {
+    saveHint = t`Add a photo to save.`;
+  } else if (!name || !found || !kept) {
+    saveHint = t`Complete all three fields to save.`;
+  }
 
   useEffect(() => {
     const urls = previews.current;
@@ -80,7 +89,7 @@ export function FoundItemForm({
 
   async function canLeave() {
     if (inFlight.current) return false;
-    if (!(description || foundAt || keptAt || photos.length)) return true;
+    if (!(description || foundAt || keptAt || details || photos.length)) return true;
     return confirm({
       title: t`Discard this draft?`,
       confirmLabel: t`Discard draft`,
@@ -142,7 +151,11 @@ export function FoundItemForm({
       setPhotos([...photos, ...accepted]);
       adopted = true;
       if (accepted.length !== files.length) {
-        setStatus(t`This photo is already attached. Take a photo from another angle.`);
+        setStatus(
+          missing
+            ? t`This image is already attached.`
+            : t`This photo is already attached. Take a photo from another angle.`,
+        );
       }
     } catch {
       setStatus(t`Could not read these photos. Try choosing them again.`);
@@ -162,21 +175,21 @@ export function FoundItemForm({
   }
 
   async function save() {
-    if (saveHint || !type || !location || inFlight.current) return;
+    if (saveHint || !location || (!missing && !type) || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setStatus('');
-    const note = `${t`Found at ${found}`}\n${t`Kept at ${kept}`}`;
+    const note = missing ? details.trim() : `${t`Found at ${found}`}\n${t`Kept at ${kept}`}`;
     try {
       await saveOnPhone(
         connection,
         {
           locationId: location.id,
-          typeId: type.id,
+          ...(!missing && type ? { typeId: type.id } : {}),
           name,
-          captureIntent: 'add',
+          captureIntent: missing ? 'report_missing' : 'add',
           skipServerSuggestions: true,
-          note,
+          ...(note ? { note } : {}),
         },
         photos.map(({ file }) => ({ file, role: 'photo' })),
         adapters,
@@ -194,10 +207,83 @@ export function FoundItemForm({
     }
   }
 
+  const photosSection = (
+    <section className="kept-card">
+      <h3 className="kept-card-title">
+        {missing ? <Trans>Reference images (optional)</Trans> : <Trans>Photos</Trans>}
+      </h3>
+      <p className="text-small text-ink-2">
+        {missing ? (
+          <Trans>Add a photo, drawing, or screenshot if you have one.</Trans>
+        ) : (
+          <Trans>Add one photo. Extra angles can help identify the item.</Trans>
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <PhotoTrigger
+          connection={connection}
+          camera
+          onSelect={addPhotos}
+          onError={pickError}
+          variant="secondary"
+          isDisabled={busy || photos.length >= MAX_PHOTOS}
+        >
+          <Camera size={18} aria-hidden />
+          <Trans>Take a photo</Trans>
+        </PhotoTrigger>
+        <PhotoTrigger
+          allowFiles
+          connection={connection}
+          limit={MAX_PHOTOS - photos.length}
+          onSelect={addPhotos}
+          onError={pickError}
+          variant="secondary"
+          isDisabled={busy || photos.length >= MAX_PHOTOS}
+        >
+          <Images size={18} aria-hidden />
+          {missing ? <Trans>Choose images</Trans> : <Trans>Choose photos</Trans>}
+        </PhotoTrigger>
+      </div>
+      {photos.length > 0 && (
+        <ul aria-label={t`Photos`} className="m-0 grid list-none grid-cols-2 gap-2 p-0">
+          {photos.map(({ file, hash, url }, index) => (
+            <li
+              key={hash}
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
+            >
+              {url ? (
+                <PhotoImage src={url} className="aspect-square w-full rounded-lg" />
+              ) : (
+                <bdi className="truncate">{file.name}</bdi>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t`Remove photo ${index + 1}`}
+                isDisabled={busy}
+                onPress={() => {
+                  if (url) {
+                    revokePhotoPreview(url);
+                    previews.current.delete(url);
+                  }
+                  releasePhoto(adapters.images, connection, file);
+                  selected.current.delete(file);
+                  setPhotos(photos.filter((photo) => photo.hash !== hash));
+                  setStatus('');
+                }}
+              >
+                <X size={16} aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
   return (
     <section className="grid gap-4">
       <ScreenHeader
-        title={t`Add found item`}
+        title={missing ? t`Report missing item` : t`Add found item`}
         onBack={() =>
           void canLeave().then((ok) => {
             if (ok) onBack();
@@ -212,98 +298,51 @@ export function FoundItemForm({
           void save();
         }}
       >
-        <section className="kept-card">
-          <h3 className="kept-card-title">
-            <Trans>Photos</Trans>
-          </h3>
-          <p className="text-small text-ink-2">
-            <Trans>Add one photo. Extra angles can help identify the item.</Trans>
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <PhotoTrigger
-              connection={connection}
-              camera
-              onSelect={addPhotos}
-              onError={pickError}
-              variant="secondary"
-              isDisabled={busy || photos.length >= MAX_PHOTOS}
-            >
-              <Camera size={18} aria-hidden />
-              <Trans>Take a photo</Trans>
-            </PhotoTrigger>
-            <PhotoTrigger
-              allowFiles
-              connection={connection}
-              limit={MAX_PHOTOS - photos.length}
-              onSelect={addPhotos}
-              onError={pickError}
-              variant="secondary"
-              isDisabled={busy || photos.length >= MAX_PHOTOS}
-            >
-              <Images size={18} aria-hidden />
-              <Trans>Choose photos</Trans>
-            </PhotoTrigger>
-          </div>
-          {photos.length > 0 && (
-            <ul aria-label={t`Photos`} className="m-0 grid list-none grid-cols-2 gap-2 p-0">
-              {photos.map(({ file, hash, url }, index) => (
-                <li
-                  key={hash}
-                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
-                >
-                  {url ? (
-                    <PhotoImage src={url} className="aspect-square w-full rounded-lg" />
-                  ) : (
-                    <bdi className="truncate">{file.name}</bdi>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t`Remove photo ${index + 1}`}
-                    isDisabled={busy}
-                    onPress={() => {
-                      if (url) {
-                        revokePhotoPreview(url);
-                        previews.current.delete(url);
-                      }
-                      releasePhoto(adapters.images, connection, file);
-                      selected.current.delete(file);
-                      setPhotos(photos.filter((photo) => photo.hash !== hash));
-                      setStatus('');
-                    }}
-                  >
-                    <X size={16} aria-hidden />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {!missing && photosSection}
         <section className="kept-card">
           <TextField
-            label={t`Description`}
+            label={missing ? t`Item name or short description` : t`Description`}
             value={description}
             onChange={setDescription}
             isRequired
             isDisabled={busy}
             inputProps={{ maxLength: 200 }}
           />
-          <TextField
-            label={t`Where was it found?`}
-            value={foundAt}
-            onChange={setFoundAt}
-            isRequired
-            isDisabled={busy}
-            inputProps={{ maxLength: 180 }}
-          />
-          <TextField
-            label={t`Where is it kept?`}
-            value={keptAt}
-            onChange={setKeptAt}
-            isRequired
-            isDisabled={busy}
-            inputProps={{ maxLength: 180 }}
-          />
+          {missing ? (
+            <AriaTextField
+              className="grid gap-1"
+              value={details}
+              onChange={setDetails}
+              isDisabled={busy}
+            >
+              <Label>
+                <Trans>Details (optional)</Trans>
+              </Label>
+              <TextArea className={inputClass} rows={4} maxLength={500} />
+              <Description>
+                <Trans>Include identifying details and where or when you last saw it.</Trans>
+              </Description>
+            </AriaTextField>
+          ) : (
+            <>
+              <TextField
+                label={t`Where was it found?`}
+                value={foundAt}
+                onChange={setFoundAt}
+                isRequired
+                isDisabled={busy}
+                inputProps={{ maxLength: 180 }}
+              />
+              <TextField
+                label={t`Where is it kept?`}
+                value={keptAt}
+                onChange={setKeptAt}
+                isRequired
+                isDisabled={busy}
+                inputProps={{ maxLength: 180 }}
+              />
+            </>
+          )}
           {locations.length > 0 && (!location || locations.length > 1) && (
             <LocationPicker
               cache={cache}
@@ -313,6 +352,7 @@ export function FoundItemForm({
             />
           )}
         </section>
+        {missing && photosSection}
         <p role="status" className="m-0 text-ink-2 empty:sr-only">
           {status}
         </p>
@@ -325,7 +365,7 @@ export function FoundItemForm({
           isDisabled={!!saveHint}
           aria-describedby={saveHint && !busy ? saveHintId : undefined}
         >
-          <Trans>Save found item</Trans>
+          {missing ? <Trans>Save missing item</Trans> : <Trans>Save found item</Trans>}
         </Button>
       </form>
     </section>

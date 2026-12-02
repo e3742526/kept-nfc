@@ -123,8 +123,8 @@ import './native.css';
 const CaptureAISettings = lazy(() =>
   import('./capture-ai').then((m) => ({ default: m.CaptureAISettings })),
 );
-const FoundItemForm = lazy(() =>
-  import('./found-item').then((m) => ({ default: m.FoundItemForm })),
+const ItemReportForm = lazy(() =>
+  import('./item-report').then((m) => ({ default: m.ItemReportForm })),
 );
 const CaptureForm = lazy(() => import('./capture-form').then((m) => ({ default: m.CaptureForm })));
 const NewBoxForm = lazy(() => import('./capture-form').then((m) => ({ default: m.NewBoxForm })));
@@ -171,6 +171,7 @@ type Screen =
   | { kind: 'printQueue' }
   | { kind: 'lostAndFound' }
   | { kind: 'foundItem' }
+  | { kind: 'missingItem' }
   | { kind: 'trash' }
   | {
       kind: 'capture';
@@ -971,7 +972,7 @@ export function Inventory({
       searchRef.current?.querySelector('input')?.focus();
       return;
     }
-    if (screen.kind === 'capture' || screen.kind === 'foundItem') {
+    if (screen.kind === 'capture' || screen.kind === 'foundItem' || screen.kind === 'missingItem') {
       if (!(await canLeaveCapture.current?.())) return;
     }
     if (tab === 'search') {
@@ -2288,13 +2289,23 @@ export function Inventory({
           onAuthError={onSignOut}
         />
       )}
-      {screen.kind === 'foundItem' && cache && (
-        <FoundItemForm
+      {(screen.kind === 'foundItem' || screen.kind === 'missingItem') && cache && (
+        <ItemReportForm
+          kind={screen.kind === 'missingItem' ? 'missing' : 'found'}
           connection={connection}
           cache={cache}
           leaveRef={canLeaveCapture}
           onBack={goBack}
           onSaved={() => {
+            if (screen.kind === 'missingItem') {
+              setCachedBrowsePage(1);
+              setBrowseFilters((previous) => ({
+                ...browseDefaults,
+                grid: previous.grid,
+                sort: previous.sort,
+                state: 'uncertain',
+              }));
+            }
             goBack();
             setStatus(t`Saved on device.`);
             savedLocally();
@@ -2514,6 +2525,7 @@ export function Inventory({
           onCreateContainer={
             canWrite ? () => pushScreen({ kind: 'new', backToBrowse: true }) : undefined
           }
+          onReportMissing={canWrite ? () => pushScreen({ kind: 'missingItem' }) : undefined}
           onAddToBox={addToBox}
           onPhotoSearch={(mode) =>
             pushScreen({ kind: 'visualSearch', intent: { mode, text: browseFilters.q } })
