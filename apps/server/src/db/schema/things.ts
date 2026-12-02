@@ -94,6 +94,7 @@ export const things = pgTable(
     rackAt: jsonb('rack_at'),
     lastSeenAt: tstz('last_seen_at').notNull().defaultNow(),
     locationUncertain: boolean('location_uncertain').notNull().default(false),
+    locationUncertainSince: tstz('location_uncertain_since'),
     /** The type's field values by key (never secret ones, never money outside `{amount, currency}`). */
     custom: jsonb('custom').notNull().default(sql`'{}'::jsonb`),
     /** Values of fields the type no longer has (a type change or an archived field, D92). */
@@ -246,6 +247,7 @@ export const shortIds = pgTable(
     printedAt: tstz('printed_at'),
     claimedAt: tstz('claimed_at'),
     claimedBy: uuid('claimed_by'),
+    importedLabelRef: text('imported_label_ref'),
     nfcVerifiedAt: tstz('nfc_verified_at'),
     uhfEpc: text('uhf_epc'),
     supersededAt: tstz('superseded_at'),
@@ -277,6 +279,11 @@ export const shortIds = pgTable(
     }).onDelete('no action'),
     unique('short_ids_uhf_epc_uq').on(t.uhfEpc),
     check('short_ids_uhf_epc_chk', sql`uhf_epc IS NULL OR uhf_epc ~ '^(?:[0-9A-F]{2}){4,64}$'`),
+    check(
+      'short_ids_imported_label_ref_chk',
+      sql`imported_label_ref IS NULL OR imported_label_ref ~ '^[A-Z]{3}-[0-9A-Z]{4}-[0-9]{4}(-[0-9a-f]{12})?$'`,
+    ),
+    index('short_ids_imported_label_ref_idx').on(t.importedLabelRef),
     index('short_ids_thing_idx').on(t.thingId),
     index('short_ids_place_idx').on(t.placeId),
     index('short_ids_location_idx').on(t.locationId),

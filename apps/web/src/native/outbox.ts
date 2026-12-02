@@ -72,6 +72,7 @@ export type PhotoReviewDraft = {
   acceptedAt?: string;
   entries: ReviewEntry[];
   verified?: string[];
+  updateConflicts?: string[];
 };
 export type DraftFields = {
   locationId: string;
@@ -614,6 +615,22 @@ export async function replayCapture(
               : NATIVE_CAPTURE_PAYLOAD_VERSION;
   await checkCompatibility(required);
   const verified = new Set(fields.review?.verified);
+  const updateConflicts = new Set(fields.review?.updateConflicts);
+  async function saveReviewProgress() {
+    if (!fields.review) return;
+    await adapters.outbox.retarget(
+      connection,
+      capture.id,
+      JSON.stringify({
+        ...fields,
+        review: {
+          ...fields.review,
+          verified: [...verified],
+          ...(updateConflicts.size ? { updateConflicts: [...updateConflicts] } : {}),
+        },
+      }),
+    );
+  }
   const entries = reviewed ?? [
     {
       id: capture.id,
@@ -736,6 +753,10 @@ export async function replayCapture(
       failed ??= result?.reason ?? 'needs_review';
       continue;
     }
+    if (updateConflicts.has(entry.id)) {
+      failed ??= 'precondition_failed';
+      continue;
+    }
     try {
       if (!reviewed && !entry.existing)
         await applyItemDetails(connection, adapters, capture, fields);
@@ -744,12 +765,22 @@ export async function replayCapture(
       }
       if (entry.existing && 'update' in entry.existing && entry.existing.update) {
         const { key, rowVersion, name, note } = entry.existing.update;
-        await adapters.transport.request(connection, inventoryPaths.thing(subject), {
-          method: 'PATCH',
-          ifMatch: rowVersion,
-          idempotencyKey: key,
-          body: { name, ...(note !== null ? { notes: note } : {}) },
-        });
+        try {
+          await adapters.transport.request(connection, inventoryPaths.thing(subject), {
+            method: 'PATCH',
+            ifMatch: rowVersion,
+            idempotencyKey: key,
+            body: { name, ...(note !== null ? { notes: note } : {}) },
+          });
+        } catch (error) {
+          // A 412 refused this specific PATCH. Keep its edits until the user reviews the
+          // current record and approves a new versioned request.
+          if (error instanceof ApiError && error.status === 412) {
+            updateConflicts.add(entry.id);
+            await saveReviewProgress();
+          }
+          throw error;
+        }
       }
       if (
         entry.tags.length &&
@@ -810,16 +841,7 @@ export async function replayCapture(
       }
     }
     verified.add(entry.id);
-    if (fields.review) {
-      await adapters.outbox.retarget(
-        connection,
-        capture.id,
-        JSON.stringify({
-          ...fields,
-          review: { ...fields.review, verified: [...verified] },
-        }),
-      );
-    }
+    await saveReviewProgress();
   }
   if (failed) throw new ReplayError(failed);
 
@@ -930,6 +952,57 @@ export async function retryCapture(
     await adapters.outbox.failed(connection, id, classifyFailure(error));
     return false;
   }
+}
+
+/** Only a definitively refused PATCH can be replaced. The frozen attachment op is reused. */
+export async function retryReviewUpdate(
+  connection: Connection,
+  captureId: string,
+  approve: (
+    current: ThingView,
+    proposed: { name: string; note: string | null },
+  ) => Promise<boolean>,
+  adapters: PlatformAdapters = capacitorAdapters,
+): Promise<boolean> {
+  const pending = (await adapters.outbox.list(connection)).find(
+    ({ capture }) => capture.id === captureId,
+  );
+  if (!pending) return false;
+  const fields = draftFields(pending.capture);
+  const review = fields.review;
+  const row = review?.entries.find(({ id }) => review.updateConflicts?.includes(id));
+  const existing = row?.existing;
+  const update = existing?.update;
+  if (!review?.accepted || !row || !existing || !update) return false;
+
+  const current = await adapters.transport.request<ThingView>(
+    connection,
+    inventoryPaths.thing(existing.id),
+  );
+  if (!(await approve(current, update))) return false;
+  await adapters.outbox.retarget(
+    connection,
+    captureId,
+    JSON.stringify({
+      ...fields,
+      review: {
+        ...review,
+        updateConflicts: review.updateConflicts?.filter((id) => id !== row.id),
+        entries: review.entries.map((entry) =>
+          entry.id === row.id
+            ? {
+                ...entry,
+                existing: {
+                  ...existing,
+                  update: { ...update, key: newId(), rowVersion: current.rowVersion },
+                },
+              }
+            : entry,
+        ),
+      },
+    }),
+  );
+  return true;
 }
 
 export async function retargetCapture(

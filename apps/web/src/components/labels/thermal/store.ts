@@ -22,6 +22,19 @@ export type PrintState =
   | 'uncertain';
 export type Registration = 'pending' | 'registered' | 'collision' | 'address-changed' | 'blocked';
 
+export type CompletedPrintRange = { from: number; to: number; total: number; copies: number };
+
+function coversPrintJob(range: CompletedPrintRange, ranges: Iterable<CompletedPrintRange>) {
+  // A B1 Pro job has one label per page. Overlap contributes once and a range from a
+  // different page or copy count cannot fill a gap in the current job.
+  const covered = new Uint8Array(range.total);
+  for (const completed of ranges) {
+    if (completed.total === range.total && completed.copies === range.copies)
+      covered.fill(1, completed.from - 1, completed.to);
+  }
+  return covered.every(Boolean);
+}
+
 export type PrintManifest = {
   id: string;
   owner: string;
@@ -37,7 +50,7 @@ export type PrintManifest = {
   /** Display text can be edited without reallocating the guarded alias in codes. */
   printedPrefix?: string;
   copies?: number;
-  prints: { at: string; state: PrintState; printer?: string }[];
+  prints: { at: string; state: PrintState; printer?: string; range?: CompletedPrintRange }[];
   confirmedAt?: string;
   confirmationSynced?: boolean;
 };
@@ -58,6 +71,8 @@ export type PrintReceipt = {
   printer?: string;
   printedAt?: string;
   printedPrefix?: string;
+  completedRanges?: CompletedPrintRange[];
+  completedAt?: string;
 };
 
 export const PRINTED_PREFIX = /^[A-Z0-9]{1,12}$/;
@@ -199,16 +214,25 @@ export async function recordPrint(
   store: PrintStore,
   id: string,
   state: PrintState,
-  wholeBatchCompleted = false,
   printer?: string,
+  range?: CompletedPrintRange,
 ) {
   return store.jobs
     .where('id')
     .equals(id)
     .modify((row) => {
       const at = new Date().toISOString();
-      row.prints.push({ at, state, ...(printer ? { printer } : {}) });
-      if (state === 'confirmed' || wholeBatchCompleted) row.confirmedAt ??= at;
+      row.prints.push({ at, state, ...(printer ? { printer } : {}), ...(range ? { range } : {}) });
+      if (state === 'confirmed') row.confirmedAt ??= at;
+      if (
+        range &&
+        !row.confirmedAt &&
+        coversPrintJob(
+          range,
+          row.prints.flatMap((print) => print.range ?? []),
+        )
+      )
+        row.confirmedAt = at;
     });
 }
 
@@ -217,10 +241,21 @@ export async function updatePrintReceipt(
   owner: string,
   key: string,
   changes: Partial<Omit<PrintReceipt, 'owner' | 'key'>>,
+  range?: CompletedPrintRange,
 ) {
   // A concurrent prefix edit and print result each retain the other's fields.
-  await store.transaction('rw', store.receipts, async () => {
+  return store.transaction('rw', store.receipts, async () => {
     const prior = await store.receipts.get([owner, key]);
-    await store.receipts.put({ ...prior, owner, key, ...changes });
+    const completedRanges = range ? [...(prior?.completedRanges ?? []), range] : undefined;
+    const complete = !!(range && completedRanges && coversPrintJob(range, completedRanges));
+    await store.receipts.put({
+      ...prior,
+      owner,
+      key,
+      ...changes,
+      ...(completedRanges ? { completedRanges } : {}),
+      ...(complete ? { completedAt: prior?.completedAt ?? new Date().toISOString() } : {}),
+    });
+    return complete;
   });
 }

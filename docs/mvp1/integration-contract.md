@@ -61,6 +61,8 @@ Restore mismatch is HTTP 409 `{"code":"conflict","error":"…","reason":"restore
 
 The native preview has an optional `description` alongside the name, quantity estimate and category suggestions. NativeStore holds the proposal edits and supporting photo indexes until review is approved. Replay uses existing capture payload v4 for the approved new records and the ordinary attachment capture for supporting evidence on the destination bin or other existing records. The existing category write and row-versioned record PATCH complete the user-selected updates. All these writes have stable replay IDs. Older servers that lack the required capture version hold the durable review before upload. The review and photo-only operations share a batch ID, and the original files use the existing scoped attachment, export and restore paths.
 
+A 412 on a reviewed record update holds that edit for **Review sync conflict**. The phone shows the current record and pending changes. Approval starts a fresh PATCH against the version shown, under a new request key. Attachment operations and already verified review entries retain their original identities.
+
 Category Browse uses the same direct membership, pagination and count contract as advanced Browse. The manager opens a direct category filter, and the advanced controls provide intersection, union and optional inheritance. See [the inventory workflow record](native-inventory-workflows.md#browse-contract).
 
 ## Native visual retrieval

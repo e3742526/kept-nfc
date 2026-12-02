@@ -602,3 +602,121 @@ it('prints one 2 × 1 inch calibration label with a previously saved 50 mm print
   expect(bluetooth.identify).not.toHaveBeenCalled();
   expect(nativeOutput).not.toHaveBeenCalled();
 });
+
+it.each(['local', 'server'])(
+  'confirms a 41-page %s batch after both successful ranges',
+  async (kind) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const owner = `niimbot-range-coverage-${kind}`;
+    const profile = niimbotProfile(
+      { id: 'audit-device', name: 'Workshop printer' },
+      'thermal_50x20',
+    );
+    await printStore.preferences.put({
+      owner,
+      profiles: [profile],
+      profileId: profile.id,
+      stock: profile.stock,
+    });
+    const bluetooth = {
+      discover: vi.fn(),
+      identify: vi.fn(),
+      print: vi.fn(async (_id: string, job: NiimbotJob) => ({
+        state: 'completed' as const,
+        completed: job.pages.length * job.copies,
+      })),
+      cancel: vi.fn(),
+    } satisfies NiimbotOutput;
+    const api = {
+      address: vi.fn(async () => 'https://labels.example.org'),
+      preview: vi.fn(),
+      create: vi.fn(),
+      replace: vi.fn(),
+      registerTag: vi.fn(),
+      confirm: vi.fn(),
+    } satisfies PrintApi;
+    const source = {
+      kind: 'blank',
+      locationId: '4f12b285-9dcf-4e3c-b6b4-5e545278f26a',
+      blankCount: 41,
+    } as const;
+    const batch: LabelBatch | undefined =
+      kind === 'server'
+        ? {
+            id: crypto.randomUUID(),
+            locationId: source.locationId,
+            kind: 'blank',
+            stock: profile.stock,
+            createdAt: new Date().toISOString(),
+            startCell: 1,
+            printedConfirmedAt: null,
+            dismissedAt: null,
+            labels: Array.from({ length: 41 }, (_, index) => {
+              const alias = `TMP-A09Z-${String(index + 1).padStart(4, '0')}`;
+              return {
+                code: alias,
+                alias,
+                kind: 'blank',
+                url: `https://labels.example.org/l/${alias}`,
+              };
+            }),
+          }
+        : undefined;
+    render(
+      <I18nProvider i18n={i18n}>
+        <ConfirmProvider>
+          <ThermalStudio
+            owner={owner}
+            source={source}
+            api={api}
+            bluetooth={bluetooth}
+            batch={batch}
+          />
+        </ConfirmProvider>
+      </I18nProvider>,
+    );
+    const user = userEvent.setup();
+    const prepare = screen.getByRole('button', { name: 'Prepare labels' });
+    await waitFor(() => expect(prepare).toBeEnabled());
+    await user.click(prepare);
+    const first = await screen.findByRole('spinbutton', { name: 'First page' });
+    const last = screen.getByRole('spinbutton', { name: 'Last page' });
+    const send = await screen.findByRole('button', { name: 'Print on B1 Pro' });
+    expect(first).toHaveValue(1);
+    expect(last).toHaveValue(40);
+    await user.click(send);
+    await screen.findByText('The printer reports completion.');
+    const [partial] = await printStore.jobs
+      .where('[owner+locationId]')
+      .equals([owner, source.locationId])
+      .toArray();
+    expect(partial?.confirmedAt).toBeUndefined();
+    expect(api.confirm).not.toHaveBeenCalled();
+    await user.clear(first);
+    await user.type(first, '41');
+    await user.clear(last);
+    await user.type(last, '41');
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await waitFor(async () => {
+      if (batch) {
+        expect(api.confirm).toHaveBeenCalledExactlyOnceWith(batch.id);
+        expect(
+          (await printStore.receipts.get([owner, `batch:${batch.id}`]))?.completedAt,
+        ).toBeTruthy();
+      } else {
+        const [job] = await printStore.jobs
+          .where('[owner+locationId]')
+          .equals([owner, source.locationId])
+          .toArray();
+        expect(job?.prints.filter((attempt) => attempt.state === 'printer-completed')).toHaveLength(
+          2,
+        );
+        expect(job?.confirmedAt).toBeTruthy();
+      }
+    });
+    expect(bluetooth.print.mock.calls.map(([, job]) => job.pages.length)).toEqual([40, 1]);
+    expect(screen.queryByRole('button', { name: 'Confirm printed' })).not.toBeInTheDocument();
+  },
+  25_000,
+);

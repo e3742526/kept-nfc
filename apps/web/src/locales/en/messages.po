@@ -35855,3 +35855,35 @@ msgstr "Use 1–12 letters or numbers. Reprints keep the same QR code."
 #: src/components/labels/thermal/studio.tsx
 msgid "Use fewer copies to keep the PDF or system print job within {MAX_OUTPUT_PAGES} pages."
 msgstr "Use fewer copies to keep the PDF or system print job within {MAX_OUTPUT_PAGES} pages."
+
+#: src/native/main.tsx
+msgid "Apply pending changes"
+msgstr "Apply pending changes"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Check that every label in this batch printed before you confirm."
+msgstr "Check that every label in this batch printed before you confirm."
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Confirm all labels printed"
+msgstr "Confirm all labels printed"
+
+#: src/components/labels/thermal/studio.tsx
+msgid "Confirm all labels printed?"
+msgstr "Confirm all labels printed?"
+
+#: src/native/main.tsx
+msgid "Current record"
+msgstr "Current record"
+
+#: src/native/main.tsx
+msgid "Pending changes"
+msgstr "Pending changes"
+
+#: src/native/main.tsx
+msgid "Review sync conflict"
+msgstr "Review sync conflict"
+
+#: src/native/main.tsx
+msgid "The record changed before this edit synced. Review the current record to apply your pending changes."
+msgstr "The record changed before this edit synced. Review the current record to apply your pending changes."

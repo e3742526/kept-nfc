@@ -61,6 +61,7 @@ import { PrintPrefixEditor } from './print-prefix';
 import { Choices, HandwritingLines, PrintNumber, ThermalSettings } from './settings';
 import {
   batchLabels,
+  type CompletedPrintRange,
   createPrintManifest,
   manifestLabels,
   PRINTED_PREFIX,
@@ -762,45 +763,48 @@ export function ThermalStudio({
   async function mark(
     state: PrintState,
     target = selected,
-    wholeBatchCompleted = false,
     printer?: string,
+    range?: CompletedPrintRange,
   ) {
     const key = target && receiptKey(target);
+    let serverComplete = false;
     if (key) {
-      await updatePrintReceipt(printStore, owner, key, {
-        state,
-        ...(printer ? { printer, printedAt: new Date().toISOString() } : {}),
-      });
+      serverComplete = await updatePrintReceipt(
+        printStore,
+        owner,
+        key,
+        { state, ...(printer ? { printer, printedAt: new Date().toISOString() } : {}) },
+        target?.kind === 'server' ? range : undefined,
+      );
     }
     if (target?.kind === 'local') {
-      const count = await recordPrint(
-        printStore,
-        target.job.id,
-        state,
-        wholeBatchCompleted,
-        printer,
-      );
+      const count = await recordPrint(printStore, target.job.id, state, printer, range);
       if (!count) throw new Error('Print job is missing');
       const row = await printStore.jobs.get(target.job.id).catch(() => undefined);
-      if (row) setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
+      if (row) {
+        setJobs((old) => old.map((job) => (job.id === row.id ? row : job)));
+        setSelected((old) =>
+          old?.kind === 'local' && old.job.id === row.id ? { ...old, job: row } : old,
+        );
+      }
     }
     setAttempt(state);
     setOutputNotRecorded(false);
+    return { serverComplete };
   }
 
   async function recordOutput(
     state: PrintState,
     target: PreparedJob,
-    wholeBatchCompleted = false,
     printer?: string,
+    range?: CompletedPrintRange,
   ) {
     try {
-      await mark(state, target, wholeBatchCompleted, printer);
-      return true;
+      return await mark(state, target, printer, range);
     } catch {
       setAttempt(null);
       setOutputNotRecorded(true);
-      return false;
+      return null;
     }
   }
 
@@ -850,7 +854,7 @@ export function ThermalStudio({
         return;
       const job = niimbotJob(target.stock, target.doc, from, to, copies, profile.darkness ?? 3);
       const printer = profile.name || t`NIIMBOT B1 Pro`;
-      await mark('connecting', target, false, printer);
+      await mark('connecting', target, printer);
       bluetoothActive.current = true;
       setReported(undefined);
       let state: PrintState;
@@ -875,18 +879,25 @@ export function ThermalStudio({
       } finally {
         bluetoothActive.current = false;
       }
-      const wholeBatchCompleted =
-        state === 'printer-completed' && from === 1 && to === target.doc.pages.length;
-      const recorded = await recordOutput(state, target, wholeBatchCompleted, printer);
+      const completed =
+        state === 'printer-completed'
+          ? { from, to, total: target.doc.pages.length, copies: job.copies }
+          : undefined;
+      const recorded = await recordOutput(state, target, printer, completed);
       setProblem(printerError);
-      if (recorded && wholeBatchCompleted) {
-        if (target.kind === 'server') {
+      if (recorded && completed) {
+        if (target.kind === 'server' && recorded.serverComplete) {
           await api.confirm(target.batch.id);
           window.dispatchEvent(new Event('kept-print-queue'));
+          setConfirmed(true);
         }
         if (target.kind === 'local') {
           const latest = await printStore.jobs.get(target.job.id);
-          if (latest?.registration === 'registered' && !latest.confirmationSynced)
+          if (
+            latest?.confirmedAt &&
+            latest.registration === 'registered' &&
+            !latest.confirmationSynced
+          )
             await syncPrintConfirmation(latest, api);
         }
       }
@@ -906,10 +917,10 @@ export function ThermalStudio({
         state = 'opened';
       }
     } catch (error) {
-      await recordOutput('failed', target, false, printer);
+      await recordOutput('failed', target, printer);
       throw error;
     }
-    await recordOutput(state, target, false, printer);
+    await recordOutput(state, target, printer);
   }
 
   async function confirm() {
@@ -939,6 +950,19 @@ export function ThermalStudio({
   const canOutput =
     !!selected &&
     (selected.kind !== 'local' || ['registered', 'pending'].includes(selected.job.registration));
+  const serverReceipt =
+    selected?.kind === 'server'
+      ? receipts.find(({ key }) => key === receiptKey(selected))
+      : undefined;
+  const canConfirmBluetooth =
+    selected?.kind === 'local'
+      ? !selected.job.confirmedAt &&
+        selected.job.prints.some(({ state, range }) => state === 'printer-completed' && !range)
+      : selected?.kind === 'server' &&
+        !selected.batch.printedConfirmedAt &&
+        !confirmed &&
+        (serverReceipt?.completedAt ||
+          (serverReceipt?.state === 'printer-completed' && !serverReceipt.completedRanges?.length));
   const queue = selected?.queue;
 
   const labelMode = newNumbered && (
@@ -1400,7 +1424,9 @@ export function ThermalStudio({
               </div>
             </details>
           )}
-          {confirmed || attempt === 'confirmed' ? (
+          {confirmed ||
+          attempt === 'confirmed' ||
+          (selected.kind === 'local' && selected.job.confirmedAt) ? (
             <Notice tone="ok">
               <Trans>Print confirmed.</Trans>
             </Notice>
@@ -1447,6 +1473,26 @@ export function ThermalStudio({
             <Notice tone="warn">
               <Trans>Partial print recorded. Reprint the missing pages using the page range.</Trans>
             </Notice>
+          )}
+          {canOutput && canConfirmBluetooth && (
+            <Button
+              variant="secondary"
+              isDisabled={busy}
+              onPress={() =>
+                void run(async () => {
+                  if (
+                    await confirmDialog({
+                      title: t`Confirm all labels printed?`,
+                      body: t`Check that every label in this batch printed before you confirm.`,
+                      confirmLabel: t`Confirm printed`,
+                    })
+                  )
+                    await confirm();
+                })
+              }
+            >
+              <Trans>Confirm all labels printed</Trans>
+            </Button>
           )}
           {selected.kind !== 'calibration' &&
             selected.kind !== 'cached' &&

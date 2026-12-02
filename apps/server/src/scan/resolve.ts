@@ -152,6 +152,7 @@ async function byLegacy(
   client: pg.ClientBase,
   code: string,
   sources: readonly string[] | null,
+  collection?: string,
 ): Promise<ScanOutcome | null> {
   if (!code || code.length > 100) return null;
   const { rows } = await client.query<LegacyHit>(
@@ -162,9 +163,10 @@ async function byLegacy(
        LEFT JOIN public.things t ON t.id = c.thing_id AND t.deleted_at IS NULL
        LEFT JOIN public.places p ON p.id = c.place_id AND p.deleted_at IS NULL
       WHERE c.code = $1 AND ($2::text[] IS NULL OR c.source = ANY ($2::text[]))
+        AND ($3::text IS NULL OR c.source_collection = $3)
         AND (t.id IS NOT NULL OR p.id IS NOT NULL)
       ORDER BY l.name, name`,
-    [code, sources ? [...sources] : null],
+    [code, sources ? [...sources] : null, collection ?? null],
   );
   const hits = rows.map((r) => ({
     kind: r.thing_id ? ('thing' as const) : ('place' as const),
@@ -273,9 +275,23 @@ const RESOLVERS: {
   // household's own code that happens to look like one.
   alias: async (client, scan, text) => {
     const code = await codeOfAlias(client, scan.alias, scan.guard);
-    if (scan.guard) return (code ? await byShortCode(client, code) : null) ?? MISS;
+    if (scan.guard) {
+      return (
+        (code ? await byShortCode(client, code) : null) ??
+        (await byLegacy(
+          client,
+          `${scan.alias}-${scan.guard.toUpperCase()}`,
+          ['kept'],
+          'numbered',
+        )) ??
+        MISS
+      );
+    }
     return (
-      (code ? await byShortCode(client, code) : null) ?? (await anyLegacy(client, text)) ?? MISS
+      (code ? await byShortCode(client, code) : null) ??
+      (await byLegacy(client, scan.alias, ['kept'], 'numbered')) ??
+      (await anyLegacy(client, text)) ??
+      MISS
     );
   },
   homebox: async (client, scan) =>

@@ -197,7 +197,8 @@ export async function boxCheck(
   }
   if (notHere.length > 0) {
     await client.query(
-      'UPDATE public.things SET location_uncertain = true WHERE id = ANY ($1::uuid[])',
+      `UPDATE public.things SET location_uncertain = true, location_uncertain_since = statement_timestamp()
+        WHERE id = ANY ($1::uuid[])`,
       [notHere],
     );
   }

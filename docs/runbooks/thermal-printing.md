@@ -62,7 +62,9 @@ below the preview by typing a count or tapping the arrows. Save changes to stock
 in **Save printer profile**. B1 Pro uses one label per
 sticker. Set a page range when a job has more than one page, and use **Copies per label** to
 repeat the selected labels. While a job runs, the screen shows how many labels the printer
-reports as printed. Choose **System print dialog** in the printer profile picker to use
+reports as printed. A numbered batch is confirmed once successful ranges cover the whole job
+with the same copies per label. For older jobs without recorded page ranges, check the output
+and use **Confirm all labels printed**. Choose **System print dialog** in the printer profile picker to use
 AirPrint for a job.
 
 On iPhone, **Advanced label tools** uses one current label for identity replacement and UHF
@@ -176,8 +178,8 @@ print, reprint the missing pages via the system dialog's page range. Confirm onl
 checked the output. **Replace a label identity** takes a registered, unclaimed label and a reason.
 The previous sticker still resolves for authorized users and shows its superseded status. NFC
 and UHF associations remain with the inventory target. Full instance backups retain the label
-registry. Portable household exports carry short IDs and replacement audit events. Series
-reservations, batch history, live replacement links and NFC/UHF associations require a full
+registry. Portable household exports carry short IDs, their numbered QR references and replacement
+audit events. Series reservations, batch history, live replacement links and NFC/UHF associations require a full
 instance backup. Verify and register tags again when moving inventory through a portable import.
 
 ## If printing fails or produces blank labels

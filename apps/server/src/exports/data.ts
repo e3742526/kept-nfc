@@ -75,6 +75,12 @@ export function pageQuery(def: EntityDef, ctx: ReadContext, after: boolean): Bui
     select.push(`ARRAY[${MODULE_IDS.map((m) => `'${m}'`).join(', ')}]::text[] AS "modulesKnown"`);
   }
   if (def.entity === 'types') select.push(`x.owner_account_id IS NULL AS "builtin"`);
+  if (def.entity === 'codes') {
+    select.push(`coalesce((SELECT concat(ls.prefix, '-', ls.series, '-', lpad(la.sequence::text, 4, '0'),
+                                     CASE WHEN ls.guarded THEN '-' || right(ls.batch_id::text, 12) END)
+                             FROM public.label_aliases la JOIN public.label_series ls ON ls.id = la.series_id
+                            WHERE la.code = x.code), x.imported_label_ref) AS "numberedLabel"`);
+  }
   def.key.forEach((k, i) => {
     select.push(`${quote(k)}::text AS "__k${i}"`);
   });
@@ -116,6 +122,7 @@ function toWire(row: Record<string, unknown>, built: Built, showMoney: boolean):
   if (row.modules !== undefined) out.modules = row.modules;
   if (row.modulesKnown !== undefined) out.modulesKnown = row.modulesKnown;
   if (row.builtin !== undefined) out.builtin = row.builtin;
+  if (row.numberedLabel != null) out.numberedLabel = row.numberedLabel;
   if (!showMoney && built.money.length > 0) out.moneyHidden = true;
   return out;
 }

@@ -524,7 +524,9 @@ export async function finishSession(
   if (seen.length > 0) {
     await client.query(
       `UPDATE public.things t
-          SET last_seen_at = greatest(t.last_seen_at, x.read_at), location_uncertain = false
+          SET last_seen_at = greatest(t.last_seen_at, x.read_at),
+              location_uncertain = t.location_uncertain
+                AND x.read_at < coalesce(t.location_uncertain_since, t.updated_at)
          FROM unnest($1::uuid[], $2::timestamptz[]) x(id, read_at)
         WHERE t.id = x.id`,
       [seen.map((l) => l.thing_id), seen.map((l) => l.read_at)],
@@ -548,7 +550,8 @@ export async function finishSession(
   }
   if (notHere.length > 0) {
     await client.query(
-      'UPDATE public.things SET location_uncertain = true WHERE id = ANY ($1::uuid[])',
+      `UPDATE public.things SET location_uncertain = true, location_uncertain_since = statement_timestamp()
+        WHERE id = ANY ($1::uuid[])`,
       [notHere],
     );
   }
@@ -585,7 +588,9 @@ export async function finishSession(
     if (writable.length > 0) {
       await client.query(
         `UPDATE public.things t
-            SET last_seen_at = greatest(t.last_seen_at, x.read_at), location_uncertain = false
+            SET last_seen_at = greatest(t.last_seen_at, x.read_at),
+                location_uncertain = t.location_uncertain
+                  AND x.read_at < coalesce(t.location_uncertain_since, t.updated_at)
            FROM unnest($1::uuid[], $2::timestamptz[]) x(id, read_at)
           WHERE t.id = x.id`,
         [writable.map((r) => r.id), writable.map((r) => r.read_at)],

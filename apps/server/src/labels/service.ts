@@ -185,6 +185,7 @@ type CellRow = {
   code: string;
   alias: string | null;
   guarded_batch: string | null;
+  imported_label_ref: string | null;
   label_origin: string | null;
   thing_id: string | null;
   place_id: string | null;
@@ -241,8 +242,9 @@ async function previewCells(
 
 /** A cell's code, target, name and path (outermost first, " › "; a thing's place chain and
  * containers, `place_path`; a place's parent chain). */
-const CELL_COLUMNS = `c.code::text AS code, ${aliasOfSql('c.code')} AS alias,
-       CASE WHEN ls.guarded THEN ls.batch_id END AS guarded_batch, ls.label_origin,
+const CELL_COLUMNS = `c.code::text AS code,
+       coalesce(${aliasOfSql('c.code')}, left(s.imported_label_ref, 13)) AS alias,
+       CASE WHEN ls.guarded THEN ls.batch_id END AS guarded_batch, ls.label_origin, s.imported_label_ref,
        t.id AS thing_id, p.id AS place_id,
        coalesce(t.name, p.name) AS name, t.barcode, t.model, tags.nfc, tags.uhf,
        ty.name AS category, CASE WHEN p.kind_key = 'drawer' THEN p.description END AS drawer_contents,
@@ -295,7 +297,7 @@ function cellOf(
       r.label_origin ?? publicUrl,
       r.alias && r.guarded_batch
         ? deviceLabelReference(r.alias, r.guarded_batch)
-        : (r.alias ?? r.code),
+        : (r.imported_label_ref ?? r.alias ?? r.code),
     ),
     kind: batchKind === 'blank' ? 'blank' : batchKind === 'places' ? 'place' : 'thing',
   };

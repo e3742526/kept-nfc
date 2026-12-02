@@ -5,6 +5,7 @@ import type { Connection } from './bridge';
 import { resolveDestination } from './destination';
 import type { InventoryCache } from './inventory';
 
+// NativeStore uses the key and each draft's ID during startup staging recovery.
 const key = 'nfcItemDrafts';
 const itemDetailsSchema = z.object({
   model: z.string().optional(),

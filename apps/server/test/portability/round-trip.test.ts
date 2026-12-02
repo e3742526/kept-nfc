@@ -20,6 +20,8 @@ import { importedId, isUuid } from '../../src/imports/kept/ids.js';
 import { runKeptImport } from '../../src/imports/kept/job.js';
 import { openKeptArchive, readManifest } from '../../src/imports/kept/read.js';
 import { unlockSecrets } from '../../src/imports/kept/secrets.js';
+import { claimLabel } from '../../src/labels/claim.js';
+import { createBatch } from '../../src/labels/service.js';
 import { createLocation } from '../../src/locations/create.js';
 import { resolveScan } from '../../src/scan/resolve.js';
 import { aadOf } from '../../src/secrets/service.js';
@@ -29,7 +31,7 @@ import type { TestApp } from '../app.js';
 import { type TestDb, testDb } from '../db.js';
 import { type TestFiles, testFiles } from '../files.js';
 import { stageKeptRun } from '../kept-export.js';
-import { peopleApp, person, recordingQueue } from '../people.js';
+import { join, peopleApp, person, recordingQueue } from '../people.js';
 import { ownerTx } from '../tenancy.js';
 
 // "An export → import round-trip test runs in CI". Home, as the households
@@ -256,6 +258,36 @@ beforeAll(async () => {
     [home],
   );
 
+  expect(reviewOnlyThing).toBeDefined();
+  await withScope(db.pools.app, ibrahim, async (tx, client) => {
+    const ctx = { tx, client, scope: ibrahim, requestId: 'round-trip', files, jobs: null };
+    const numbered = await createBatch(ctx, env.KEPT_PUBLIC_URL, {
+      id: crypto.randomUUID(),
+      locationId: home,
+      kind: 'blank',
+      stock: 'thermal_50x20',
+      blankCount: 2,
+      series: { prefix: 'TMP', id: 'A09Z', origin: env.KEPT_PUBLIC_URL },
+    });
+    if (!('batch' in numbered) || !numbered.batch.labels[0] || !reviewOnlyThing)
+      throw new Error('Expected a numbered label and an inventory target');
+    const label = numbered.batch.labels[0];
+    await claimLabel(ctx, label.code, { thingId: reviewOnlyThing.id });
+    expect(
+      await resolveScan(client, { text: label.url }, { lookupEnabled: async () => false }),
+    ).toMatchObject({ outcome: 'open', target: { id: reviewOnlyThing.id } });
+
+    const bare = await createBatch(ctx, env.KEPT_PUBLIC_URL, {
+      locationId: home,
+      kind: 'blank',
+      stock: 'thermal_50x20',
+      blankCount: 1,
+      series: { prefix: 'BIN' },
+    });
+    if (!('batch' in bare) || !bare.batch.labels[0]) throw new Error('Expected an unguarded label');
+    await claimLabel(ctx, bare.batch.labels[0].code, { thingId: reviewOnlyThing.id });
+  });
+
   // Ibrahim exports Home with its secrets, through the export's own service and job.
   const exportId = await withScope(db.pools.app, ibrahim, async (tx, client) => {
     const view = await createExport(
@@ -399,6 +431,40 @@ describe('export → import round trip', () => {
             row.thingId === legacy?.thing_id && row.state === 'assigned' && row.code !== c.code,
         );
       expect(reassigned, String(c.code)).toBeDefined();
+      if (typeof c.numberedLabel === 'string') {
+        const [numbered] = await own<{ thing_id: string }>(
+          db,
+          `SELECT thing_id FROM public.legacy_codes
+            WHERE location_id = $1 AND source = 'kept' AND source_collection = 'numbered'
+              AND code = $2`,
+          [target, c.numberedLabel.toUpperCase()],
+        );
+        expect(numbered?.thing_id).toBe(legacy?.thing_id);
+      }
+    }
+
+    const receiverApp = await peopleApp(db);
+    try {
+      const receiver = await person(receiverApp, db, 'transfer-viewer');
+      await join(db, target, receiver.userId, 'viewer');
+      const numbered = assigned.filter((c) => typeof c.numberedLabel === 'string');
+      expect(numbered).toHaveLength(2);
+      for (const row of numbered) {
+        const result = await withScope(
+          db.pools.app,
+          { userId: receiver.userId, mfa: true },
+          (_tx, client) =>
+            resolveScan(
+              client,
+              { text: `${env.KEPT_PUBLIC_URL}/l/${row.numberedLabel}` },
+              { lookupEnabled: async () => false },
+            ),
+        );
+        expect(result.outcome).toBe('open');
+        expect(result.outcome === 'open' && back.get(result.target.id)).toBe(row.thingId);
+      }
+    } finally {
+      await receiverApp.app.close();
     }
 
     expect(await secretsOf(db, alfred, target, back)).toEqual(
@@ -423,6 +489,29 @@ describe('export → import round trip', () => {
     // Every entity: the account's registries too (the new person had none), and the codes as
     // printed (all free here).
     compare(source, imported, back, (e) => e !== 'location');
+
+    const numbered = (source.get('codes') ?? []).filter((row) => row.numberedLabel);
+    expect(numbered).toHaveLength(3);
+    for (const row of numbered) {
+      const options = { lookupEnabled: async () => false };
+      const resolve = (reference: string) =>
+        withScope(db2.pools.app, scope, (_tx, client) =>
+          resolveScan(client, { text: `${env.KEPT_PUBLIC_URL}/l/${reference}` }, options),
+        );
+      const reference = String(row.numberedLabel);
+      const result = await resolve(reference);
+      if (row.state === 'blank') {
+        expect(result).toEqual({ outcome: 'claim', locationId: target, code: row.code });
+      } else {
+        expect(row.claimedAt).toBeTruthy();
+        expect(result.outcome).toBe('open');
+        expect(result.outcome === 'open' && back.get(result.target.id)).toBe(row.thingId);
+      }
+      if (reference.length > 13) {
+        const wrongGuard = `${reference.slice(0, -1)}${reference.endsWith('0') ? '1' : '0'}`;
+        expect(await resolve(wrongGuard)).toEqual({ outcome: 'not_in_your_kept' });
+      }
+    }
 
     // The originals, byte for byte.
     const sha = (rows: Record<string, unknown>[] | undefined) =>

@@ -107,6 +107,7 @@ import {
   type PendingCapture,
   retargetCapture,
   retryCapture,
+  retryReviewUpdate,
   syncOutbox,
 } from './outbox';
 import { applyPalette, type PaletteId, setPalette, usePalette } from './palette';
@@ -1173,6 +1174,8 @@ export function Inventory({
         case 'location_revoked':
           return t`You no longer have write permission in that box’s location.`;
         case 'precondition_failed':
+          if (fields.review?.updateConflicts?.length)
+            return t`The record changed before this edit synced. Review the current record to apply your pending changes.`;
           return t`This record changed while you were editing. Close and reopen it to see the latest version.`;
         case 'unsupported_media_type':
           return t`An attached file format is not supported by SheepKeep.`;
@@ -1503,6 +1506,43 @@ export function Inventory({
     });
   }
 
+  function reviewPendingUpdate(id: string) {
+    return retryOne(id, async () => {
+      const approved = await retryReviewUpdate(
+        connection,
+        id,
+        async (current, proposed) => {
+          const approved = await confirm({
+            title: t`Review sync conflict`,
+            body: (
+              <dl className="grid gap-2">
+                <dt className="font-semibold">
+                  <Trans>Current record</Trans>
+                </dt>
+                <dd className="m-0">
+                  <bdi>{current.name}</bdi>
+                  {proposed.note !== null && current.notes && <p>{current.notes}</p>}
+                </dd>
+                <dt className="font-semibold">
+                  <Trans>Pending changes</Trans>
+                </dt>
+                <dd className="m-0">
+                  <bdi>{proposed.name}</bdi>
+                  {proposed.note !== null && <p>{proposed.note}</p>}
+                </dd>
+              </dl>
+            ),
+            confirmLabel: t`Apply pending changes`,
+          });
+          return approved && mounted.current;
+        },
+        adapters,
+      );
+      if (approved) await refreshPendingState();
+      return approved;
+    });
+  }
+
   async function confirmDiscardHeld(entry: PendingCapture) {
     const fields = draftFields(entry.capture);
     const ok = await confirm({
@@ -1760,14 +1800,22 @@ export function Inventory({
                       <Button
                         size="small"
                         variant="secondary"
-                        isDisabled={working}
+                        isDisabled={
+                          working || (!!fields.review?.updateConflicts?.length && !online)
+                        }
                         onPress={() => {
                           if (fields.review && !fields.review.accepted)
                             pushScreen({ kind: 'photoReview', id: entry.capture.id });
+                          else if (fields.review?.updateConflicts?.length)
+                            void reviewPendingUpdate(entry.capture.id);
                           else void retryOne(entry.capture.id);
                         }}
                       >
-                        {fields.review && !fields.review.accepted ? t`Review` : t`Retry`}
+                        {fields.review && !fields.review.accepted
+                          ? t`Review`
+                          : fields.review?.updateConflicts?.length
+                            ? t`Review sync conflict`
+                            : t`Retry`}
                       </Button>
                       {canRetarget(entry) && editableBoxes.length > 0 && (
                         <Button

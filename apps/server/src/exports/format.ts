@@ -54,6 +54,7 @@ function schemaOf(def: EntityDef): z.ZodObject {
     shape.modulesKnown = z.array(z.string()).optional();
   }
   if (def.entity === 'types') shape.builtin = z.boolean();
+  if (def.entity === 'codes') shape.numberedLabel = z.string().max(26).optional();
   // An export without secrets names the secret fields whose value it left out (exports/withheld.ts).
   if (def.entity === 'things' || def.entity === 'places') {
     shape.secretsWithheld = z.array(z.string()).optional();

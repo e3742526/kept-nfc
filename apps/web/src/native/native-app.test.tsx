@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import {
   LOST_AND_FOUND_TYPE_KEY,
   NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
+  newId,
   type SnapshotPage,
 } from '@kept/shared';
 import { I18nProvider } from '@lingui/react';
@@ -4698,6 +4699,84 @@ describe('KeptPhone mobile workflows', () => {
       expect(env.completionsFor(connection.id)).toEqual({ [id]: 'synced' });
     },
   );
+
+  it('offers conflict review for a previously refused photo edit and applies the approved retry', async () => {
+    const connection: Connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const target = env.serverThings.get(env.boxId);
+    if (!target) throw new Error('Missing fixture record');
+    target.rowVersion = 2;
+    target.notes = 'Online notes';
+    const id = newId();
+    env.seedPending(
+      {
+        capture: {
+          id,
+          context: connection.id,
+          takenAt: new Date().toISOString(),
+          files: [],
+          payload: JSON.stringify({
+            name: 'Pending review',
+            locationId: target.locationId,
+            batchId: id,
+            captureIntent: 'record',
+            skipServerSuggestions: true,
+            review: {
+              accepted: true,
+              entries: [
+                {
+                  id: newId(),
+                  tagRequestId: newId(),
+                  name: 'Reviewed box',
+                  quantity: '',
+                  include: true,
+                  tags: [],
+                  categories: [],
+                  existing: {
+                    id: env.boxId,
+                    update: {
+                      key: newId(),
+                      rowVersion: 1,
+                      name: 'Reviewed box',
+                      note: 'Pending notes',
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+        },
+        failure: 'precondition_failed',
+      },
+      connection.id,
+    );
+    const transport = env.adapters.transport.request.bind(env.adapters.transport);
+    vi.spyOn(env.adapters.transport, 'request').mockImplementation(async (conn, path, options) => {
+      if (
+        path === inventoryPaths.thing(env.boxId) &&
+        options?.method === 'PATCH' &&
+        options.ifMatch === 1
+      )
+        throw new ApiError(412, 'precondition_failed', 'Stale');
+      return transport(conn, path, options);
+    });
+    const user = userEvent.setup();
+    env.renderApp();
+    const pending = within(await screen.findByRole('region', { name: 'Pending captures' }));
+    await user.click(pending.getByRole('button', { name: /^Retry$/ }));
+    await user.click(await pending.findByRole('button', { name: 'Review sync conflict' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Review sync conflict' }));
+    expect(dialog.getByText('Online notes')).toBeVisible();
+    expect(dialog.getByText('Pending notes')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Apply pending changes' }));
+    await waitFor(() => expect(env.completionsFor(connection.id)).toEqual({ [id]: 'synced' }));
+    expect(target).toMatchObject({ name: 'Reviewed box', notes: 'Pending notes', rowVersion: 3 });
+  });
 
   it('previews ordinary pending originals from the outbox after relaunch', async () => {
     const connection: Connection = {

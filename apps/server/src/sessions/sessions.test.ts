@@ -500,3 +500,21 @@ describe('refusals', () => {
     expect((await call(t, `/api/v1/scan-sessions/${s.id}`, { as: louis })).statusCode).toBe(404);
   });
 });
+
+it('does not clear a missing report newer than a queued count sighting', async () => {
+  const study = await place(db, home, 'Late count room');
+  const lamp = await createThing(t, ibrahim, home, { name: 'Counted lamp', placeId: study });
+  const count = session('count', { placeId: study });
+  const readAt = ago(HOUR);
+  await lastSeenLongAgo(lamp.id);
+  ok(await call(t, `/api/v1/things/${lamp.id}/not-here`, { as: ibrahim, body: {} }));
+  const results = await sent(
+    t,
+    louis,
+    walk(home, count, [{ thingId: lamp.id, readAt, action: 'seen' }], { expected: 1 }),
+  );
+  expect(results.map(({ outcome }) => outcome)).toEqual(['applied', 'applied']);
+  const after = await thingOf(lamp.id);
+  expect(after?.last_seen_at.toISOString()).toBe(readAt);
+  expect(after?.location_uncertain).toBe(true);
+});

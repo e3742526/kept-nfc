@@ -994,7 +994,8 @@ export async function markSeen(
   const { rows } = await client.query<{ last_seen_at: Date; location_uncertain: boolean }>(
     `UPDATE public.things
         SET last_seen_at = greatest(last_seen_at, coalesce($2::timestamptz, now())),
-            location_uncertain = false
+            location_uncertain = location_uncertain AND $2::timestamptz IS NOT NULL
+              AND $2::timestamptz < coalesce(location_uncertain_since, updated_at)
       WHERE id = $1 RETURNING last_seen_at, location_uncertain`,
     [id, at],
   );
@@ -1023,7 +1024,11 @@ export async function markNotHere(
   const thing = await writableThing(client, id, 'things.mark-seen');
   if (expected !== null) await requireVersion(client, thing, expected, ['locationUncertain']);
   const before = await readImage(client, id);
-  await client.query('UPDATE public.things SET location_uncertain = true WHERE id = $1', [id]);
+  await client.query(
+    `UPDATE public.things SET location_uncertain = true, location_uncertain_since = statement_timestamp()
+      WHERE id = $1`,
+    [id],
+  );
   const after = await readImage(client, id);
   await audited(tx, {
     locationId: thing.location_id,

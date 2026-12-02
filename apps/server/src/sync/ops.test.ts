@@ -425,6 +425,22 @@ describe('POST /api/v1/sync/ops', () => {
     expect((await thingOf(jar.id))?.last_seen_at?.toISOString()).toBe(takenAt.toISOString());
   });
 
+  it('keeps a newer missing report until a fresh sighting arrives', async () => {
+    const jar = await createThing(t, ibrahim, home, { name: 'Missing jar' });
+    const url = `/api/v1/things/${jar.id}`;
+    const earlier = new Date(Date.now() - 30_000).toISOString();
+    const seen = (takenAt: string) => op('mark_seen', home.id, { thingId: jar.id }, { takenAt });
+    expect(ok(await call(t, `${url}/not-here`, { as: ibrahim, body: {} }))).toMatchObject({
+      locationUncertain: true,
+    });
+    expect(await sent(t, louis, [seen(earlier)])).toMatchObject([{ outcome: 'applied' }]);
+    expect(ok(await call(t, url, { as: ibrahim }))).toMatchObject({ locationUncertain: true });
+    expect(await sent(t, louis, [seen(new Date().toISOString())])).toMatchObject([
+      { outcome: 'applied' },
+    ]);
+    expect(ok(await call(t, url, { as: ibrahim }))).toMatchObject({ locationUncertain: false });
+  });
+
   it('answers a key the ledger cannot hold as invalid, without recording it', async () => {
     const jar = await createThing(t, ibrahim, home, { name: 'Jar' });
     const item = op('mark_seen', home.id, { thingId: jar.id }, { idempotencyKey: 'short' });

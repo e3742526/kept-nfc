@@ -24,8 +24,10 @@ export type ImportedCode = {
   state: CodeState;
   thingId: string | null;
   placeId: string | null;
-  isPrimary: boolean;
+  isPrimary: boolean | null;
   printedAt: string | null;
+  claimedAt: string | null;
+  numberedLabel: string | null;
 };
 
 export type CodeOutcome = 'adopted' | 'reissued' | 'kept_legacy' | 'dropped';
@@ -50,13 +52,14 @@ async function keepAsLegacy(
   locationId: string,
   code: string,
   target: { thingId: string | null; placeId: string | null },
+  collection = '',
 ): Promise<void> {
   await client.query(
     `INSERT INTO public.legacy_codes (location_id, source, source_collection, code, thing_id,
                                       place_id)
-     VALUES ($1, 'kept', '', $2, $3, $4)
+     VALUES ($1, 'kept', $5, $2, $3, $4)
      ON CONFLICT ON CONSTRAINT legacy_codes_pk DO NOTHING`,
-    [locationId, code, target.thingId, target.placeId],
+    [locationId, code, target.thingId, target.placeId, collection],
   );
 }
 
@@ -76,8 +79,17 @@ export async function adoptCode(
       ? { thingId: null, placeId: null }
       : { thingId: c.thingId, placeId: c.thingId ? null : c.placeId };
   const { rows } = await client.query<{ ok: boolean }>(
-    'SELECT kept.adopt_short_code($1, $2, $3, $4, $5) AS ok',
-    [runId, c.code, c.state, target.thingId, target.placeId],
+    'SELECT kept.adopt_portable_label($1, $2, $3, $4, $5, $6, $7, $8) AS ok',
+    [
+      runId,
+      c.code,
+      c.state,
+      target.thingId,
+      target.placeId,
+      c.isPrimary,
+      c.claimedAt,
+      c.numberedLabel,
+    ],
   );
   if (rows[0]?.ok) {
     if (c.printedAt) {
@@ -101,6 +113,8 @@ export async function adoptCode(
     reissued = true;
   }
   await keepAsLegacy(client, locationId, c.code, target);
+  if (c.numberedLabel)
+    await keepAsLegacy(client, locationId, c.numberedLabel.toUpperCase(), target, 'numbered');
   return reissued ? 'reissued' : 'kept_legacy';
 }
 

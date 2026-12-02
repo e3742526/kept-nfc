@@ -137,6 +137,7 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   'kept.split_custom(jsonb,uuid)': OWNER_ONLY,
   'kept.stamp_change_xid()': OWNER_ONLY,
   'kept.stamp_request_user()': OWNER_ONLY,
+  'kept.stamp_thing_missing()': OWNER_ONLY,
   'kept.stamp_storage_key()': OWNER_ONLY,
   'kept.strip_prefixes(text)': APP_AND_SYSTEM,
   'kept.supersede_secret()': OWNER_ONLY,
@@ -400,6 +401,8 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   // Migration 0083: a running Kept import's history and label codes, and their owner-only checks.
   'kept.import_history(uuid,jsonb)': APP_ONLY,
   'kept.adopt_short_code(uuid,character,text,uuid,uuid)': APP_ONLY,
+  'kept.adopt_portable_label(uuid,character,text,uuid,uuid,boolean,timestamp with time zone,text)':
+    APP_ONLY,
   'kept.import_run_mine(uuid)': OWNER_ONLY,
   'kept.audit_change_ok(jsonb)': OWNER_ONLY,
   // Migration 0085: the stock-rule guard, and field conversion's doors and owner-only helpers.

@@ -26,6 +26,7 @@ import {
   replayCapture,
   retargetCapture,
   retryCapture,
+  retryReviewUpdate,
   saveOnPhone,
   syncOutbox,
 } from './outbox';
@@ -888,7 +889,7 @@ describe('native outbox staging and replay', () => {
     expect(tagBodies).toHaveLength(2);
   });
 
-  it('retries only the unfinished review work after a record-version conflict', async () => {
+  it('applies an approved photo-review conflict retry without repeating attachments or other entries', async () => {
     const existingId = newId();
     const binId = newId();
     const binEvidenceId = newId();
@@ -899,7 +900,6 @@ describe('native outbox staging and replay', () => {
     const sha256 = 'a'.repeat(64);
     const patches: unknown[] = [];
     const calls: string[][] = [];
-    let conflicting = true;
     const { adapters, captures, completionStates } = makeInMemoryAdapters({
       capabilities: () => ({
         contractVersion: 1,
@@ -947,8 +947,9 @@ describe('native outbox staging and replay', () => {
           } as T;
         }
         if (path === inventoryPaths.thing(existingId)) {
+          if (!options) return { rowVersion: 8, name: 'Drill edited online' } as T;
           patches.push(options);
-          if (conflicting) throw new ApiError(412, 'precondition_failed', 'Changed');
+          if (options.ifMatch !== 8) throw new ApiError(412, 'precondition_failed', 'Changed');
           return {} as T;
         }
         return {
@@ -1001,20 +1002,37 @@ describe('native outbox staging and replay', () => {
     const held = captures.get(id);
     expect(held?.failure).toBe('precondition_failed');
     expect(held && draftFields(held.capture).review?.verified).toEqual([createdId, binEvidenceId]);
+    expect(held && draftFields(held.capture).review?.updateConflicts).toEqual([updateId]);
     expect(completionStates.has(id)).toBe(false);
     expect(await syncOutbox(connection, adapters)).toBe(0);
-    conflicting = false;
+    expect(await retryCapture(connection, id, adapters)).toBe(false);
+    expect(patches).toHaveLength(1);
+    expect(await retryReviewUpdate(connection, id, async () => false, adapters)).toBe(false);
+    expect(captures.get(id)?.capture.payload).toBe(held?.capture.payload);
+    const approve = vi.fn(async () => true);
+    expect(await retryReviewUpdate(connection, id, approve, adapters)).toBe(true);
+    expect(approve).toHaveBeenCalledWith(
+      { rowVersion: 8, name: 'Drill edited online' },
+      expect.objectContaining({ name: 'Existing drill' }),
+    );
     expect(await retryCapture(connection, id, adapters)).toBe(true);
     // The applied op is answered from the phone's queue: it isn't sent again, only the PATCH is.
     expect(calls).toEqual([[updateId, createdId, binEvidenceId]]);
-    expect(patches).toEqual(
-      Array.from({ length: 2 }, () => ({
+    expect(patches).toEqual([
+      {
         method: 'PATCH',
         ifMatch: 7,
         idempotencyKey: patchKey,
         body: { name: 'Existing drill' },
-      })),
-    );
+      },
+      {
+        method: 'PATCH',
+        ifMatch: 8,
+        idempotencyKey: expect.any(String),
+        body: { name: 'Existing drill' },
+      },
+    ]);
+    expect(patches[1]).not.toMatchObject({ idempotencyKey: patchKey });
     expect(completionStates.get(id)).toBe('synced');
   });
 

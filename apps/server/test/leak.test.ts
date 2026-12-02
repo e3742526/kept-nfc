@@ -504,6 +504,8 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   // creator's, while they administer its location.
   'kept.import_history(uuid,jsonb)': { roles: APP, definer: true },
   'kept.adopt_short_code(uuid,character,text,uuid,uuid)': { roles: APP, definer: true },
+  'kept.adopt_portable_label(uuid,character,text,uuid,uuid,boolean,timestamp with time zone,text)':
+    { roles: APP, definer: true },
   // (0085) Converting a field to or from secret, or to another kind: the account
   // owner's preview (counts), its values, and the batches it writes.
   'kept.field_conversion_preview(uuid,jsonb)': { roles: APP, definer: true },
@@ -2432,6 +2434,12 @@ const PROBES: Probe[] = [
   {
     name: 'adopt_short_code',
     sql: `SELECT kept.adopt_short_code($1, '9Z9Z9Z', 'blank', NULL, NULL) AS v`,
+    args: (i) => [i.keptImport],
+    viewer: 'refused',
+  },
+  {
+    name: 'adopt_portable_label',
+    sql: `SELECT kept.adopt_portable_label($1, '9Z9Z9Z', 'blank', NULL, NULL, false, NULL, 'BIN-TEST-0001') AS v`,
     args: (i) => [i.keptImport],
     viewer: 'refused',
   },

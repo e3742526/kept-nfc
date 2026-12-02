@@ -87,7 +87,14 @@ export async function codeOfAlias(
         AND ($4::text IS NULL OR (ls.guarded AND right(ls.batch_id::text, 12) = $4))`,
     [parsed.prefix, parsed.batchId, parsed.sequence, guard ?? null],
   );
-  return rows[0]?.code ?? null;
+  if (rows[0]) return rows[0].code;
+  const imported = await client.query<{ code: string }>(
+    `SELECT code::text AS code FROM public.short_ids
+      WHERE imported_label_ref = $1 OR ($2::boolean AND imported_label_ref LIKE $1 || '-%')
+      LIMIT 2`,
+    [guard ? `${parsed.code}-${guard}` : parsed.code, !guard],
+  );
+  return imported.rows.length === 1 ? (imported.rows[0]?.code ?? null) : null;
 }
 
 /** A typed or scanned label reference, resolved through the existing short-ID registry. */

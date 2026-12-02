@@ -149,6 +149,26 @@ final class OutboxTests: XCTestCase {
         XCTAssertFalse(fs.fileExists(atPath: stage.path))
     }
 
+    func testRepairRemovesUncommittedSaveBytesButKeepsResumableNFCFiles() throws {
+        let root = try scratch()
+        let outbox = try Outbox(root: root)
+        let abandoned = UUID().uuidString.lowercased()
+        let resumable = UUID().uuidString.lowercased()
+        let file = UUID().uuidString.lowercased()
+        let bytes = Data("original".utf8)
+        try outbox.saveValue(context: context, key: "nfcItemDrafts", value: "[{\"id\":\"\(resumable)\"}]")
+        for draft in [abandoned, resumable] {
+            try outbox.stage(context: context, draft: draft, file: file, offset: 0, data: bytes)
+        }
+
+        let reopened = try Outbox(root: root)
+        let scope = root.appendingPathComponent(digest(Data(context.utf8)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scope.appendingPathComponent("staged-" + abandoned).path))
+        let (retained, _) = try reopened.stagedPhoto(context: context, draft: resumable, file: file, mime: "image/jpeg")
+        XCTAssertEqual(try Data(contentsOf: retained), bytes)
+        XCTAssertTrue(try reopened.pending(context: context).isEmpty)
+    }
+
     func testRepairCompletesFinishedCapturesWithoutResurrecting() throws {
         let root = try scratch()
         let saved = try preparedCapture(in: root)

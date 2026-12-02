@@ -576,6 +576,13 @@ public final class Outbox {
     }
 
     private func repair() throws {
+        struct DraftReference: Decodable { let id: UUID }
+        // The native NFC form persists its draft ID in this key before writing the tag.
+        // Ordinary saves and temporary uploads have no resumable state before capture.json exists.
+        let savedDrafts = try query("SELECT context, value FROM kv WHERE key = 'nfcItemDrafts'", []) {
+            (scopeFolderName(try string($0, 0)), try string($0, 1))
+        }
+        let draftsByScope = Dictionary(uniqueKeysWithValues: savedDrafts)
         let scopes = try fs.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
         for file in scopes where file.lastPathComponent.hasPrefix("incoming-") {
             if UUID(uuidString: String(file.lastPathComponent.dropFirst("incoming-".count))) != nil,
@@ -584,14 +591,19 @@ public final class Outbox {
             }
         }
         for scope in scopes where try scope.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+            let draftJSON = draftsByScope[scope.lastPathComponent] ?? "[]"
+            let drafts = try? JSONDecoder().decode([DraftReference].self, from: Data(draftJSON.utf8))
+            let resumable = drafts.map { Set($0.map(\.id)) }
             let folders = try fs.contentsOfDirectory(at: scope, includingPropertiesForKeys: [.isDirectoryKey])
             for folder in folders where try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
                 if folder.lastPathComponent.hasPrefix("staged-") {
                     guard let capture = try? readManifest(folder), matches(capture, folder: folder, staged: true) else {
-                        // An unreadable manifest or original is not proof that the capture is
-                        // incomplete. Only discard empty stages; retry the rest on reopening.
-                        if try fs.contentsOfDirectory(atPath: folder.path).isEmpty {
-                            try fs.removeItem(at: folder)
+                        let entries = try fs.contentsOfDirectory(atPath: folder.path)
+                        let draft = UUID(uuidString: String(folder.lastPathComponent.dropFirst("staged-".count)))
+                        // Preserve unreadable manifests and any stage the NFC form can resume.
+                        if !entries.contains("capture.json"), let draft,
+                           resumable?.contains(draft) == false {
+                            try? fs.removeItem(at: folder)
                         }
                         continue
                     }
@@ -656,9 +668,13 @@ public final class Outbox {
     private func captureFolder(context: String, id: String, staged: Bool) throws -> URL {
         guard !context.isEmpty, context.utf8.count <= 1024, UUID(uuidString: id) != nil
         else { throw OutboxError.invalid }
-        let scope = SHA256.hash(data: Data(context.utf8)).map { String(format: "%02x", $0) }.joined()
+        let scope = scopeFolderName(context)
         let name = (staged ? "staged-" : "") + id.lowercased()
         return root.appendingPathComponent(scope, isDirectory: true).appendingPathComponent(name, isDirectory: true)
+    }
+
+    private func scopeFolderName(_ context: String) -> String {
+        SHA256.hash(data: Data(context.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     func sql(_ sql: String, _ values: [String] = []) throws {

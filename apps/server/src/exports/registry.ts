@@ -49,6 +49,7 @@ export const OMIT_REASONS: Readonly<Record<string, string>> = Object.freeze({
   replacement_code: "the server's label replacement link; the event travels in history",
   replacement_reason: 'carried in the label replacement event in history',
   nfc_verified_at: 'NDEF readback verified against the original server and inventory record',
+  imported_label_ref: 'exported as numberedLabel, the same field for new and imported labels',
   uhf_epc: 'the server-wide unique EPC association; portable imports require reassociation',
   checked_by: 'a user of this server',
   logged_by: 'a user of this server',
@@ -60,6 +61,7 @@ export const OMIT_REASONS: Readonly<Record<string, string>> = Object.freeze({
   capture_batch_id: "this server's capture bookkeeping",
   meter_version: "this server's concurrency token",
   state_version: "this server's concurrency token",
+  location_uncertain_since: 'local replay watermark, initialized on import for missing items',
   search_tsv: 'derived: the search index',
   search_names: 'derived: the search index',
   place_path: 'derived: re-made from the place tree',
@@ -128,7 +130,7 @@ export const REGISTRY: readonly EntityDef[] = Object.freeze([
     key: ['id'],
     fields:
       'id:uuid place_id:uuid container_id:uuid type_id:uuid name:text brand_id:uuid model:text serial:text barcode:text colour:text quantity:dec condition:text notes:text aliases:json belongs_to_person_id:uuid purchase_line_id:uuid manual_url:text expires_on:date expiry_lead_days:int lifecycle:text ended_on:date ended_price:dec ended_currency:text ended_to:text ended_notes:text acquired_from:text provenance_notes:text rack_units:dec rack_at:json last_seen_at:ts location_uncertain:bool custom:json archived_custom:json field_status:json review_state:text created_via:text split_from_id:uuid deleted_at:ts created_at:ts updated_at:ts merged_into_id:uuid cover_file_id:uuid capture_review_only:bool',
-    omit: 'location_id created_by place_path search_tsv trash_batch_id row_version change_seq capture_batch_id change_xid meter_version state_version',
+    omit: 'location_id created_by place_path search_tsv trash_batch_id row_version change_seq capture_batch_id change_xid meter_version state_version location_uncertain_since',
     money: ['ended_price'],
     thingRefs: ['x.id'],
   },
@@ -139,7 +141,7 @@ export const REGISTRY: readonly EntityDef[] = Object.freeze([
     key: ['code'],
     fields:
       'code:text thing_id:uuid place_id:uuid state:text is_primary:bool printed_at:ts claimed_at:ts created_at:ts updated_at:ts',
-    omit: 'location_id claimed_by row_version change_seq change_xid superseded_at superseded_by replacement_code replacement_reason nfc_verified_at uhf_epc',
+    omit: 'location_id claimed_by row_version change_seq change_xid superseded_at superseded_by replacement_code replacement_reason nfc_verified_at uhf_epc imported_label_ref',
     thingRefs: ['x.thing_id'],
   },
   {
@@ -664,9 +666,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   label_print_queue: 'personal print work in progress; existing labels travel with their records',
   label_batch_codes: 'print jobs; the codes travel in data/codes.ndjson',
   label_series:
-    "numbered series reserved on this server; their labels' short IDs travel in data/codes.ndjson",
-  label_aliases:
-    "numbered labels' aliases on this server; their short IDs travel in data/codes.ndjson",
+    'series reservations stay on this server; printed references travel in data/codes.ndjson',
+  label_aliases: 'printed aliases and guards travel with their short IDs in data/codes.ndjson',
   location_modules: "the location's modules, in the location row and the manifest",
   memberships: "members travel by name and role in the manifest (Q23); they're invited again",
   purchase_projects: 'project purchase planning stays on this server in this archive version',

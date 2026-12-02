@@ -1,4 +1,10 @@
-import { type ExportEntity, type ImportEntityType, MODULE_IDS, type ModuleId } from '@kept/shared';
+import {
+  type ExportEntity,
+  type ImportEntityType,
+  MODULE_IDS,
+  type ModuleId,
+  parseDeviceLabelReference,
+} from '@kept/shared';
 import type pg from 'pg';
 import { type EntityDef, entityDef, type Field, fieldsOf } from '../../exports/registry.js';
 import { adoptCode, type CodeOutcome, type ImportedCode } from './codes.js';
@@ -565,13 +571,21 @@ async function applyCode(c: ApplyCtx, row: Row): Promise<Applied> {
   const state = row.state === 'blank' || row.state === 'retired' ? row.state : 'assigned';
   const thingId = ref(row.thingId);
   const placeId = thingId ? null : ref(row.placeId);
+  const numbered =
+    typeof row.numberedLabel === 'string' ? parseDeviceLabelReference(row.numberedLabel) : null;
   const imported: ImportedCode = {
     code,
     state: state === 'assigned' && !thingId && !placeId ? 'retired' : state,
     thingId,
     placeId,
-    isPrimary: row.isPrimary === true,
+    isPrimary: typeof row.isPrimary === 'boolean' ? row.isPrimary : null,
     printedAt: typeof row.printedAt === 'string' ? row.printedAt : null,
+    claimedAt: typeof row.claimedAt === 'string' ? row.claimedAt : null,
+    numberedLabel: numbered
+      ? numbered.guard
+        ? `${numbered.code}-${numbered.guard}`
+        : numbered.code
+      : null,
   };
   const outcome = await adoptCode(c.client, c.runId, c.locationId, imported);
   if (outcome === 'dropped') return { status: 'skipped', reason: 'code_taken' };

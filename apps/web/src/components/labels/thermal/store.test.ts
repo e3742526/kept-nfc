@@ -148,6 +148,22 @@ describe('lasting thermal manifests', () => {
     store.close();
   });
 
+  it('counts overlapping ranges once and keeps copy counts separate when confirming a batch', async () => {
+    const store = new PrintStore({ indexedDB: new IDBFactory(), IDBKeyRange });
+    const job = await createPrintManifest(store, input, 3);
+    const completed = (from: number, to: number, copies: number) =>
+      recordPrint(store, job.id, 'printer-completed', 'B1 Pro', { from, to, copies, total: 3 });
+
+    await completed(1, 2, 2);
+    await completed(2, 2, 2);
+    await completed(3, 3, 1);
+    expect((await store.jobs.get(job.id))?.confirmedAt).toBeUndefined();
+
+    await completed(3, 3, 2);
+    expect((await store.jobs.get(job.id))?.confirmedAt).toBeTruthy();
+    store.close();
+  });
+
   it('retains a pending reservation on server downtime and rejects a changed batch specification', async () => {
     const store = new PrintStore({ indexedDB: new IDBFactory(), IDBKeyRange });
     const job = await createPrintManifest(store, input, 1);
