@@ -272,26 +272,26 @@ describe('POST /api/v1/captures', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('requires two distinct photos for a Lost and Found capture and saves it without a label', async () => {
+  it('accepts one photo for a Lost and Found capture and saves it without a label', async () => {
     const typeId = await builtinType(db, LOST_AND_FOUND_TYPE_KEY);
-    const [front, back] = await Promise.all([up(ibrahim, home), up(ibrahim, home)]);
+    const front = await up(ibrahim, home);
     const note = 'Found at Under the couch\nKept at Hall drawer';
-    const draft = body(home, { typeId, name: 'Unidentified item', note });
+    const draft = body(home, { typeId, name: 'Spring clip', note });
 
-    for (const files of [[photo(front)], [photo(front), photo(front)]]) {
+    for (const files of [[], [photo(front), photo(front)]]) {
       const refused = await capture(ibrahim, { ...draft, files });
       expect(refused.statusCode, refused.body).toBe(400);
       expect(await thingRow(draft.id as string)).toBeUndefined();
     }
 
-    const saved = ok(await capture(ibrahim, { ...draft, files: [photo(front), photo(back)] }), 201);
-    expect(saved.thing).toMatchObject({ name: 'Unidentified item', labelPrinted: false });
+    const saved = ok(await capture(ibrahim, { ...draft, files: [photo(front)] }), 201);
+    expect(saved.thing).toMatchObject({ name: 'Spring clip', labelPrinted: false });
     const detail = ok(await call(t, `/api/v1/things/${draft.id}`, { as: ibrahim }));
     expect(detail).toMatchObject({
       type: { id: typeId, builtinKey: LOST_AND_FOUND_TYPE_KEY },
       notes: note,
       barcode: null,
-      photos: [{ file: { id: front } }, { file: { id: back } }],
+      photos: [{ file: { id: front } }],
     });
   });
 

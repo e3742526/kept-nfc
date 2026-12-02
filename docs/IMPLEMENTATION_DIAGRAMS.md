@@ -70,8 +70,8 @@ flowchart TD
     destination --> draft["Enter details or review photo suggestions"]
     shortcut["Add here or recent container +"] -->|"Destination already selected"| draft
     draft --> save["Save capture and any originals to the iPhone outbox"]
-    found["Lost and Found"] --> angles["Take two photos from different angles"]
-    angles --> foundDetails["Optionally describe the item and where it was found or kept"]
+    found["Lost and Found"] --> foundPhoto["Take or choose at least one photo"]
+    foundPhoto --> foundDetails["Describe the item and enter where it was found and where it is kept"]
     foundDetails --> save
     save --> ready{"Ready to sync?"}
     ready -->|"Offline or blocked"| pending["Keep the capture on device"]

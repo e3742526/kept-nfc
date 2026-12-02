@@ -198,8 +198,10 @@ pnpm exec vitest run --project @kept/server apps/server/test/portability/round-t
 
 ## Search stored photographs
 
-In the iPhone Search or Browse screen, tap **Find in photos** to use a description.
-Tap **Search with a photo** to take a new picture or choose one from the library.
+On iPhone, tap **Search by description** in Missing items, Browse or Search.
+Enter what the item looks like, then tap **Find in photos**. You can search from
+the description alone. To search with a reference image, use **Choose a reference
+image** and select a photo, drawing or screenshot from Photos or Files.
 Open a result to inspect the original and verify its current recorded path. Use the
 bin's existing **Find** action for supported NFC tags. Search keeps no inventory photo
 or offline draft. Ordinary cached search remains available when the phone is offline.

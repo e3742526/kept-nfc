@@ -1967,7 +1967,7 @@ export function Inventory({
             <Button
               variant="secondary"
               className="kept-search-action"
-              aria-label={t`Search with a photo`}
+              aria-label={t`Search with an image`}
               aria-describedby={online ? undefined : 'kept-home-photo-search-offline'}
               isDisabled={!online}
               onPress={() => openPhotoSearch('photo')}

@@ -138,12 +138,14 @@ function barcodeInk(page: DotPage, barcode: string, box: PrintRect, dpi: number)
 
 function drawWriteInRules(page: DotPage, box: PrintRect, dpi: number, requested: number) {
   if (box.w < mmToDots(7, dpi)) return;
-  const rows = Math.min(requested, Math.floor(box.h / mmToDots(4, dpi)));
+  // Leave space to write below the last rule, inside the calibrated print area.
+  const writingHeight = box.h - mmToDots(2, dpi);
+  const rows = Math.min(requested, Math.floor(writingHeight / mmToDots(4, dpi)));
   const stroke = Math.max(1, mmToDots(0.15, dpi));
   for (let row = 1; row <= rows; row++) {
     page.ink.push({
       x: box.x,
-      y: box.y + Math.floor((row * box.h) / rows) - stroke,
+      y: box.y + Math.floor((row * writingHeight) / rows) - stroke,
       w: box.w,
       h: stroke,
     });

@@ -3,6 +3,7 @@ import {
   labelStock,
   MICRO_THERMAL_STOCK,
   type PrinterProfile,
+  readLength,
   type StockCalibration,
   stockCalibration,
   supportsDrawerTemplate,
@@ -12,11 +13,14 @@ import {
   type WorkshopIcon,
 } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { ReactNode } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import { Checkbox } from 'react-aria-components';
 import { Button } from '@/components/ui/button';
 import { Select, SelectItem } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
+import { useTypedNumber } from '@/components/ui/typed-number';
+import { useFormat } from '@/lib/format';
 import { useStockText } from '../stock-picker';
 import type { ThermalOptions } from './document';
 import { NIIMBOT_STOCKS } from './niimbot';
@@ -74,8 +78,78 @@ export function PrintNumber({
   );
 }
 
+function handwritingLimit(stock: string, temporary: boolean) {
+  return stock === MICRO_THERMAL_STOCK ? 1 : stock === COMPACT_THERMAL_STOCK && !temporary ? 2 : 6;
+}
+
+export function HandwritingLines({
+  stock,
+  temporary,
+  value,
+  change,
+}: {
+  stock: string;
+  temporary: boolean;
+  value: number;
+  change: (value: number) => void;
+}) {
+  const { t, i18n } = useLingui();
+  const { num } = useFormat();
+  const max = handwritingLimit(stock, temporary);
+  const [invalid, setInvalid] = useState(false);
+  const clamp = (value: number) => Math.max(0, Math.min(max, value));
+  const field = useTypedNumber({
+    value: clamp(value),
+    show: num,
+    read: (text) => readLength(text, i18n.locale, null, { whole: true }),
+    onCommit: (next) => {
+      setInvalid(next === false);
+      if (next !== false) change(clamp(next ?? 0));
+    },
+    step: (from, direction) => {
+      const next = clamp((from ?? 0) + direction);
+      return next === from ? null : next;
+    },
+  });
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2">
+      <TextField
+        label={t`Handwriting lines`}
+        value={field.text}
+        onChange={field.onChange}
+        isInvalid={invalid}
+        errorMessage={invalid ? t`Enter a whole number.` : undefined}
+        inputProps={{ inputMode: 'numeric', onBlur: field.onBlur, onKeyDown: field.onKeyDown }}
+      />
+      <Button
+        variant="secondary"
+        size="icon"
+        className="mt-4"
+        aria-label={t`Increase handwriting lines`}
+        preventFocusOnPress
+        isDisabled={!field.canStep(1)}
+        onPress={() => field.stepBy(1)}
+      >
+        <ChevronUp aria-hidden />
+      </Button>
+      <Button
+        variant="secondary"
+        size="icon"
+        className="mt-4"
+        aria-label={t`Decrease handwriting lines`}
+        preventFocusOnPress
+        isDisabled={!field.canStep(-1)}
+        onPress={() => field.stepBy(-1)}
+      >
+        <ChevronDown aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
 export function ThermalSettings({
   printerSettings,
+  labelMode,
   simple = false,
   temporary = false,
   advanced,
@@ -97,6 +171,7 @@ export function ThermalSettings({
   nativeOutput,
 }: {
   printerSettings?: ReactNode;
+  labelMode?: ReactNode;
   simple?: boolean;
   temporary?: boolean;
   advanced?: ReactNode;
@@ -126,7 +201,8 @@ export function ThermalSettings({
   const micro = stock === MICRO_THERMAL_STOCK;
   const supportsDrawer = supportsDrawerTemplate(stock);
   const drawer = supportsDrawer && options.template === 'drawer';
-  const maxLines = micro ? 1 : compact && !temporary ? 2 : 6;
+  const maxLines = handwritingLimit(stock, temporary);
+  const editsLabel = mode === 'editor' || simple;
   const defaults = stockCalibration(stock);
   const calibration = profile.calibration[stock] ?? defaults;
   const setCalibration = (key: keyof StockCalibration, value: number | undefined) =>
@@ -204,9 +280,9 @@ export function ThermalSettings({
         options={options}
         record={templateRecord}
         nativeOutput={nativeOutput}
-        {...(mode === 'editor' ? { onSelect: setOptions } : {})}
+        {...(editsLabel ? { onSelect: setOptions } : {})}
       />
-      {mode === 'editor' && supportsDrawer && (
+      {editsLabel && supportsDrawer && (
         <div className="grid gap-3 sm:grid-cols-2">
           {!simple && templateChoice}{' '}
           {drawer && (
@@ -244,7 +320,7 @@ export function ThermalSettings({
           )}
         </div>
       )}
-      {mode === 'editor' && (compact || micro || drawer) && (
+      {editsLabel && (compact || micro || drawer) && (
         <div className="grid gap-3 sm:grid-cols-2">
           {!simple && !drawer && variantChoice}
           <Choices
@@ -258,7 +334,7 @@ export function ThermalSettings({
           />
         </div>
       )}
-      {mode === 'editor' && (
+      {editsLabel && (
         <details className="rounded-lg border border-line p-3">
           <summary className="cursor-pointer font-semibold">
             <Trans>Label layout</Trans>
@@ -318,7 +394,7 @@ export function ThermalSettings({
     <div className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid content-start gap-2">
-          {simple ? (
+          {simple && mode === 'editor' ? (
             <span className="font-semibold">
               <bdi>{profile.name}</bdi>
             </span>
@@ -336,7 +412,7 @@ export function ThermalSettings({
           {printerSettings}
         </div>
         <Choices
-          label={t`Physical stock`}
+          label={simple && mode === 'printer' ? t`Label size` : t`Physical stock`}
           value={stock}
           items={availableStocks.map((item) => ({
             id: item.key,
@@ -349,6 +425,7 @@ export function ThermalSettings({
           }))}
           change={setStock}
         />
+        {labelMode}
         {stock === 'thermal_4x6in' && !niimbot && (
           <Choices label={t`Label layout`} value={layout} items={layoutItems} change={setLayout} />
         )}
@@ -362,7 +439,7 @@ export function ThermalSettings({
             <Trans>More label options</Trans>
           </summary>
           <div className="mt-3 grid gap-3">
-            {handwritingControl}
+            {mode === 'editor' && handwritingControl}
             {editorOptions}
             {advanced}
           </div>

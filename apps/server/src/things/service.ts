@@ -357,7 +357,7 @@ export async function insertThing(
     extras.capturePhotoCount !== undefined &&
     extras.capturePhotoCount < LOST_AND_FOUND_MIN_PHOTOS
   ) {
-    throw invalid('A Lost and Found capture needs two different photos.');
+    throw invalid('A Lost and Found capture needs at least one photo.');
   }
   const caps = await typeCapabilities(client, typeId);
   const fields = await resolvedFields(client, typeId);

@@ -78,8 +78,37 @@ describe('native photo search', () => {
   it('does not contact the encoder offline', () => {
     const { adapter } = setup('photo', false);
     expect(screen.getByText('Photo search needs a connection.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'Describe what you are looking for' }),
+    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Find in photos' })).toBeDisabled();
     expect(adapter.status).not.toHaveBeenCalled();
     expect(adapter.upload).not.toHaveBeenCalled();
+  });
+
+  it('uses a reference screenshot as a separate image query and keeps the description', async () => {
+    const { adapter, container } = setup('photo');
+    await screen.findByRole('button', { name: 'Choose a reference image' });
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]:not([capture])');
+    if (!picker) throw new Error('Reference image picker was missing');
+    const image = new File(['fixture'], 'manual-drawing.png', { type: 'image/png' });
+    await userEvent.upload(picker, image);
+    expect(await screen.findByText(/No close photo match/)).toBeInTheDocument();
+    expect(adapter.upload).toHaveBeenCalledWith(
+      connection,
+      image,
+      locationId,
+      expect.any(AbortSignal),
+    );
+    expect(adapter.search).toHaveBeenCalledExactlyOnceWith(connection, {
+      inputId: uploaded.inputId,
+      locationIds: [locationId],
+      limit: 8,
+    });
+    expect(adapter.cancel).toHaveBeenCalledWith(connection, uploaded.inputId);
+    expect(screen.getByRole('textbox', { name: 'Describe what you are looking for' })).toHaveValue(
+      'red electrical connector',
+    );
   });
 
   it('distinguishes an incompatible response from an empty index', async () => {
@@ -103,7 +132,7 @@ describe('native photo search', () => {
           completeUpload = resolve;
         }),
     );
-    await screen.findByRole('button', { name: 'Choose a photo' });
+    await screen.findByRole('button', { name: 'Choose a reference image' });
     const picker = container.querySelector('input[type="file"]:not([capture])');
     if (!picker) throw new Error('Photo picker was missing');
     const image = new File(['fixture'], 'independent.heic', { type: 'image/heic' });

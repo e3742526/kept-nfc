@@ -56,9 +56,10 @@ In SheepKeep, open **More → Settings → Printer settings**, then tap **Find n
 Select your B1 Pro to verify the model and save it as the default for thermal printing.
 Use the same screen to check the printer’s status, switch to a saved B1 Pro, or forget it.
 
-In the thermal label editor, check **Printer profile** and choose the stock that matches the
-loaded roll. The **Printer settings** shortcut opens the same setup without closing your draft.
-Save changes to stock and calibration in **Save printer profile**. B1 Pro uses one label per
+From **Print label sheets**, open **Select printer** to choose the printer, label size, label mode
+and inventory location. Match the label size to the loaded roll. Adjust **Handwriting lines**
+below the preview by typing a count or tapping the arrows. Save changes to stock and calibration
+in **Save printer profile**. B1 Pro uses one label per
 sticker. Set a page range when a job has more than one page, and use **Copies per label** to
 repeat the selected labels. While a job runs, the screen shows how many labels the printer
 reports as printed. Choose **System print dialog** in the printer profile picker to use
@@ -166,8 +167,9 @@ A series collision goes into review. Remove any stickers printed from that batch
 record of the collision and issue a fresh batch. The typed aliases may match another
 reservation. The QR includes the batch guard so its resolution fails safely.
 
-Use **Device batch history** or **Recent batches** to reprint existing identifiers. To switch
-sizes, choose the destination stock and use **Reprint on selected stock** for a device batch.
+On iPhone, expand **Print history** or **Device batch history** to reprint existing identifiers.
+On the web, use **Recent batches** or **Device batch history**. To switch sizes, choose the
+destination stock and use **Reprint on selected stock** for a device batch.
 For a server batch, choose the stock in its reprint editor. The original identifiers and QR
 payloads are reused when changing physical stock. After a partial
 print, reprint the missing pages via the system dialog's page range. Confirm only after you have
