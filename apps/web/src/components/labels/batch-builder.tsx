@@ -47,6 +47,7 @@ import { useFormat } from '@/lib/format';
 import { labelsTooLong, useLabelMeasure } from './fit';
 import { LabelCell } from './label-cell';
 import { perPage } from './layout';
+import { type LabelPrefix, LabelPrefixPicker } from './prefix-picker';
 import { useQrEncoder } from './qr';
 import { blankSample, StartCellPicker } from './start-cell';
 import { rememberedStock, StockPicker, useStockText } from './stock-picker';
@@ -142,7 +143,7 @@ export function BatchBuilder({
   const blank = source.kind === 'blank';
   // A blank sheet's labels: short IDs, or a numbered series (`BIN-A09Z-0001`, labels/series.ts).
   const [numbering, setNumbering] = useState<'codes' | 'series'>('codes');
-  const [prefix, setPrefix] = useState<string>(DEVICE_LABEL_PREFIXES[0]);
+  const [prefix, setPrefix] = useState<LabelPrefix>(DEVICE_LABEL_PREFIXES[0]);
   const series = blank && numbering === 'series';
   const summary = useLabelSummary(location.id);
   const unclaimed = summary.data?.blankUnclaimed ?? 0;
@@ -477,8 +478,8 @@ function SeriesChoice({
 }: {
   numbering: 'codes' | 'series';
   onNumbering: (n: 'codes' | 'series') => void;
-  prefix: string;
-  onPrefix: (p: string) => void;
+  prefix: LabelPrefix;
+  onPrefix: (p: LabelPrefix) => void;
 }) {
   const { t } = useLingui();
   const example = isolate(`${prefix}-A09Z-0001`);
@@ -499,13 +500,7 @@ function SeriesChoice({
         }
       />
       {numbering === 'series' ? (
-        <Segmented<string>
-          label={t`Purpose`}
-          value={prefix}
-          onChange={onPrefix}
-          oneRow
-          options={DEVICE_LABEL_PREFIXES.map((p) => ({ id: p, label: p }))}
-        />
+        <LabelPrefixPicker label={t`Purpose`} value={prefix} change={onPrefix} />
       ) : null}
     </section>
   );

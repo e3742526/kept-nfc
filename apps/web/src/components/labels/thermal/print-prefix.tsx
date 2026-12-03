@@ -2,35 +2,7 @@ import { DEVICE_LABEL_PREFIXES } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Choices } from './settings';
-
-export type PrintPrefix = (typeof DEVICE_LABEL_PREFIXES)[number];
-
-const choices = DEVICE_LABEL_PREFIXES.map((id) => ({ id, name: id }));
-
-export function PrintPrefixPicker({
-  value,
-  change,
-  disabled = false,
-  description,
-}: {
-  value: PrintPrefix | null;
-  change: (value: PrintPrefix) => void;
-  disabled?: boolean;
-  description?: string;
-}) {
-  const { t } = useLingui();
-  return (
-    <Choices
-      label={t`Printed prefix`}
-      value={value}
-      items={choices}
-      change={change}
-      disabled={disabled}
-      description={description}
-    />
-  );
-}
+import { type LabelPrefix, LabelPrefixPicker } from '../prefix-picker';
 
 export function PrintPrefixEditor({
   prefix,
@@ -39,10 +11,10 @@ export function PrintPrefixEditor({
 }: {
   prefix: string;
   disabled: boolean;
-  onSave: (prefix: PrintPrefix) => void;
+  onSave: (prefix: LabelPrefix) => void;
 }) {
   const { t } = useLingui();
-  const [choice, setChoice] = useState<PrintPrefix>();
+  const [choice, setChoice] = useState<LabelPrefix>();
   const value = choice ?? DEVICE_LABEL_PREFIXES.find((allowed) => allowed === prefix) ?? null;
   return (
     <details className="text-small">
@@ -50,7 +22,8 @@ export function PrintPrefixEditor({
         <Trans>Change printed prefix</Trans>
       </summary>
       <div className="grid gap-2">
-        <PrintPrefixPicker
+        <LabelPrefixPicker
+          label={t`Printed prefix`}
           value={value}
           change={setChoice}
           disabled={disabled}

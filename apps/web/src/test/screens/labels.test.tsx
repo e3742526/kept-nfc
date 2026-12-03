@@ -154,6 +154,17 @@ describe('the batch builder', () => {
     expect(screen.getByText('Each label: QR code and short ID')).toBeInTheDocument();
   });
 
+  it('offers named purposes and uses the selected prefix on a numbered sheet', async () => {
+    const { user } = await renderApp(`/labels?loc=${IDS.home}&blank=24`);
+    await user.click(await screen.findByRole('radio', { name: 'Numbered' }));
+    const purpose = screen.getByRole('button', { name: /Purpose$/ });
+    expect(purpose).toHaveTextContent('BIN — Bin');
+    await user.click(purpose);
+    await user.click(await screen.findByRole('option', { name: 'DRW — Drawer' }));
+    expect(purpose).toHaveTextContent('DRW — Drawer');
+    expect(screen.getByText(/Each label reads like.*DRW-A09Z-0001/)).toBeInTheDocument();
+  });
+
   it('a roll has no start cell, and a blank sheet counts its labels', async () => {
     const { user } = await renderApp(`/labels?loc=${IDS.home}&blank=24`);
     expect(await findHeading('Print labels')).toBeInTheDocument();

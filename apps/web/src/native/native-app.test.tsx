@@ -1603,7 +1603,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(previewSvg()).toHaveAttribute('viewBox', '0 0 600 300');
     expect(previewSvg()?.getAttribute('viewBox')).not.toBe(initialGeometry);
     const prefix = screen.getByRole('button', { name: /Printed prefix$/ });
-    expect(prefix).toHaveTextContent('TMP');
+    expect(prefix).toHaveTextContent('TMP — Temporary');
     expect(screen.queryByRole('textbox', { name: 'Printed prefix' })).not.toBeInTheDocument();
     await user.click(prefix);
     const prefixChoices = await screen.findByRole('listbox');
@@ -1611,9 +1611,18 @@ describe('KeptPhone mobile workflows', () => {
       within(prefixChoices)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['BIN', 'ITM', 'LOC', 'SHF', 'TMP', 'GEN']);
-    await user.click(within(prefixChoices).getByRole('option', { name: 'BIN' }));
-    expect(previewSvg()).toHaveTextContent('BIN-A09Z-0001');
+    ).toEqual([
+      'BIN — Bin',
+      'ITM — Item',
+      'LOC — Location',
+      'SHF — Shelf',
+      'CAB — Cabinet',
+      'DRW — Drawer',
+      'TMP — Temporary',
+      'GEN — General',
+    ]);
+    await user.click(within(prefixChoices).getByRole('option', { name: 'CAB — Cabinet' }));
+    expect(previewSvg()).toHaveTextContent('CAB-A09Z-0001');
     const copies = screen.getByRole('spinbutton', { name: 'Copies per label' });
     const series = screen.getByRole('spinbutton', { name: 'Labels in series' });
     expect(copies.compareDocumentPosition(series) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1636,7 +1645,7 @@ describe('KeptPhone mobile workflows', () => {
             expect.objectContaining({
               text: expect.arrayContaining([
                 expect.objectContaining({
-                  value: expect.stringMatching(new RegExp(`^BIN-.+-000${sequence}$`)),
+                  value: expect.stringMatching(new RegExp(`^CAB-.+-000${sequence}$`)),
                 }),
               ]),
             }),
@@ -1656,7 +1665,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(history.closest('details')).not.toHaveAttribute('open');
     expect(screen.getAllByText('Print history', { selector: 'summary' })).toHaveLength(1);
     await user.click(history);
-    const row = within(history.parentElement as HTMLElement).getByText(/^BIN-.+-0001/);
+    const row = within(history.parentElement as HTMLElement).getByText(/^CAB-.+-0001/);
     expect(row.closest('summary')).toHaveTextContent(device.name);
     await user.click(row);
     await user.click(screen.getByText('Change printed prefix', { selector: 'summary' }));
@@ -1664,9 +1673,9 @@ describe('KeptPhone mobile workflows', () => {
       name: /Printed prefix$/,
     });
     await user.click(rename);
-    await user.click(await screen.findByRole('option', { name: 'SHF' }));
+    await user.click(await screen.findByRole('option', { name: 'DRW — Drawer' }));
     await user.click(screen.getByRole('button', { name: 'Save prefix' }));
-    await screen.findByText(/^SHF-.+-0001/);
+    await screen.findByText(/^DRW-.+-0001/);
     await user.click(screen.getByRole('button', { name: 'Open batch for reprint' }));
     const prepared = await screen.findByRole('region', { name: 'Prepared print job' });
     await user.click(within(prepared).getByRole('button', { name: 'Print on B1 Pro' }));
@@ -1676,7 +1685,7 @@ describe('KeptPhone mobile workflows', () => {
       pages: expect.arrayContaining([
         expect.objectContaining({
           text: expect.arrayContaining([
-            expect.objectContaining({ value: expect.stringMatching(/^SHF-.+-0001$/) }),
+            expect.objectContaining({ value: expect.stringMatching(/^DRW-.+-0001$/) }),
           ]),
         }),
       ]),
@@ -1687,7 +1696,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(await screen.findByRole('option', { name: /40 × 30 mm/ }));
     const resized = within(prepared).getByRole('img', { name: 'Thermal label preview' });
     expect(resized.querySelector('svg')).toHaveAttribute('viewBox', '0 0 472 354');
-    expect(resized).toHaveTextContent(/^SHF-/);
+    expect(resized).toHaveTextContent(/^DRW-/);
     expect(print).toHaveBeenCalledTimes(3);
     const selectPrinter = within(prepared).getByRole('button', { name: 'Select printer' });
     await waitFor(() => expect(selectPrinter).toBeEnabled());

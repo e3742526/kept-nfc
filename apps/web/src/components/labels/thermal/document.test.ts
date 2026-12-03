@@ -190,6 +190,9 @@ describe('thermal vector pages', () => {
 
   it('infers a workshop icon from a numbered prefix, category, or contents', () => {
     expect(suggestWorkshopIcon('HEX-A09Z-0001', 'Driver bits')).toBe('HEX');
+    expect(suggestWorkshopIcon('CAB-A09Z-0001', 'Cabinet', 'Hex bits')).toBe('HEX');
+    expect(suggestWorkshopIcon('CAB-A09Z-0001', 'Cabinet')).toBe('MSC');
+    expect(suggestWorkshopIcon('CAB-A09Z-0001', 'Cables')).toBe('CAB');
     expect(suggestWorkshopIcon('XKXJQ4', 'Drill bits')).toBe('DRL');
     expect(suggestWorkshopIcon('XKXJQ4', '', 'Rotary cutoff wheels')).toBe('ROT');
     expect(suggestWorkshopIcon('XKXJQ4', '', 'Washers and bolts')).toBe('WSH');

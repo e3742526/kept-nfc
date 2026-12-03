@@ -24,6 +24,7 @@ import { useConfirm } from '@/components/ui/confirm';
 import { Dialog, DialogTrigger, Modal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
 import { useOnline } from '@/lib/online';
+import { type LabelPrefix, LabelPrefixPicker } from '../prefix-picker';
 import { useQrEncoder } from '../qr';
 import type { PrintApi } from './api';
 import {
@@ -57,7 +58,7 @@ import {
 } from './output';
 import { thermalPdf } from './pdf';
 import { PrintHistory, RegistrationStatus, usePrintReceipts } from './print-history';
-import { type PrintPrefix, PrintPrefixEditor, PrintPrefixPicker } from './print-prefix';
+import { PrintPrefixEditor } from './print-prefix';
 import {
   Choices,
   HandwritingLines,
@@ -186,7 +187,7 @@ export function ThermalStudio({
   );
   const [temporaryHandwriting, setTemporaryHandwriting] = useState(4);
   const [mode, setMode] = useState<'temporary' | 'category'>('temporary');
-  const [chosenPrefix, setChosenPrefix] = useState<PrintPrefix>();
+  const [chosenPrefix, setChosenPrefix] = useState<LabelPrefix>();
   const [count, setCount] = useState(source.blankCount ?? 1);
   const [category, setCategory] = useState(batch?.thermal?.category ?? '');
   const [contents, setContents] = useState(batch?.thermal?.contents ?? '');
@@ -747,7 +748,7 @@ export function ThermalStudio({
     return { ...prepared, previousAttempt };
   }
 
-  async function changeJobPrefix(job: PrintManifest, prefix: PrintPrefix) {
+  async function changeJobPrefix(job: PrintManifest, prefix: LabelPrefix) {
     const changed = await printStore.jobs.update(job.id, { printedPrefix: prefix });
     if (!changed) throw new Error('Print job is missing');
     setJobs((old) =>
@@ -756,7 +757,7 @@ export function ThermalStudio({
     setSelected((old) => (old?.kind === 'local' && old.job.id === job.id ? null : old));
   }
 
-  async function changeBatchPrefix(batch: LabelBatch, prefix: PrintPrefix) {
+  async function changeBatchPrefix(batch: LabelBatch, prefix: LabelPrefix) {
     await updatePrintReceipt(printStore, owner, `batch:${batch.id}`, { printedPrefix: prefix });
     setSelected((old) => (old?.kind === 'server' && old.batch.id === batch.id ? null : old));
   }
@@ -1004,7 +1005,12 @@ export function ThermalStudio({
     <p className="m-0 text-small text-ink-2 sm:col-span-2">{t`Total labels: ${copies * count}`}</p>
   );
   const prefixField = newNumbered && (
-    <PrintPrefixPicker value={printedPrefix} change={setChosenPrefix} disabled={busy} />
+    <LabelPrefixPicker
+      label={t`Printed prefix`}
+      value={printedPrefix}
+      change={setChosenPrefix}
+      disabled={busy}
+    />
   );
   const changeStock = (value: string) => renderOnStock(profile, value);
   const sizePicker = (value: string) => (

@@ -43,7 +43,8 @@ export function suggestWorkshopIcon(
     .replace(/[\p{Pd}_]+/gu, ' ');
   return (
     WORKSHOP_ICON_CODES.find((key) => key === category) ??
-    WORKSHOP_ICON_CODES.find((key) => key === prefix) ??
+    // A Cabinet label's CAB prefix carries no information about its contents.
+    WORKSHOP_ICON_CODES.find((key) => key === prefix && key !== 'CAB') ??
     rules.find(([, matches]) => matches.test(description))?.[0] ??
     'MSC'
   );

@@ -2177,6 +2177,10 @@ msgstr "{place} asks everyone for two-factor. They can join now; {place} stays h
 msgid "{places, plural, one {# place} other {# places}}"
 msgstr "{places, plural, one {# place} other {# places}}"
 
+#: src/components/labels/prefix-picker.tsx
+msgid "{prefix} — {purpose}"
+msgstr "{prefix} — {purpose}"
+
 #: src/components/fuel/fuel-tab.tsx
 msgid "{price} per {unit}"
 msgstr "{price} per {unit}"
@@ -6015,6 +6019,10 @@ msgstr "Bike"
 msgid "Bill of materials"
 msgstr "Bill of materials"
 
+#: src/components/labels/prefix-picker.tsx
+msgid "Bin"
+msgstr "Bin"
+
 #: src/native/visual-search.tsx
 msgid "Bin photo"
 msgstr "Bin photo"
@@ -6490,6 +6498,10 @@ msgstr "by when"
 #: src/components/sharelinks/shared-view.tsx
 msgid "by where"
 msgstr "by where"
+
+#: src/components/labels/prefix-picker.tsx
+msgid "Cabinet"
+msgstr "Cabinet"
 
 #: src/components/labels/thermal/workshop-photo.tsx
 #: src/routes/gallery.tsx
@@ -10919,6 +10931,7 @@ msgstr "Draw rooms and add a floor. Drag a room to move it, with everything in i
 msgid "Draw rooms yourself"
 msgstr "Draw rooms yourself"
 
+#: src/components/labels/prefix-picker.tsx
 #: src/components/places/labels.ts
 msgid "Drawer"
 msgstr "Drawer"
@@ -13381,6 +13394,7 @@ msgstr "Gave up"
 msgid "Gear with no height sits beside the rails."
 msgstr "Gear with no height sits beside the rails."
 
+#: src/components/labels/prefix-picker.tsx
 #: src/components/location-settings.tsx
 #: src/routes/_app/settings.location.$id.general.tsx
 msgid "General"
@@ -15263,6 +15277,7 @@ msgid "It's right"
 msgstr "It's right"
 
 #: src/components/import/homebox-choices.tsx
+#: src/components/labels/prefix-picker.tsx
 #: src/native/photo-review.tsx
 #: src/native/record-history.tsx
 msgid "Item"
@@ -16995,6 +17010,7 @@ msgstr "Loans with {name} that ended"
 #: src/components/incidents/incident-screen.tsx
 #: src/components/incidents/incident-sheet.tsx
 #: src/components/incidents/incidents-screen.tsx
+#: src/components/labels/prefix-picker.tsx
 #: src/components/moving/moves-screen.tsx
 #: src/components/notifications/centre.tsx
 #: src/components/purchase-lists/screen.tsx
@@ -28332,6 +28348,7 @@ msgstr "Sheet {n} of {total}"
 msgid "Sheet preview"
 msgstr "Sheet preview"
 
+#: src/components/labels/prefix-picker.tsx
 #: src/components/places/labels.ts
 msgid "Shelf"
 msgstr "Shelf"
@@ -30093,6 +30110,7 @@ msgstr "Templates"
 msgid "Templates for"
 msgstr "Templates for"
 
+#: src/components/labels/prefix-picker.tsx
 #: src/components/labels/thermal/record-templates.tsx
 msgid "Temporary"
 msgstr "Temporary"
@@ -36005,6 +36023,7 @@ msgid "PDF share"
 msgstr "PDF share"
 
 #: src/components/labels/thermal/print-prefix.tsx
+#: src/components/labels/thermal/studio.tsx
 msgid "Printed prefix"
 msgstr "Printed prefix"
 
