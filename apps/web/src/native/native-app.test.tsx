@@ -1810,7 +1810,11 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openAddFromHome(user);
-    const button = await screen.findByRole('button', { name: 'Save and queue QR label' });
+    const button = await screen.findByRole('button', { name: 'Queue Label Print' });
+    const print = screen.getByRole('button', { name: 'Print Label' });
+    const details = screen.getByText('Details', { selector: 'summary span' });
+    expect(print.parentElement).toBe(button.parentElement);
+    expect(print.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button).toBeDisabled();
     await user.type(screen.getByLabelText('Description'), 'Work gloves');
     await user.click(button);
@@ -1873,7 +1877,7 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await openAddFromHome(user);
     await user.type(await screen.findByLabelText('Description'), 'Safety glasses');
-    await user.click(await screen.findByRole('button', { name: 'Save and print QR label now' }));
+    await user.click(await screen.findByRole('button', { name: 'Print Label' }));
     expect(await screen.findByRole('heading', { name: 'Print QR label now' })).toBeVisible();
     const prepare = await screen.findByRole('button', { name: 'Prepare labels' });
     await waitFor(() => expect(prepare).toBeEnabled());

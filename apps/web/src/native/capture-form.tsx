@@ -1579,6 +1579,39 @@ export function CaptureForm({
             )}
           </div>
         )}
+        {isItem && canLabel && (
+          <section className="grid gap-2" aria-label={t`Item labels`}>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                isDisabled={!canSave || busy || labelBusy || !online}
+                onPress={() => void save('queue')}
+              >
+                <ListPlus size={16} className="shrink-0" aria-hidden />
+                <span>
+                  <Trans>Queue Label Print</Trans>
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                isDisabled={!canSave || busy || labelBusy || !online}
+                onPress={() => void save('print')}
+              >
+                <Printer size={16} className="shrink-0" aria-hidden />
+                <span>
+                  <Trans>Print Label</Trans>
+                </span>
+              </Button>
+            </div>
+            {!online && (
+              <p className="m-0 text-small text-ink-2">
+                <Trans>Connect to queue or print a QR label.</Trans>
+              </p>
+            )}
+          </section>
+        )}
         {isItem && (
           <details
             className="kept-details"
@@ -1731,36 +1764,7 @@ export function CaptureForm({
             </div>
           </details>
         )}
-        {isItem && canLabel && (
-          <section className="grid gap-2" aria-label={t`Item labels`}>
-            {!upcTagDecision && labelPicker}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                isDisabled={!canSave || busy || labelBusy || !online}
-                onPress={() => void save('queue')}
-              >
-                <ListPlus size={16} aria-hidden />
-                <Trans>Save and queue QR label</Trans>
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                isDisabled={!canSave || busy || labelBusy || !online}
-                onPress={() => void save('print')}
-              >
-                <Printer size={16} aria-hidden />
-                <Trans>Save and print QR label now</Trans>
-              </Button>
-            </div>
-            {!online && (
-              <p className="m-0 text-small text-ink-2">
-                <Trans>Connect to queue or print a QR label.</Trans>
-              </p>
-            )}
-          </section>
-        )}
+        {isItem && !upcTagDecision && labelPicker}
         {isItem ? (
           <div className="kept-capture-actions">
             <PhotoTrigger

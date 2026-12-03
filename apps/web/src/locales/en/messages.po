@@ -36140,12 +36140,12 @@ msgid "Retry syncing this item below to continue with its QR label."
 msgstr "Retry syncing this item below to continue with its QR label."
 
 #: src/native/capture-form.tsx
-msgid "Save and print QR label now"
-msgstr "Save and print QR label now"
+msgid "Print Label"
+msgstr "Print Label"
 
 #: src/native/capture-form.tsx
-msgid "Save and queue QR label"
-msgstr "Save and queue QR label"
+msgid "Queue Label Print"
+msgstr "Queue Label Print"
 
 #: src/native/capture-ai.tsx
 msgid "Saved model (unavailable)"
