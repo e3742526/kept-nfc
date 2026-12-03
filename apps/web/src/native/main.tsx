@@ -62,7 +62,6 @@ import { NativePlatformProvider, usePlatform } from './adapters';
 import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
 import {
-  type CaptureAIProvider,
   type CompletionState,
   type Connection,
   nativeErrorCode,
@@ -71,6 +70,12 @@ import {
   type TagReading,
 } from './bridge';
 import { browseDefaults } from './browse-filters';
+import {
+  type CaptureAIPreferences,
+  captureAIDefaults,
+  readCaptureAIPreferences,
+  writeCaptureAIPreferences,
+} from './capture-ai-preferences';
 import { addDestination, type Destination, writableLocations } from './destination';
 import { HomeDashboard } from './home';
 import {
@@ -774,7 +779,7 @@ export function Inventory({
   /** A question to send as the assistant opens: the words of a search that found nothing. */
   const [assistantAsk, setAssistantAsk] = useState<string>();
   const [preferredLocationId, setPreferredLocationId] = useState<string>();
-  const [preferredAI, setPreferredAI] = useState<CaptureAIProvider>();
+  const [captureAI, setCaptureAI] = useState(captureAIDefaults);
   const [photoPreferenceLoaded, setPhotoPreferenceLoaded] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
 
@@ -786,12 +791,9 @@ export function Inventory({
         if (active) setPreferredLocationId(location || undefined);
       })
       .catch(() => {});
-    void adapters.outbox
-      .getValue(connection, 'defaultPhotoAI')
-      .then((provider) => {
-        if (!active) return;
-        // The ChatGPT plan unless this iPhone chose another: the server's API key is opt-in.
-        setPreferredAI(provider === 'apple' || provider === 'server' ? provider : 'chatgpt');
+    void readCaptureAIPreferences(adapters.outbox, connection)
+      .then((preferences) => {
+        if (active) setCaptureAI(preferences);
       })
       .catch(() => {})
       .finally(() => {
@@ -812,13 +814,9 @@ export function Inventory({
     }
   }
 
-  async function savePhotoDefault(provider: CaptureAIProvider) {
-    const key = 'defaultPhotoAI';
-    await adapters.outbox.setValue(connection, key, provider);
-    if ((await adapters.outbox.getValue(connection, key)) !== provider) {
-      throw new Error('The device did not retain the photo AI preference');
-    }
-    setPreferredAI(provider);
+  async function saveCaptureAI(preferences: CaptureAIPreferences) {
+    await writeCaptureAIPreferences(adapters.outbox, connection, preferences);
+    setCaptureAI(preferences);
   }
 
   const [browseFilters, setBrowseFilters] = useState(browseDefaults);
@@ -2382,7 +2380,7 @@ export function Inventory({
           completions={completions}
           syncing={working}
           online={online}
-          preferredProvider={preferredAI}
+          aiPreferences={captureAI}
           photoPreferenceLoaded={photoPreferenceLoaded}
           leaveRef={canLeaveCapture}
           onClose={goBack}
@@ -2396,7 +2394,10 @@ export function Inventory({
           onReview={(id) => pushScreen({ kind: 'photoReview', id })}
           onOpen={open}
           onOpenUpc={openUpc}
-          onOpenPrintQueue={openPrintQueue}
+          onOpenPrintQueue={(replaceCapture) => {
+            if (replaceCapture) setScreen({ kind: 'printQueue' });
+            else openPrintQueue();
+          }}
           onAuthError={onSignOut}
         />
       )}
@@ -2696,9 +2697,9 @@ export function Inventory({
           />
           <CaptureAISettings
             connection={connection}
-            preferred={preferredAI}
+            preferences={captureAI}
             preferenceLoaded={photoPreferenceLoaded}
-            onPreferred={savePhotoDefault}
+            onSave={saveCaptureAI}
           />
           {preferenceError && (
             <p role="alert">

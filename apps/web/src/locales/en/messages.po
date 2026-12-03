@@ -8966,10 +8966,6 @@ msgstr "Could not read these photos. Try choosing them again."
 msgid "Could not save settings."
 msgstr "Could not save settings."
 
-#: src/native/capture-ai.tsx
-msgid "Could not save the photo AI default. Try again."
-msgstr "Could not save the photo AI default. Try again."
-
 #: src/components/labels/thermal/studio.tsx
 msgid "Could not save the print result. Check the output before reprinting."
 msgstr "Could not save the print result. Check the output before reprinting."
@@ -22773,10 +22769,6 @@ msgstr "Photo added. It joins the odometer proof strip."
 msgid "Photo added. No inventory or location changes recorded."
 msgstr "Photo added. No inventory or location changes recorded."
 
-#: src/native/capture-ai.tsx
-msgid "Photo AI default saved."
-msgstr "Photo AI default saved."
-
 #: src/native/record.tsx
 msgid "Photo archived."
 msgstr "Photo archived."
@@ -24047,10 +24039,6 @@ msgstr "QR destination"
 #: src/map/card.tsx
 msgid "QR label for {printed}"
 msgstr "QR label for {printed}"
-
-#: src/native/item-label.tsx
-msgid "QR or NFC label"
-msgstr "QR or NFC label"
 
 #: src/components/labels/thermal/settings.tsx
 msgid "QR side on compact labels"
@@ -35782,10 +35770,6 @@ msgstr "Your insurance report is ready"
 msgid "Your iPhone storage is full. Free up space and try again."
 msgstr "Your iPhone storage is full. Free up space and try again."
 
-#: src/native/capture-form.tsx
-msgid "Your item gets a QR code when it syncs. You can print it later."
-msgstr "Your item gets a QR code when it syncs. You can print it later."
-
 #: src/components/ai/settings-page.tsx
 msgid "Your key"
 msgstr "Your key"
@@ -36090,3 +36074,91 @@ msgstr "Remove file"
 
 msgid "Remove filters that require all selected values to share this list."
 msgstr "Remove filters that require all selected values to share this list."
+
+#: src/native/capture-label-output.tsx
+msgid "Adding to print queue…"
+msgstr "Adding to print queue…"
+
+#: src/native/capture-ai.tsx
+msgid "AI assist is unavailable on this device."
+msgstr "AI assist is unavailable on this device."
+
+#: src/native/capture-ai.tsx
+msgid "AI settings saved."
+msgstr "AI settings saved."
+
+#: src/native/item-label.tsx
+msgid "Assign NFC or QR label"
+msgstr "Assign NFC or QR label"
+
+#: src/native/capture-ai.tsx
+msgid "Check your AI provider in AI and photo suggestions settings."
+msgstr "Check your AI provider in AI and photo suggestions settings."
+
+#: src/native/capture-ai.tsx
+msgid "Check your ChatGPT account and model in AI and photo suggestions settings."
+msgstr "Check your ChatGPT account and model in AI and photo suggestions settings."
+
+#: src/native/capture-form.tsx
+msgid "Connect to queue or print a QR label."
+msgstr "Connect to queue or print a QR label."
+
+#: src/native/capture-ai.tsx
+msgid "Connect to use AI assist."
+msgstr "Connect to use AI assist."
+
+#: src/native/capture-ai.tsx
+msgid "Connect your ChatGPT account in AI and photo suggestions settings."
+msgstr "Connect your ChatGPT account in AI and photo suggestions settings."
+
+#: src/native/capture-ai.tsx
+msgid "Could not save AI settings. Try again."
+msgstr "Could not save AI settings. Try again."
+
+#: src/native/capture-form.tsx
+msgid "Item labels"
+msgstr "Item labels"
+
+#: src/native/capture-label-output.tsx
+msgid "Loading print options…"
+msgstr "Loading print options…"
+
+#: src/native/capture-label-output.tsx
+msgid "Print QR label now"
+msgstr "Print QR label now"
+
+#: src/native/capture-label-output.tsx
+msgid "Queue QR label"
+msgstr "Queue QR label"
+
+#: src/native/capture-label-output.tsx
+msgid "Retry queueing label"
+msgstr "Retry queueing label"
+
+#: src/native/capture-label-output.tsx
+msgid "Retry syncing this item below to continue with its QR label."
+msgstr "Retry syncing this item below to continue with its QR label."
+
+#: src/native/capture-form.tsx
+msgid "Save and print QR label now"
+msgstr "Save and print QR label now"
+
+#: src/native/capture-form.tsx
+msgid "Save and queue QR label"
+msgstr "Save and queue QR label"
+
+#: src/native/capture-ai.tsx
+msgid "Saved model (unavailable)"
+msgstr "Saved model (unavailable)"
+
+#: src/native/capture-label-output.tsx
+msgid "Saved on this iPhone. Reconnect to continue with the QR label."
+msgstr "Saved on this iPhone. Reconnect to continue with the QR label."
+
+#: src/native/capture-label-output.tsx
+msgid "Saved on this iPhone. Waiting for the item to sync…"
+msgstr "Saved on this iPhone. Waiting for the item to sync…"
+
+#: src/native/capture-label-output.tsx
+msgid "This capture was discarded."
+msgstr "This capture was discarded."

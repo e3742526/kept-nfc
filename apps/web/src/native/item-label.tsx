@@ -571,7 +571,7 @@ export function ItemLabelPicker({
     >
       <summary>
         <span className="inline-flex flex-wrap items-center gap-2">
-          <Trans>QR or NFC label</Trans>
+          <Trans>Assign NFC or QR label</Trans>
           {value && (
             <span className="kept-chip">
               <QrCodeIcon size={13} aria-hidden />

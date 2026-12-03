@@ -83,8 +83,9 @@ some. Under **This month**, a bar per limit shows the spend so far.
   read-only.
 - **Search words after an import**: an import can offer **Add search words with AI?**, with the
   token estimate first ([import](/users/import-export/)).
-- **Search online for details** (the iPhone app's Add form, off until you tick it): one call
-  that asks the provider to search the web for the product and return published facts, each
+- **Search online for details** (on iPhone under More → Settings → AI and photo suggestions,
+  off by default): When enabled, tapping **AI assist** below the description and photos can ask
+  the provider to search the web for the product and return published facts, each
   with its source link, for you to review before anything is saved. It works with OpenAI and
   OpenRouter only, because the search runs at the provider, and the provider may charge for the
   search on top of the tokens. The usage pages list it as **Online item lookup**, counted

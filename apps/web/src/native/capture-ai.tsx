@@ -24,6 +24,7 @@ import {
   type Connection,
   nativeErrorCode,
 } from './bridge';
+import type { CaptureAIPreferences } from './capture-ai-preferences';
 import { leadSuggestion } from './capture-details';
 
 export type PhotoSuggestion = DevicePhotoProposal & { evidence?: number[] };
@@ -175,31 +176,78 @@ export function ChatGPTConnection({
   );
 }
 
+function useChatGPTModels(connection: Connection, status?: CaptureAIStatus) {
+  const { captureAI } = usePlatform();
+  const [result, setResult] = useState<{
+    connection: Connection;
+    status: CaptureAIStatus;
+    models?: CaptureAIModel[];
+    failed?: boolean;
+  }>();
+  useEffect(() => {
+    if (!captureAI || !status?.chatGPT) {
+      setResult(undefined);
+      return;
+    }
+    let live = true;
+    void captureAI
+      .models(connection)
+      .then((models) => {
+        if (live) setResult({ connection, status, models });
+      })
+      .catch(() => {
+        if (live) setResult({ connection, status, failed: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [captureAI, connection, status]);
+  return result?.connection === connection && result.status === status ? result : undefined;
+}
+
 export function CaptureAISettings({
   connection,
-  preferred,
+  preferences,
   preferenceLoaded,
-  onPreferred,
+  onSave,
 }: {
   connection: Connection;
-  preferred: CaptureAIProvider | undefined;
+  preferences: CaptureAIPreferences;
   preferenceLoaded: boolean;
-  onPreferred: (provider: CaptureAIProvider) => Promise<void>;
+  onSave: (preferences: CaptureAIPreferences) => Promise<void>;
 }) {
   const { t } = useLingui();
   const { captureAI } = usePlatform();
   const { status, setAccount } = useCaptureAI(connection);
-  const [draft, setDraft] = useState<CaptureAIProvider>();
+  const [draft, setDraft] = useState<CaptureAIPreferences>();
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<'saved' | 'failed'>();
-  const selected = draft ?? preferred;
+  const selected = draft ?? preferences;
+  const plan = useChatGPTModels(connection, selected.provider === 'chatgpt' ? status : undefined);
+  const models = plan?.models;
+  const modelChoices = [
+    { id: 'automatic', name: t`Automatic` },
+    ...(models ?? []),
+    ...(selected.model && !models?.some(({ id }) => id === selected.model)
+      ? [{ id: selected.model, name: t`Saved model (unavailable)` }]
+      : []),
+  ];
+  const changed =
+    selected.provider !== preferences.provider ||
+    selected.model !== preferences.model ||
+    selected.searchOnline !== preferences.searchOnline;
+
+  function change(patch: Partial<CaptureAIPreferences>) {
+    setDraft({ ...selected, ...patch });
+    setSaveMessage(undefined);
+  }
 
   async function save() {
-    if (!selected || saving) return;
+    if (!changed || saving) return;
     setSaving(true);
     setSaveMessage(undefined);
     try {
-      await onPreferred(selected);
+      await onSave(selected);
       setDraft(undefined);
       setSaveMessage('saved');
     } catch {
@@ -212,7 +260,7 @@ export function CaptureAISettings({
   // The ChatGPT plan first: it is the default; the server's API key is the alternative.
   const choices: { id: CaptureAIProvider; name: string }[] = [
     ...(captureAI ? [{ id: 'chatgpt' as const, name: t`ChatGPT plan` }] : []),
-    ...(status?.apple === 'available' || selected === 'apple'
+    ...(status?.apple === 'available' || selected.provider === 'apple'
       ? [{ id: 'apple' as const, name: t`Apple Intelligence` }]
       : []),
     ...(captureAI?.serverProposals ? [{ id: 'server' as const, name: t`Server API` }] : []),
@@ -229,33 +277,80 @@ export function CaptureAISettings({
             label={t`Default photo AI`}
             items={choices}
             isDisabled={saving || !preferenceLoaded}
-            selectedKey={choices.some(({ id }) => id === selected) ? selected : null}
+            selectedKey={
+              choices.some(({ id }) => id === selected.provider) ? selected.provider : null
+            }
             onSelectionChange={(key) => {
               const choice = choices.find(({ id }) => id === key);
               if (!choice) return;
-              setDraft(choice.id);
-              setSaveMessage(undefined);
+              change({ provider: choice.id });
             }}
           >
             {(choice) => <SelectItem id={choice.id}>{choice.name}</SelectItem>}
           </Select>
+          {selected.provider === 'chatgpt' && (
+            <>
+              <p className="text-small text-ink-2">
+                <Trans>
+                  ChatGPT receives copies of the photos you ask it to analyze and uses your plan
+                  allowance.
+                </Trans>
+              </p>
+              {status?.chatGPT && (
+                <Select
+                  label={t`Model`}
+                  items={modelChoices}
+                  selectedKey={selected.model || 'automatic'}
+                  isDisabled={saving || !preferenceLoaded || !models?.length}
+                  onSelectionChange={(key) => {
+                    if (key) change({ model: key === 'automatic' ? '' : String(key) });
+                  }}
+                >
+                  {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
+                </Select>
+              )}
+              {plan?.failed && (
+                <p role="status">
+                  <Trans>Could not load ChatGPT models. Reconnect and try again.</Trans>
+                </p>
+              )}
+              {models?.length === 0 && (
+                <p role="status">
+                  <Trans>No ChatGPT models are available for this account.</Trans>
+                </p>
+              )}
+            </>
+          )}
+          <Checkbox
+            className="flex min-h-11 items-center gap-2"
+            isSelected={selected.searchOnline}
+            onChange={(searchOnline) => change({ searchOnline })}
+            isDisabled={saving || !preferenceLoaded}
+          >
+            {({ isSelected }) => (
+              <>
+                <span aria-hidden>{isSelected ? '☑' : '☐'}</span>
+                <Trans>Search online for details</Trans>
+              </>
+            )}
+          </Checkbox>
           <Button
             size="small"
             className="justify-self-start"
             isPending={saving}
-            isDisabled={!preferenceLoaded || !draft || draft === preferred}
+            isDisabled={!preferenceLoaded || !changed}
             onPress={() => void save()}
           >
             <Trans>Save</Trans>
           </Button>
           {saveMessage === 'saved' && (
             <p role="status" className="text-small text-ink-2">
-              <Trans>Photo AI default saved.</Trans>
+              <Trans>AI settings saved.</Trans>
             </p>
           )}
           {saveMessage === 'failed' && (
             <p role="alert" className="text-small text-danger">
-              <Trans>Could not save the photo AI default. Try again.</Trans>
+              <Trans>Could not save AI settings. Try again.</Trans>
             </p>
           )}
         </>
@@ -286,7 +381,7 @@ export function CaptureSuggestion({
   locationId,
   online,
   provider,
-  onProviderChange,
+  preferredModel,
   onSuggestions,
   disabled,
   lookup,
@@ -296,12 +391,10 @@ export function CaptureSuggestion({
   locationId?: string;
   online: boolean;
   provider: CaptureAIProvider;
-  onProviderChange: (provider: CaptureAIProvider) => void;
+  preferredModel: string;
   onSuggestions: (items: PhotoSuggestion[], lookup?: DeviceItemLookup) => void;
   disabled: boolean;
   lookup?: {
-    enabled: boolean;
-    onChange: (enabled: boolean) => void;
     name: string;
     barcode?: string;
     typeId?: string;
@@ -309,9 +402,10 @@ export function CaptureSuggestion({
 }) {
   const { t } = useLingui();
   const { captureAI, images } = usePlatform();
-  const { status, setAccount } = useCaptureAI(connection);
-  const [models, setModels] = useState<CaptureAIModel[]>([]);
-  const [model, setModel] = useState('');
+  const { status } = useCaptureAI(connection);
+  const plan = useChatGPTModels(connection, online && provider === 'chatgpt' ? status : undefined);
+  const models = plan?.models;
+  const model = preferredModel || models?.[0]?.id;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const selection = useMemo(
@@ -325,34 +419,6 @@ export function CaptureSuggestion({
     },
     [selection],
   );
-  const providers: { id: CaptureAIProvider; name: string }[] = [
-    { id: 'chatgpt', name: t`ChatGPT plan` },
-    { id: 'apple', name: t`Apple Intelligence` },
-    { id: 'server', name: t`Server API` },
-  ];
-
-  useEffect(() => {
-    if (!captureAI || provider !== 'chatgpt' || !status?.chatGPT) return;
-    let live = true;
-    setModels([]);
-    void captureAI
-      .models(connection)
-      .then((result) => {
-        if (!live) return;
-        setModels(result);
-        setModel((current) =>
-          result.some(({ id }) => id === current) ? current : (result[0]?.id ?? ''),
-        );
-        if (!result.length) setMessage(t`No ChatGPT models are available for this account.`);
-      })
-      .catch(() => {
-        if (live) setMessage(t`Could not load ChatGPT models. Reconnect and try again.`);
-      });
-    return () => {
-      live = false;
-    };
-  }, [captureAI, connection, provider, status, t]);
-
   const lookupItem = captureAI?.lookupItem;
   const canLookup = Boolean(online && locationId && lookup && lookupItem);
   const canAnalyze =
@@ -361,13 +427,11 @@ export function CaptureSuggestion({
       ? status?.apple === 'available'
       : online &&
         (provider === 'chatgpt'
-          ? models.some(({ id }) => id === model)
+          ? models?.some(({ id }) => id === model)
           : Boolean(locationId && captureAI?.serverProposals)));
   const canSuggest =
     canAnalyze ||
-    (canLookup &&
-      lookup?.enabled &&
-      (files.length > 0 || Boolean(lookup.name.trim() || lookup.barcode)));
+    (canLookup && lookup && (files.length > 0 || Boolean(lookup.name.trim() || lookup.barcode)));
 
   async function suggest() {
     if (!captureAI || active.current || !canSuggest) return;
@@ -419,7 +483,7 @@ export function CaptureSuggestion({
                   : t`Could not analyze these photos.`,
         );
       }
-      if (canLookup && lookup?.enabled && lookupItem && locationId) {
+      if (canLookup && lookup && lookupItem && locationId) {
         const photo = leadSuggestion(items);
         let barcode = lookup.barcode;
         if (!barcode) {
@@ -493,106 +557,38 @@ export function CaptureSuggestion({
     }
   }
 
-  if (!captureAI || (!status && !canLookup)) return null;
+  let unavailable = '';
+  if (!disabled && !canSuggest) {
+    if (!captureAI) unavailable = t`AI assist is unavailable on this device.`;
+    else if (!online && provider !== 'apple') unavailable = t`Connect to use AI assist.`;
+    else if (provider === 'apple' && status?.apple === 'disabled')
+      unavailable = t`Turn on Apple Intelligence in your iPhone settings.`;
+    else if (provider === 'apple' && status?.apple === 'notReady')
+      unavailable = t`Apple Intelligence is still getting ready.`;
+    else if (provider === 'apple' && status?.apple === 'unsupported')
+      unavailable = t`Photo suggestions need Apple Intelligence on iOS 27 or later.`;
+    else if (provider === 'chatgpt' && status && !status.chatGPT)
+      unavailable = t`Connect your ChatGPT account in AI and photo suggestions settings.`;
+    else if (provider === 'chatgpt' && (plan?.failed || models))
+      unavailable = t`Check your ChatGPT account and model in AI and photo suggestions settings.`;
+    else if (provider === 'server')
+      unavailable = t`Check your AI provider in AI and photo suggestions settings.`;
+  }
 
-  const appleMessage =
-    status?.apple === 'disabled'
-      ? t`Turn on Apple Intelligence in your iPhone settings.`
-      : status?.apple === 'notReady'
-        ? t`Apple Intelligence is still getting ready.`
-        : status?.apple === 'unsupported'
-          ? t`Photo suggestions need Apple Intelligence on iOS 27 or later.`
-          : null;
   return (
-    <div className="kept-card">
-      {files.length > 0 && (
-        <>
-          <Select
-            label={t`AI provider`}
-            items={providers}
-            value={provider}
-            isDisabled={busy || disabled}
-            onChange={(key) => {
-              const choice = providers.find(({ id }) => id === key);
-              if (!choice) return;
-              setMessage('');
-              onProviderChange(choice.id);
-            }}
-          >
-            {(item) => (
-              <SelectItem id={item.id} textValue={item.name}>
-                {item.name}
-              </SelectItem>
-            )}
-          </Select>
-          {provider === 'apple' && appleMessage && (
-            <p className="text-small text-ink-2">{appleMessage}</p>
-          )}
-          {provider === 'chatgpt' && (
-            <>
-              <p className="text-small text-ink-2">
-                <Trans>
-                  ChatGPT receives copies of the photos you ask it to analyze and uses your plan
-                  allowance.
-                </Trans>
-              </p>
-              {(!status?.chatGPT || message) && (
-                <ChatGPTConnection
-                  connection={connection}
-                  account={status?.chatGPT}
-                  isDisabled={busy || disabled}
-                  onChange={(account) => {
-                    setMessage('');
-                    setAccount(account);
-                  }}
-                />
-              )}
-              {models.length > 0 && (
-                <Select
-                  label={t`Model`}
-                  items={models}
-                  value={model}
-                  isDisabled={busy || disabled}
-                  onChange={(key) => {
-                    setModel(String(key ?? ''));
-                    setMessage('');
-                  }}
-                >
-                  {(item) => (
-                    <SelectItem id={item.id} textValue={item.name}>
-                      {item.name}
-                    </SelectItem>
-                  )}
-                </Select>
-              )}
-            </>
-          )}
-        </>
-      )}
-      {canLookup && lookup && (
-        <Checkbox
-          className="flex min-h-11 items-center gap-2"
-          isSelected={lookup.enabled}
-          onChange={lookup.onChange}
-          isDisabled={busy || disabled}
-        >
-          {({ isSelected }) => (
-            <>
-              <span aria-hidden>{isSelected ? '☑' : '☐'}</span>
-              <Trans>Search online for details</Trans>
-            </>
-          )}
-        </Checkbox>
-      )}
-      {canSuggest && (
-        <Button
-          variant="secondary"
-          isPending={busy}
-          isDisabled={disabled}
-          onPress={() => void suggest()}
-        >
-          <Trans>AI assist</Trans>
-        </Button>
+    <div className="grid gap-1">
+      <Button
+        variant="secondary"
+        isPending={busy}
+        isDisabled={disabled || !canSuggest}
+        onPress={() => void suggest()}
+      >
+        <Trans>AI assist</Trans>
+      </Button>
+      {unavailable && !message && (
+        <p role="status" className="m-0 text-small text-ink-2">
+          {unavailable}
+        </p>
       )}
       {busy && (
         <Button

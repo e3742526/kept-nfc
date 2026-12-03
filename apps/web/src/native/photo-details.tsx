@@ -18,6 +18,7 @@ import {
   StorageFullError,
 } from './bridge';
 import { ChatGPTConnection, useCaptureAI } from './capture-ai';
+import { readCaptureAIPreferences } from './capture-ai-preferences';
 import type { InventoryCache } from './inventory';
 import { previewUrl } from './inventory';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
@@ -203,10 +204,9 @@ export function PhotoDetailsPanel({
 
   useEffect(() => {
     let live = true;
-    void outbox
-      .getValue(connection, 'defaultPhotoAI')
-      .then((value) => {
-        if (live && value === 'server') setProvider('server');
+    void readCaptureAIPreferences(outbox, connection)
+      .then(({ provider }) => {
+        if (live && provider === 'server') setProvider('server');
       })
       .catch(() => {});
     return () => {

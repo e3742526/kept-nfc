@@ -17,9 +17,11 @@ import {
   FileText,
   FolderOpen,
   Images,
+  ListPlus,
   MapPin,
   Package,
   Plus,
+  Printer,
   ScanBarcode,
   Trash2,
 } from 'lucide-react';
@@ -42,7 +44,7 @@ import {
 } from 'react-aria-components';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { CreateRegistryResult, Page, Tag, TypeDetail } from '@/api/inventory/types';
-import { QueueLabelButton } from '@/components/labels/queue-label-button';
+import { QueueLabelButton, type QueueTarget } from '@/components/labels/queue-label-button';
 import { useConditionLabels } from '@/components/things/labels';
 import { useTypeName } from '@/components/things/names';
 import { Button } from '@/components/ui/button';
@@ -56,7 +58,6 @@ import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
 import { parseBoxContents } from './box-contents';
 import {
-  type CaptureAIProvider,
   type CompletionState,
   type Connection,
   type NativePhoto,
@@ -65,6 +66,7 @@ import {
   type TagReading,
 } from './bridge';
 import { CaptureSuggestion, type PhotoSuggestion } from './capture-ai';
+import type { CaptureAIPreferences } from './capture-ai-preferences';
 import {
   type DetailRow,
   DetailSuggestions,
@@ -73,6 +75,7 @@ import {
   lookupRows,
   suggestedPhotoType,
 } from './capture-details';
+import { CaptureLabelOutput } from './capture-label-output';
 import { CategoryPicker, equivalentCategory } from './category-picker';
 import { CustomFieldEditor, nativeCustomPatch } from './custom-fields';
 import {
@@ -146,7 +149,7 @@ export function CaptureForm({
   completions = {},
   syncing = false,
   online = true,
-  preferredProvider = 'chatgpt',
+  aiPreferences,
   photoPreferenceLoaded = true,
   leaveRef,
   onClose,
@@ -179,7 +182,7 @@ export function CaptureForm({
   completions?: Readonly<Record<string, CompletionState>>;
   syncing?: boolean;
   online?: boolean;
-  preferredProvider?: CaptureAIProvider;
+  aiPreferences: CaptureAIPreferences;
   photoPreferenceLoaded?: boolean;
   leaveRef: Ref<() => Promise<boolean>>;
   onClose: () => void;
@@ -190,7 +193,7 @@ export function CaptureForm({
   onReview?: (id: string) => void;
   onOpen?: (target: import('./labels').Target) => void;
   onOpenUpc?: (target: import('./labels').Target) => void;
-  onOpenPrintQueue: () => void;
+  onOpenPrintQueue: (replaceCapture?: boolean) => void;
   onAuthError?: (reason: 'expired' | 'restored') => void;
   /** Shown right under the header (the Add tab's Item | Box switch). */
   headerExtra?: ReactNode;
@@ -215,8 +218,7 @@ export function CaptureForm({
   const [labelBusy, setLabelBusy] = useState(false);
   // One screen: an item's description, files, destination and collapsed details are all here.
   const isItem = !evidenceOnly;
-  // Details open on arrival when a blank NFC tag scanned on the way here waits to be written.
-  const [detailsOpen, setDetailsOpen] = useState(!!blankTag);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const descriptionRef = useRef<HTMLDivElement>(null);
   // After saving and continuing, focus returns to the description once it is enabled again.
   const refocusDescription = useRef(false);
@@ -251,10 +253,8 @@ export function CaptureForm({
   const preparedNfc = useRef<NfcCaptureDraft | undefined>(undefined);
   // Bumped after each save, so the next item starts with a fresh label picker.
   const [labelSession, setLabelSession] = useState(0);
-  // A blank NFC tag scanned on the way here: the details step leads to the label step to write it.
+  // The label picker opens for a blank NFC tag scanned on the way here.
   const blankTagWaiting = !!blankTag && labelSession === 0;
-  const [providerOverride, setProvider] = useState<CaptureAIProvider>();
-  const provider = providerOverride ?? preferredProvider;
   const photos = evidenceOnly ? [] : files.filter((item) => item.role === 'photo');
   const firstPhoto = photos[0];
   const captureLocation = cache?.locations.find(({ id }) => id === destination?.locationId);
@@ -269,6 +269,10 @@ export function CaptureForm({
 
   const [batchEntryIds, setBatchEntryIds] = useState<string[]>([]);
   const [lastSavedItem, setLastSavedItem] = useState<{ id: string; locationId: string }>();
+  const [labelOutput, setLabelOutput] = useState<{
+    action: 'queue' | 'print';
+    target: QueueTarget;
+  }>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const customRecord = {
@@ -351,7 +355,6 @@ export function CaptureForm({
   }
   // The AI's reading of these photos, itemized by field; it goes stale when the photos change.
   const photoKey = photos.map(({ key }) => key).join(',');
-  const [searchOnline, setSearchOnline] = useState(false);
   const lookupKey = JSON.stringify([destination?.locationId, typeId, name.trim(), upc]);
   const [details, setDetails] = useState<{
     photoKey: string;
@@ -942,8 +945,10 @@ export function CaptureForm({
     setStatus(t`Saved on device.`);
   }
 
-  async function save(after: 'finish' | 'another') {
-    if (busy || !canSave || !destination) return;
+  async function save(after: 'finish' | 'another' | 'queue' | 'print') {
+    if (busy || labelBusy || !canSave || !destination) return;
+    const wantsQr = after === 'queue' || after === 'print';
+    if (wantsQr && (!isItem || !canLabel || !online)) return;
     setBusy(true);
     setStatus('');
     try {
@@ -1003,7 +1008,13 @@ export function CaptureForm({
       refocusDescription.current = after === 'another';
       setStatus(t`Saved on device.`);
       if (!evidenceOnly) added(destination);
-      if (isItem && after === 'finish') onFinish();
+      if (wantsQr) {
+        setLabelOutput({
+          action: after,
+          target: { kind: 'thing', recordId: savedId, locationId: destination.locationId },
+        });
+        onSave();
+      } else if (isItem && after === 'finish') onFinish();
       else onSave();
     } catch (error) {
       setStatus(
@@ -1032,7 +1043,8 @@ export function CaptureForm({
 
   const canPaste =
     isItem && typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function';
-  const canLookUp = online && !!destination && !!adapters.captureAI?.lookupItem;
+  const canLookUp =
+    aiPreferences.searchOnline && online && !!destination && !!adapters.captureAI?.lookupItem;
   const showAssist = firstPhoto || (canLookUp && Boolean(name.trim() || upc));
   const photoLead = shownDetails ? leadSuggestion(shownDetails) : undefined;
   const lead = foundOnline?.name ? { ...photoLead, name: foundOnline.name } : photoLead;
@@ -1099,6 +1111,22 @@ export function CaptureForm({
         <Trans>Scan UPC</Trans>
       </Button>
     ) : null;
+
+  if (labelOutput) {
+    const id = labelOutput.target.recordId;
+    return (
+      <CaptureLabelOutput
+        {...labelOutput}
+        connection={connection}
+        online={online}
+        completion={completions[id]}
+        failed={Boolean(pendingById.get(id)?.failure)}
+        printQueue={printQueue}
+        onOpenQueue={() => onOpenPrintQueue(true)}
+        onDone={onClose}
+      />
+    );
+  }
 
   return (
     <section className="grid gap-4">
@@ -1305,69 +1333,6 @@ export function CaptureForm({
             </>
           )}
         </div>
-        {isItem && !showAssist && (
-          <div className="grid gap-1">
-            <Button variant="secondary" isDisabled aria-describedby={assistReasonId}>
-              <Trans>AI assist</Trans>
-            </Button>
-            <p id={assistReasonId} className="m-0 text-small text-ink-2">
-              {canLookUp
-                ? t`Add a photo, enter a name, or scan a UPC to get AI suggestions.`
-                : t`Add a photo to get AI suggestions.`}
-            </p>
-          </div>
-        )}
-        {isItem && showAssist && (
-          <CaptureSuggestion
-            key={`${photos.map(({ key }) => key).join(',')}:${destination?.id ?? ''}`}
-            connection={connection}
-            files={photos.map(({ file }) => file)}
-            locationId={destination?.locationId}
-            provider={provider}
-            onProviderChange={setProvider}
-            onSuggestions={(items, result) =>
-              setDetails({ photoKey, items, ...(result && { lookup: { key: lookupKey, result } }) })
-            }
-            online={online}
-            disabled={busy || !photoPreferenceLoaded}
-            lookup={
-              canLookUp
-                ? { enabled: searchOnline, onChange: setSearchOnline, name, barcode: upc, typeId }
-                : undefined
-            }
-          />
-        )}
-        {isItem && shownDetails && (shownDetails.length > 0 || foundOnline) && (
-          <DetailSuggestions
-            key={foundOnline ? JSON.stringify([photoKey, lookupKey]) : photoKey}
-            rows={detailRows}
-            others={Math.max(0, shownDetails.length - 1)}
-            disabled={busy}
-            onApply={(rows) => void applyDetails(rows)}
-            onDismiss={() => setDetails(undefined)}
-            onReviewItems={
-              firstPhoto &&
-              shownDetails.length > 0 &&
-              destination &&
-              onReview &&
-              !nfcDraft &&
-              !upc &&
-              !hasItemDetails &&
-              !typeId
-                ? () => void reviewPhoto(shownDetails)
-                : undefined
-            }
-          />
-        )}
-        {isItem && firstPhoto && onReview && !shownDetails && (
-          <Button
-            variant="secondary"
-            isDisabled={busy || !destination || !!nfcDraft || !!upc || hasItemDetails || !!typeId}
-            onPress={() => void reviewPhoto()}
-          >
-            <Trans>Review multiple items</Trans>
-          </Button>
-        )}
         {isItem && (
           <div ref={descriptionRef}>
             <TextField
@@ -1435,6 +1400,65 @@ export function CaptureForm({
               </li>
             ))}
           </ul>
+        )}
+        {isItem && !showAssist && (
+          <div className="grid gap-1">
+            <Button variant="secondary" isDisabled aria-describedby={assistReasonId}>
+              <Trans>AI assist</Trans>
+            </Button>
+            <p id={assistReasonId} className="m-0 text-small text-ink-2">
+              {canLookUp
+                ? t`Add a photo, enter a name, or scan a UPC to get AI suggestions.`
+                : t`Add a photo to get AI suggestions.`}
+            </p>
+          </div>
+        )}
+        {isItem && showAssist && (
+          <CaptureSuggestion
+            key={`${photos.map(({ key }) => key).join(',')}:${destination?.id ?? ''}`}
+            connection={connection}
+            files={photos.map(({ file }) => file)}
+            locationId={destination?.locationId}
+            provider={aiPreferences.provider}
+            preferredModel={aiPreferences.model}
+            onSuggestions={(items, result) =>
+              setDetails({ photoKey, items, ...(result && { lookup: { key: lookupKey, result } }) })
+            }
+            online={online}
+            disabled={busy || !photoPreferenceLoaded}
+            lookup={canLookUp ? { name, barcode: upc, typeId } : undefined}
+          />
+        )}
+        {isItem && shownDetails && (shownDetails.length > 0 || foundOnline) && (
+          <DetailSuggestions
+            key={foundOnline ? JSON.stringify([photoKey, lookupKey]) : photoKey}
+            rows={detailRows}
+            others={Math.max(0, shownDetails.length - 1)}
+            disabled={busy}
+            onApply={(rows) => void applyDetails(rows)}
+            onDismiss={() => setDetails(undefined)}
+            onReviewItems={
+              firstPhoto &&
+              shownDetails.length > 0 &&
+              destination &&
+              onReview &&
+              !nfcDraft &&
+              !upc &&
+              !hasItemDetails &&
+              !typeId
+                ? () => void reviewPhoto(shownDetails)
+                : undefined
+            }
+          />
+        )}
+        {isItem && firstPhoto && onReview && !shownDetails && (
+          <Button
+            variant="secondary"
+            isDisabled={busy || !destination || !!nfcDraft || !!upc || hasItemDetails || !!typeId}
+            onPress={() => void reviewPhoto()}
+          >
+            <Trans>Review multiple items</Trans>
+          </Button>
         )}
         {cache && isItem && (
           <div className="grid gap-2">
@@ -1704,16 +1728,38 @@ export function CaptureForm({
                   </SelectItem>
                 )}
               </Select>
-              {!upcTagDecision && labelPicker && (
-                <div className="grid gap-2">
-                  <p className="m-0 text-small text-ink-2">
-                    <Trans>Your item gets a QR code when it syncs. You can print it later.</Trans>
-                  </p>
-                  {labelPicker}
-                </div>
-              )}
             </div>
           </details>
+        )}
+        {isItem && canLabel && (
+          <section className="grid gap-2" aria-label={t`Item labels`}>
+            {!upcTagDecision && labelPicker}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                isDisabled={!canSave || busy || labelBusy || !online}
+                onPress={() => void save('queue')}
+              >
+                <ListPlus size={16} aria-hidden />
+                <Trans>Save and queue QR label</Trans>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                isDisabled={!canSave || busy || labelBusy || !online}
+                onPress={() => void save('print')}
+              >
+                <Printer size={16} aria-hidden />
+                <Trans>Save and print QR label now</Trans>
+              </Button>
+            </div>
+            {!online && (
+              <p className="m-0 text-small text-ink-2">
+                <Trans>Connect to queue or print a QR label.</Trans>
+              </p>
+            )}
+          </section>
         )}
         {isItem ? (
           <div className="kept-capture-actions">

@@ -1122,19 +1122,31 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
   };
 }
 
+async function setAppleCapturePreference(
+  env: ReturnType<typeof createFakeEnvironment>,
+  origin: string,
+  searchOnline = false,
+) {
+  await env.adapters.outbox.setValue(
+    { id: `${origin}|ibrahim|epoch-1`, origin, account: 'ibrahim', epoch: 'epoch-1' },
+    'defaultPhotoAI',
+    searchOnline ? JSON.stringify({ provider: 'apple', searchOnline }) : 'apple',
+  );
+}
+
 async function saveAndAddAnother(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Save and add another' }));
 }
 
-/** Add item keeps action, categories, quantity, notes and the label under Details. */
+/** Add item keeps action, categories, quantity, and notes under Details. */
 async function openAddDetails(user: ReturnType<typeof userEvent.setup>) {
   const summary = await screen.findByText('Details', { selector: 'summary span' });
   if (!summary.closest('details')?.open) await user.click(summary);
 }
 
 async function openItemLabelPicker(user: ReturnType<typeof userEvent.setup>) {
-  await openAddDetails(user);
-  await user.click(screen.getByText('QR or NFC label'));
+  const summary = await screen.findByText('Assign NFC or QR label');
+  if (!summary.closest('details')?.open) await user.click(summary);
 }
 
 async function openAddFromHome(user: ReturnType<typeof userEvent.setup>) {
@@ -1772,6 +1784,106 @@ describe('KeptPhone mobile workflows', () => {
     });
   });
 
+  it('queues a QR label after capture sync and retries without creating another item', async () => {
+    const origin = 'https://kept.example.com';
+    const env = createFakeEnvironment({
+      initialConnection: {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      },
+    });
+    const sync = Promise.withResolvers<void>();
+    const transport = env.adapters.transport.request;
+    const add = vi.fn().mockRejectedValueOnce(new Error('Queue temporarily unavailable'));
+    const request = vi
+      .spyOn(env.adapters.transport, 'request')
+      .mockImplementation(async (connection, path, options) => {
+        if (path === capturePaths.syncOps) await sync.promise;
+        if (path === capturePaths.labelQueue && options?.method === 'POST') {
+          await add(options.body);
+          return { items: [] };
+        }
+        return transport(connection, path, options);
+      });
+    const user = userEvent.setup();
+    env.renderApp();
+    await openAddFromHome(user);
+    const button = await screen.findByRole('button', { name: 'Save and queue QR label' });
+    expect(button).toBeDisabled();
+    await user.type(screen.getByLabelText('Description'), 'Work gloves');
+    await user.click(button);
+    expect(await screen.findByRole('heading', { name: 'Queue QR label' })).toBeVisible();
+    expect(await screen.findByText(/Waiting for the item to sync/)).toBeVisible();
+    expect(add).not.toHaveBeenCalled();
+    await act(async () => sync.resolve());
+    await user.click(await screen.findByRole('button', { name: 'Retry queueing label' }));
+    expect(await screen.findByText('Added to print queue.')).toBeVisible();
+
+    const sends = request.mock.calls.filter(([, path]) => path === capturePaths.syncOps);
+    expect(sends).toHaveLength(1);
+    const saved = [...env.serverThings.values()].find(({ name }) => name === 'Work gloves');
+    expect(saved).toBeDefined();
+    expect(add).toHaveBeenNthCalledWith(1, {
+      action: 'add',
+      kind: 'thing',
+      recordId: saved?.id,
+      locationId: saved?.locationId,
+    });
+    expect(add.mock.calls).toEqual([add.mock.calls[0], add.mock.calls[0]]);
+  });
+
+  it('opens printing for the newly synced item without adding it to the print queue', async () => {
+    const origin = 'https://kept.example.com';
+    const env = createFakeEnvironment({
+      initialConnection: {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      },
+    });
+    const transport = env.adapters.transport.request;
+    const preview = vi.fn();
+    const request = vi
+      .spyOn(env.adapters.transport, 'request')
+      .mockImplementation(async (connection, path, options) => {
+        if (path === capturePaths.labelBatches && options?.method === 'POST') {
+          const body = options.body as { thingIds: string[] };
+          const thing = env.serverThings.get(body.thingIds[0] ?? '');
+          if (!thing) throw new Error('Print preview was requested before the item synced');
+          preview(body);
+          return {
+            labels: [
+              {
+                kind: 'thing',
+                targetId: thing.id,
+                code: thing.shortCode,
+                name: thing.name,
+                url: `${origin}/l/${thing.shortCode}`,
+              },
+            ],
+          };
+        }
+        if (path === capturePaths.labelAddress) return { url: origin };
+        return transport(connection, path, options);
+      });
+    const user = userEvent.setup();
+    env.renderApp();
+    await openAddFromHome(user);
+    await user.type(await screen.findByLabelText('Description'), 'Safety glasses');
+    await user.click(await screen.findByRole('button', { name: 'Save and print QR label now' }));
+    expect(await screen.findByRole('heading', { name: 'Print QR label now' })).toBeVisible();
+    const prepare = await screen.findByRole('button', { name: 'Prepare labels' });
+    await waitFor(() => expect(prepare).toBeEnabled());
+    const saved = [...env.serverThings.values()].find(({ name }) => name === 'Safety glasses');
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'things', thingIds: [saved?.id], dryRun: true }),
+    );
+    expect(request.mock.calls.some(([, path]) => path === capturePaths.labelQueue)).toBe(false);
+  });
+
   it('queues a scanned NFC label from More → Print queue and ignores a scan after leaving', async () => {
     const origin = 'https://kept.example.com';
     const connection = {
@@ -2359,12 +2471,16 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     const request = vi.spyOn(env.adapters.transport, 'request');
     const upload = vi.spyOn(env.adapters.transport, 'uploadOriginal');
+    await setAppleCapturePreference(env, origin);
     const mounted = env.renderApp();
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Photo input is missing');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Photo input is missing');
+      return input;
+    });
     await user.upload(picker, [
       new File([new Uint8Array([1, 2, 3])], 'review.jpg', { type: 'image/jpeg' }),
       new File([new Uint8Array([4, 5, 6])], 'second.jpg', { type: 'image/jpeg' }),
@@ -2372,8 +2488,6 @@ describe('KeptPhone mobile workflows', () => {
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Drill');
     await openAddDetails(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity (optional)' }), '4');
-    await user.click(await screen.findByRole('button', { name: /AI provider/ }));
-    await user.click(await screen.findByRole('option', { name: 'Apple Intelligence' }));
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
     expect(await screen.findByText('The photos may show 3 more items.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Review multiple items' }));
@@ -2911,16 +3025,16 @@ describe('KeptPhone mobile workflows', () => {
     const save = screen.getByRole('button', { name: /^Save$/ });
     vi.spyOn(env.adapters.outbox, 'setValue').mockRejectedValueOnce(new Error('No storage'));
     await user.click(save);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not save the photo AI default.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save AI settings.');
     await user.click(save);
-    expect(await screen.findByText('Photo AI default saved.')).toBeInTheDocument();
+    expect(await screen.findByText('AI settings saved.')).toBeInTheDocument();
     await waitFor(async () => {
       expect(await env.adapters.outbox.getValue(connection, 'defaultLocation')).toBe(
         env.rooms[0]?.locationId,
       );
-      expect(await env.adapters.outbox.getValue(connection, 'defaultPhotoAI')).toBe('server');
+      expect(
+        JSON.parse((await env.adapters.outbox.getValue(connection, 'defaultPhotoAI')) ?? '{}'),
+      ).toEqual({ provider: 'server', model: '', searchOnline: false });
     });
     first.unmount();
     let finishReading = () => {};
@@ -2938,19 +3052,22 @@ describe('KeptPhone mobile workflows', () => {
       'Home',
     );
     await openAddFromHome(user);
-    const picker = document.querySelector<HTMLInputElement>(
-      'input[type=file][accept="image/*"][multiple]',
-    );
-    if (!picker) throw new Error('Photo picker is missing');
+    const picker = await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type=file][accept="image/*"][multiple]',
+      );
+      if (!input) throw new Error('Photo picker is missing');
+      return input;
+    });
     await user.upload(picker, new File(['photo'], 'default.jpg', { type: 'image/jpeg' }));
-    const provider = await screen.findByRole('button', { name: /AI provider/ });
-    expect(provider).toBeDisabled();
+    const assist = await screen.findByRole('button', { name: 'AI assist' });
+    expect(assist).toBeDisabled();
     await act(async () => finishReading());
-    expect(provider).toBeEnabled();
-    expect(provider).toHaveTextContent('Server API');
+    await waitFor(() => expect(assist).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /AI provider|Default photo AI/ })).toBeNull();
   });
 
-  it('uses an authorized ChatGPT photo suggestion only when accepted, then skips server suggestions', async () => {
+  it('persists the ChatGPT model and online search settings, applying suggestions only when accepted', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
       initialConnection: {
@@ -2960,11 +3077,20 @@ describe('KeptPhone mobile workflows', () => {
         epoch: 'epoch-1',
       },
     });
+    let account: string | undefined;
+    const lookup = vi.fn(async () => ({ name: 'Assorted cables', facts: [] }));
     const ai = {
-      status: vi.fn(async () => ({ apple: 'available' as const })),
-      connect: vi.fn(async () => ({ account: 'ibrahim@kept.test' })),
+      status: vi.fn(async () => ({ apple: 'available' as const, chatGPT: account })),
+      connect: vi.fn(async () => {
+        account = 'ibrahim@kept.test';
+        return { account };
+      }),
+      lookupItem: lookup,
       disconnect: vi.fn(async () => ({ revoked: true })),
-      models: vi.fn(async () => [{ id: 'fixture-vision', name: 'Fixture vision model' }]),
+      models: vi.fn(async () => [
+        { id: 'other-vision', name: 'Other model' },
+        { id: 'fixture-vision', name: 'Fixture vision model' },
+      ]),
       suggest: vi.fn(async () => ({
         name: JSON.stringify({ items: [{ name: 'Assorted cables' }] }),
       })),
@@ -2972,8 +3098,21 @@ describe('KeptPhone mobile workflows', () => {
     env.adapters.captureAI = ai;
     const request = vi.spyOn(env.adapters.transport, 'request');
     const user = userEvent.setup();
+    const first = env.renderApp();
+    await openSettings(user);
+    await user.click(await screen.findByRole('button', { name: 'AI and photo suggestions' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue with ChatGPT' }));
+    const model = await screen.findByRole('button', { name: /Model/ });
+    await waitFor(() => expect(model).toBeEnabled());
+    await user.click(model);
+    await user.click(await screen.findByRole('option', { name: 'Fixture vision model' }));
+    const search = screen.getByRole('checkbox', { name: 'Search online for details' });
+    expect(search).not.toBeChecked();
+    await user.click(search);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('AI settings saved.')).toBeVisible();
+    first.unmount();
     env.renderApp();
-
     await openAddFromHome(user);
     const picker = await waitFor(() => {
       const input = document.querySelector<HTMLInputElement>(
@@ -2987,24 +3126,13 @@ describe('KeptPhone mobile workflows', () => {
     const description = screen.getByRole('textbox', { name: 'Description' });
     await user.type(description, 'My draft');
 
-    await user.click(await screen.findByRole('button', { name: /AI provider/ }));
-    await user.click(await screen.findByRole('option', { name: 'Apple Intelligence' }));
-    await user.click(screen.getByRole('button', { name: 'AI assist' }));
-    expect(ai.suggest).toHaveBeenLastCalledWith(
-      expect.anything(),
-      'apple',
-      photo,
-      undefined,
-      true,
-      expect.any(AbortSignal),
-    );
-    expect(description).toHaveValue('My draft');
-    await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
-
-    await user.click(screen.getByRole('button', { name: /AI provider/ }));
-    await user.click(await screen.findByRole('option', { name: 'ChatGPT plan' }));
-    await user.click(screen.getByRole('button', { name: 'Continue with ChatGPT' }));
-    await user.click(await screen.findByRole('button', { name: 'AI assist' }));
+    expect(screen.queryByRole('button', { name: /AI provider|Default photo AI/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Search online for details' })).toBeNull();
+    expect(ai.suggest).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    const assist = screen.getByRole('button', { name: 'AI assist' });
+    await waitFor(() => expect(assist).toBeEnabled());
+    await user.click(assist);
     expect(ai.connect).toHaveBeenCalledTimes(1);
     expect(ai.suggest).toHaveBeenLastCalledWith(
       expect.anything(),
@@ -3014,6 +3142,7 @@ describe('KeptPhone mobile workflows', () => {
       true,
       expect.any(AbortSignal),
     );
+    await waitFor(() => expect(lookup).toHaveBeenCalledOnce());
     expect(description).toHaveValue('My draft');
     expect(await screen.findByText('Replaces: My draft')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Accept all' }));
@@ -6885,7 +7014,7 @@ describe('KeptPhone mobile workflows', () => {
     });
   });
 
-  it('puts scan, photos and AI review first and saves a UPC item from the bottom actions', async () => {
+  it('puts AI assist after the description and photo and saves a UPC item from the bottom actions', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
       initialConnection: {
@@ -6913,6 +7042,7 @@ describe('KeptPhone mobile workflows', () => {
       })),
     };
     const user = userEvent.setup();
+    await setAppleCapturePreference(env, origin);
     env.renderApp();
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'Add to this container' }));
@@ -6948,14 +7078,13 @@ describe('KeptPhone mobile workflows', () => {
     const input = actions.querySelector<HTMLInputElement>('input[type=file][capture=environment]');
     if (!input) throw new Error('Missing camera input for Add Picture');
     await user.upload(input, new File(['photo'], 'tape.jpg', { type: 'image/jpeg' }));
-    await user.click(await screen.findByRole('button', { name: /AI provider/ }));
-    await user.click(screen.getByRole('option', { name: 'Apple Intelligence' }));
     const ai = screen.getByRole('button', { name: 'AI assist' });
     expect(precedes(camera, ai)).toBe(true);
-    expect(precedes(ai, description)).toBe(true);
+    expect(precedes(description, ai)).toBe(true);
+    expect(precedes(await screen.findByText('tape.jpg'), ai)).toBe(true);
     await user.click(ai);
     const accept = await screen.findByRole('button', { name: 'Accept all' });
-    expect(precedes(accept, description)).toBe(true);
+    expect(precedes(ai, accept)).toBe(true);
     expect(description).toHaveValue('');
     await user.click(accept);
     expect(description).toHaveValue('Packing tape');
@@ -7010,6 +7139,7 @@ describe('KeptPhone mobile workflows', () => {
       };
       const request = vi.spyOn(env.adapters.transport, 'request');
       const user = userEvent.setup();
+      await setAppleCapturePreference(env, origin);
       env.renderApp();
       await openAddFromHome(user);
       if (manual) {
@@ -7025,8 +7155,6 @@ describe('KeptPhone mobile workflows', () => {
         return input;
       });
       await user.upload(picker, new File(['photo'], 'item.jpg', { type: 'image/jpeg' }));
-      await user.click(await screen.findByRole('button', { name: /AI provider/ }));
-      await user.click(screen.getByRole('option', { name: 'Apple Intelligence' }));
       await user.click(screen.getByRole('button', { name: 'AI assist' }));
 
       const accept = await screen.findByRole('button', { name: 'Accept all' });
@@ -7112,6 +7240,7 @@ describe('KeptPhone mobile workflows', () => {
     };
     const request = vi.spyOn(env.adapters.transport, 'request');
     const user = userEvent.setup();
+    await setAppleCapturePreference(env, origin, true);
     env.renderApp();
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'Add to this container' }));
@@ -7124,9 +7253,6 @@ describe('KeptPhone mobile workflows', () => {
     );
     if (!picker) throw new Error('Missing photo input');
     await user.upload(picker, new File(['photo'], 'game.jpg', { type: 'image/jpeg' }));
-    await user.click(await screen.findByRole('button', { name: /AI provider/ }));
-    await user.click(screen.getByRole('option', { name: 'Apple Intelligence' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Search online for details' }));
     await user.click(screen.getByRole('button', { name: 'AI assist' }));
     const accept = await screen.findByRole('button', { name: 'Accept all' });
     expect(lookup).toHaveBeenCalledWith(
