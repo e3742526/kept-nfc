@@ -1,53 +1,26 @@
 ---
 title: Handling a security report
-description: What a maintainer does with a vulnerability report - the private channel, the commitments in SECURITY.md, fixing, releasing and disclosing.
+description: The SheepKeep security policy and the process for handling a vulnerability report privately.
 ---
 
-[`SECURITY.md`](https://github.com/keptinventory/kept/blob/main/SECURITY.md) is the reporter's
-side of this. It promises things the maintainer has to keep; this page lists them and the steps
-around them. The operator-facing summary of Kept's defences is the
-[security model](/admin/security-model/).
+The [SheepKeep security policy](https://github.com/e3742526/kept-nfc/blob/main/SECURITY.md)
+describes how to report a vulnerability in this fork. It currently records that GitHub private
+vulnerability reporting is disabled. Keep vulnerability details out of public reports.
+For vulnerabilities in Kept itself, see the
+[upstream security policy](https://github.com/keptinventory/kept/security/policy).
 
-## The channel
-
-**GitHub private vulnerability reporting is the only channel**: the repository's **Security** tab →
-**Report a vulnerability**. There is no security email address. Only
-the reporter and the maintainer see the report. Conduct reports use the same private route, titled
-"Conduct report".
-
-:::caution[Switch it on]
-Private vulnerability reporting is off while the repository is private. It must be switched on
-right after the flip (Settings → Security), or the button SECURITY.md points to isn't there
-(1.0 checklist, row 6.4).
-:::
-
-A report that arrives anywhere else (a public issue, a discussion, a pull request) should be moved
-to the private channel without discussing the details in public.
-
-## What SECURITY.md commits to
-
-| Commitment | Detail |
-|---|---|
-| Supported versions | the latest minor release (`X.Y`); the one before it for 90 days after the latest is published; nothing older |
-| Critical fixes | within **7 days** of a confirmed report |
-| Response | an acknowledgement, then a fix or a reasoned answer |
-| Disclosure | a date agreed with the reporter |
-| Credit | in the release notes, unless the reporter prefers not |
-| When it applies | from 1.0; Kept has no supported release before it |
-
-These come from D187 (the support window and the 7 days) and D83 (`SECURITY.md` and GitHub's
-private advisories) ([decision labels](/maintainers/decisions/)).
+The [security model](/admin/security-model/) describes the application's defenses.
 
 ## Working a report
 
+When a report arrives through a private channel, keep discussion and fixes private until disclosure.
+
 1. **Acknowledge** in the report's thread.
-2. **Confirm** it on your own instance. Kept is self-hosted: there is no Kept-run service, and
-   SECURITY.md asks reporters to test only their own instance too. The report should name the
+2. **Confirm** it on an instance you operate. The report should name the
    version (`/version` answers it).
 3. **Fix it privately.** The report becomes a draft security advisory on GitHub, which can open a
-   temporary private fork for the fix (a GitHub feature; Kept has no written procedure of its own
-   for it). The fix follows the same rules as any change: a test first, the full local gate
-   (`bash scripts/ci-local.sh`), additive migrations.
+   temporary private fork if needed. Follow the same rules as for any change, including tests,
+   the local gate (`bash scripts/ci-local.sh`) and additive migrations.
 4. **Release.** Merge the fix to `main` and cut a release the usual way
    ([releasing](/maintainers/releasing/)): a tag starts `release.yml`. The release tooling only
    publishes a version newer than every existing `v*` tag, from a commit on `main`, so a fix ships
@@ -62,7 +35,7 @@ A fix is only useful if people can trust the image they pull. From `1.0.0` every
 
 ## The audit record
 
-Kept has had a security review of personal tokens, the API, MCP, OAuth connectors, the
+Before the fork, Kept had a security review of personal tokens, the API, MCP, OAuth connectors, the
 assistant, webhooks, OIDC and semantic search (2026-10-06: 0 high, 5 medium, all fixed with a
 test, 19 low left as they are), and an audit of secrets, personal data and attribution across the
 whole history before going public. The operator's summary of the threat model is
