@@ -108,10 +108,11 @@ driver options and feed guides before trying narrow media. [CUPS printing option
 
 ## Choose the label identity and QR type
 
-- **Temporary write-in** issues a batch under `TMP`. **Preprinted category** uses your
-  three-letter prefix and category name. A batch such as `TOL-A09Z-0001` has one random Base36
-  series key and increasing sequence numbers. Use **Prepare labels** to save the batch before
-  printing.
+- **Printed prefix** shows each three-letter code with its purpose, such as **TMP — Temporary**,
+  **BIN — Bin**, **CAB — Cabinet**, or **DRW — Drawer**. **Temporary write-in** registers a batch
+  under `TMP`. **Preprinted category** registers it under the chosen prefix and prints the category
+  name you enter. A batch such as `CAB-A09Z-0001` has one random Base36 series key and increasing
+  sequence numbers. Use **Prepare labels** to save the batch before printing.
 - Existing records use their registered identifier. On 1.2 × 0.8 stock, the dedicated layout
   reserves the full bottom line for the identifier and flows the short name, model and relevant
   tag indicators beside the QR. Choose **Identification only** to leave that space available to

@@ -15,7 +15,16 @@ export const DEVICE_LABEL_PREFIX = /^[A-Z]{3}$/;
  * Purposes offered when a series is made. Any three letters are accepted; these are the house
  * ones. `TMP` is for write-in labels.
  */
-export const DEVICE_LABEL_PREFIXES = ['BIN', 'ITM', 'LOC', 'SHF', 'TMP', 'GEN'] as const;
+export const DEVICE_LABEL_PREFIXES = [
+  'BIN',
+  'ITM',
+  'LOC',
+  'SHF',
+  'CAB',
+  'DRW',
+  'TMP',
+  'GEN',
+] as const;
 
 /**
  * What a person typed or a reader gave, folded onto the alias form: trimmed, upper case, spaces

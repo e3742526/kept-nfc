@@ -35,19 +35,16 @@ export function Choices<T extends string>({
   items,
   change,
   disabled,
-  description,
 }: {
   label: string;
   value: T | null;
   disabled?: boolean | undefined;
-  description?: string | undefined;
   items: { id: T; name: string }[];
   change: (value: T) => void;
 }) {
   return (
     <Select
       label={label}
-      description={description}
       isDisabled={disabled ?? false}
       selectedKey={value}
       items={items}
