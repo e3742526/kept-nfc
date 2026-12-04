@@ -151,6 +151,9 @@ const LabelSheets = lazy(() => import('./label-sheets').then((m) => ({ default: 
 const LocationSettings = lazy(() =>
   import('./location-settings').then((m) => ({ default: m.LocationSettings })),
 );
+const LocationMembers = lazy(() =>
+  import('./location-members').then((m) => ({ default: m.LocationMembers })),
+);
 const Trash = lazy(() => import('./trash').then((m) => ({ default: m.Trash })));
 const BoxPhotos = lazy(() => import('./box-photos').then((m) => ({ default: m.BoxPhotos })));
 const PhotoReview = lazy(() => import('./photo-review').then((m) => ({ default: m.PhotoReview })));
@@ -205,6 +208,7 @@ type Screen =
   | { kind: 'settings' }
   | { kind: 'printerSettings' }
   | { kind: 'locationSettings' }
+  | { kind: 'locationMembers'; locationId: string }
   | { kind: 'ai' }
   | { kind: 'history' }
   | { kind: 'logs' }
@@ -229,6 +233,7 @@ function tabFor(screen: Screen): TabKey {
     case 'settings':
     case 'printerSettings':
     case 'locationSettings':
+    case 'locationMembers':
     case 'ai':
     case 'logs':
     case 'trash':
@@ -2761,12 +2766,29 @@ export function Inventory({
           online={online}
           syncing={working}
           onBack={goBack}
+          onMembers={(locationId) => pushScreen({ kind: 'locationMembers', locationId })}
           onVisibilityChanged={(hide) =>
             updateLocationCache((current) =>
               current.personal ? { ...current, personal: { ...current.personal, hide } } : current,
             )
           }
           onDeleted={(id) => updateLocationCache((current) => withoutLocation(current, id))}
+          onAuthError={onSignOut}
+        />
+      )}
+      {screen.kind === 'locationMembers' && (
+        <LocationMembers
+          key={JSON.stringify([
+            connection.id,
+            connection.origin,
+            connection.account,
+            connection.epoch,
+            screen.locationId,
+          ])}
+          locationId={screen.locationId}
+          connection={connection}
+          online={online}
+          onBack={goBack}
           onAuthError={onSignOut}
         />
       )}

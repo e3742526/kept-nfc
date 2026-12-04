@@ -27,6 +27,7 @@ import type {
   UpdateAttachmentBody,
 } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
+import type { Member, PendingInvite } from '@/api/types';
 import * as cameraSession from '@/camera/session';
 import { ConfirmProvider } from '@/components/ui/confirm';
 import { activateLocale, i18n } from '@/i18n/i18n';
@@ -4229,6 +4230,189 @@ describe('KeptPhone mobile workflows', () => {
     act(() => env.emitAppState(true));
     expect(await screen.findByText(/showing because it's your only location/)).toBeVisible();
   });
+
+  it.each(['owner', 'admin', 'viewer'] as const)(
+    'manages household members using the live %s role',
+    async (role) => {
+      const origin = 'https://kept.example.com';
+      const connection = {
+        id: `${origin}|ibrahim|epoch-1`,
+        origin,
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      };
+      const env = createFakeEnvironment({ initialConnection: connection });
+      const locationId = env.rooms[0]?.locationId;
+      if (!locationId) throw new Error('Missing Home location');
+      const home = paths.location(locationId);
+      const members = paths.locationMembers(locationId);
+      const invites = paths.locationInvites(locationId);
+      const membershipExpiresAt = role === 'admin' ? '2099-01-01T12:00:00.000Z' : null;
+      const writes = vi.fn();
+      let pending: PendingInvite[] = [];
+      const alex: Member = {
+        membershipId: 'membership-alex',
+        userId: 'alex',
+        displayName: 'Alex',
+        email: null,
+        username: null,
+        role: 'member',
+        expiresAt: null,
+        managed: false,
+        managedByName: null,
+        lastActiveAt: null,
+        twoFactorEnabled: false,
+        isYou: false,
+        rowVersion: 3,
+      };
+      let viewerMoney = false;
+      let removed = false;
+      const request = env.adapters.transport.request;
+      env.adapters.transport.request = async <T,>(
+        conn: Connection,
+        path: string,
+        options?: NativeRequestOptions,
+      ) => {
+        if (path.startsWith(capturePaths.syncSnapshot)) {
+          const page = await request<SnapshotPage>(conn, path, options);
+          return {
+            ...page,
+            locations: page.locations.map((location) => ({ ...location, kind: 'home' })),
+          } as T;
+        }
+        if (path === home) {
+          if (options?.method === 'PATCH') {
+            writes(path, options);
+            viewerMoney = (options.body as { moneyVisibleToViewers: boolean })
+              .moneyVisibleToViewers;
+          }
+          return {
+            id: locationId,
+            name: 'Home',
+            kind: 'home',
+            timezone: 'America/New_York',
+            role,
+            membershipExpiresAt,
+            moneyVisibleToViewers: viewerMoney,
+            rowVersion: 2,
+          } as T;
+        }
+        if (path === members) {
+          return {
+            members: [
+              ...(removed ? [] : [alex]),
+              { ...alex, membershipId: 'membership-sam', displayName: 'Sam', role: 'admin' },
+            ],
+            invites: pending,
+            nextCursor: null,
+          } as T;
+        }
+        if (path === invites) {
+          writes(path, options);
+          const invite = {
+            id: 'pending-invite',
+            role: 'member',
+            expiresAt: '2090-01-08T12:00:00.000Z',
+            membershipExpiresAt,
+            email: null,
+            createdByName: 'Ibrahim',
+            createdAt: '2090-01-01T12:00:00.000Z',
+          } satisfies PendingInvite;
+          pending = [invite];
+          return { ...invite, url: `${origin}/invite#fixture-token` } as T;
+        }
+        if (path === paths.locationInvite(locationId, 'pending-invite')) {
+          writes(path, options);
+          pending = [];
+          return undefined as T;
+        }
+        if (path === paths.locationMember(locationId, alex.membershipId)) {
+          writes(path, options);
+          if (options?.method === 'DELETE') {
+            removed = true;
+            return undefined as T;
+          }
+          alex.role = 'viewer';
+          return alex as T;
+        }
+        return request<T>(conn, path, options);
+      };
+
+      const user = userEvent.setup();
+      env.renderApp();
+      await openSettings(user);
+      await user.click(await screen.findByRole('button', { name: 'Locations' }));
+      await user.click(await screen.findByRole('button', { name: 'Members of Home' }));
+      const roster = within(await screen.findByRole('list', { name: 'Location members' }));
+      expect(roster.getByText('Alex')).toBeVisible();
+      if (role === 'viewer') {
+        expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+        expect(roster.queryByRole('button', { name: 'Edit access for Alex' })).toBeNull();
+        expect(screen.queryByRole('switch', { name: /purchase and value/ })).toBeNull();
+        expect(writes).not.toHaveBeenCalled();
+        return;
+      }
+
+      expect(!!roster.queryByRole('button', { name: 'Edit access for Sam' })).toBe(
+        role === 'owner',
+      );
+      await user.click(screen.getByRole('button', { name: 'Invite' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Invite to Home' }));
+      expect(dialog.getByRole('radio', { name: 'Member' })).toBeChecked();
+      expect(!!dialog.queryByRole('radio', { name: 'Admin' })).toBe(role === 'owner');
+      if (role === 'admin') {
+        expect(dialog.getByRole('switch', { name: 'Set an access end date' })).toBeDisabled();
+      }
+      await user.click(dialog.getByRole('button', { name: 'Create invite link' }));
+      expect(await dialog.findByRole('button', { name: 'Copy invite link' })).toBeVisible();
+      expect(writes).toHaveBeenCalledWith(invites, {
+        method: 'POST',
+        body: { role: 'member', membershipExpiresAt },
+        idempotencyKey: expect.any(String),
+      });
+      await user.click(dialog.getByRole('button', { name: 'Done' }));
+      await user.click(await screen.findByRole('button', { name: 'Revoke' }));
+      const confirm = within(
+        await screen.findByRole('alertdialog', { name: 'Revoke this invite?' }),
+      );
+      await user.click(confirm.getByRole('button', { name: 'Revoke' }));
+      await waitFor(() => expect(screen.queryByText('Pending invites')).toBeNull());
+      expect(writes).toHaveBeenCalledWith(paths.locationInvite(locationId, 'pending-invite'), {
+        method: 'DELETE',
+      });
+
+      if (role === 'owner') {
+        await user.click(roster.getByRole('button', { name: 'Edit access for Alex' }));
+        const edit = within(await screen.findByRole('dialog', { name: 'Edit access for Alex' }));
+        await user.click(edit.getByRole('radio', { name: 'Viewer' }));
+        await user.click(edit.getByRole('button', { name: 'Save access' }));
+        await waitFor(() => expect(roster.getByText('Viewer')).toBeVisible());
+        expect(writes).toHaveBeenCalledWith(paths.locationMember(locationId, alex.membershipId), {
+          method: 'PATCH',
+          ifMatch: 3,
+          body: { role: 'viewer' },
+        });
+        const settings = screen.getByRole('switch', { name: /purchase and value/ });
+        await user.click(settings);
+        await waitFor(() => expect(settings).toBeChecked());
+        expect(writes).toHaveBeenCalledWith(home, {
+          method: 'PATCH',
+          ifMatch: 2,
+          body: { moneyVisibleToViewers: true },
+        });
+        const editAccess = roster.getByRole('button', { name: 'Edit access for Alex' });
+        await waitFor(() => expect(editAccess).toBeEnabled());
+        await user.click(editAccess);
+        await user.click(await screen.findByRole('button', { name: 'Remove member' }));
+        const removal = within(await screen.findByRole('alertdialog', { name: /Remove.*Alex/ }));
+        await user.click(removal.getByRole('button', { name: 'Remove' }));
+        await waitFor(() => expect(roster.queryByText('Alex')).toBeNull());
+        expect(writes).toHaveBeenCalledWith(paths.locationMember(locationId, alex.membershipId), {
+          method: 'DELETE',
+        });
+      }
+    },
+  );
 
   it('moves an item to Trash directly from its record after confirmation', async () => {
     const origin = 'https://kept.example.com';

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { MapPin, Trash2 } from 'lucide-react';
+import { MapPin, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { paths } from '@/api/paths';
 import { useErrorText } from '@/components/page';
@@ -20,6 +20,7 @@ export function LocationSettings({
   online,
   syncing,
   onBack,
+  onMembers,
   onVisibilityChanged,
   onDeleted,
   onAuthError,
@@ -29,6 +30,7 @@ export function LocationSettings({
   online: boolean;
   syncing: boolean;
   onBack: () => void;
+  onMembers: (id: string) => void;
   onVisibilityChanged: (hide: boolean) => Promise<void>;
   onDeleted: (id: string) => Promise<void>;
   onAuthError: (reason: 'expired' | 'restored') => void;
@@ -144,25 +146,37 @@ export function LocationSettings({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3"
               >
                 <bdi className="break-words font-semibold">{name}</bdi>
-                {location.role === 'owner' && location.kind && location.kind !== 'personal' && (
-                  <Button
-                    variant="secondary"
-                    className="text-danger"
-                    isDisabled={disabled}
-                    onPress={() => {
-                      setTyped('');
-                      setError('');
-                      setDeleting(location);
-                    }}
-                  >
-                    <Trash2 size={16} aria-hidden />
-                    <span>
-                      <Trans>
-                        Delete <bdi>{name}</bdi>…
-                      </Trans>
-                    </span>
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {location.kind && location.kind !== 'personal' && (
+                    <Button
+                      variant="secondary"
+                      aria-label={t`Members of ${name}`}
+                      onPress={() => onMembers(location.id)}
+                    >
+                      <Users size={16} aria-hidden />
+                      <Trans>Members</Trans>
+                    </Button>
+                  )}
+                  {location.role === 'owner' && location.kind && location.kind !== 'personal' && (
+                    <Button
+                      variant="secondary"
+                      className="text-danger"
+                      isDisabled={disabled}
+                      onPress={() => {
+                        setTyped('');
+                        setError('');
+                        setDeleting(location);
+                      }}
+                    >
+                      <Trash2 size={16} aria-hidden />
+                      <span>
+                        <Trans>
+                          Delete <bdi>{name}</bdi>…
+                        </Trans>
+                      </span>
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}

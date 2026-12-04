@@ -36478,3 +36478,114 @@ msgstr "Saved on this iPhone. Waiting for the item to sync…"
 #: src/native/capture-label-output.tsx
 msgid "This capture was discarded."
 msgstr "This capture was discarded."
+
+#: src/native/location-members.tsx
+msgid "(you)"
+msgstr "(you)"
+
+#. placeholder {0}: format.day(capDay)
+#: src/native/location-members.tsx
+msgid "Access can’t extend past your own end date, {0}."
+msgstr "Access can’t extend past your own end date, {0}."
+
+#: src/native/location-members.tsx
+msgid "Access changed. Review the latest settings and try again."
+msgstr "Access changed. Review the latest settings and try again."
+
+#. placeholder {0}: format.day(dayOf(invite.membershipExpiresAt, data.location.timezone))
+#. placeholder {0}: format.day(dayOf(member.expiresAt, data.location.timezone))
+#: src/native/location-members.tsx
+msgid "Access until {0}"
+msgstr "Access until {0}"
+
+#: src/native/location-members.tsx
+msgid "Access updated."
+msgstr "Access updated."
+
+#: src/native/location-members.tsx
+msgid "Applies to every viewer of this location."
+msgstr "Applies to every viewer of this location."
+
+#: src/native/location-members.tsx
+msgid "Connect to the server to see and manage members."
+msgstr "Connect to the server to see and manage members."
+
+#: src/native/location-members.tsx
+msgid "Copy invite link"
+msgstr "Copy invite link"
+
+#: src/native/location-members.tsx
+msgid "Edit access"
+msgstr "Edit access"
+
+#: src/native/location-members.tsx
+msgid "Edit access for {name}"
+msgstr "Edit access for {name}"
+
+#. placeholder {0}: member.displayName
+#: src/native/location-members.tsx
+msgid "Edit access for <0>{0}</0>"
+msgstr "Edit access for <0>{0}</0>"
+
+#: src/native/location-members.tsx
+msgid "Invite revoked."
+msgstr "Invite revoked."
+
+#. placeholder {0}: location.name
+#: src/native/location-members.tsx
+msgid "Invite to <0>{0}</0>"
+msgstr "Invite to <0>{0}</0>"
+
+#. placeholder {0}: format.day(dayOf(invite.expiresAt, data.location.timezone))
+#: src/native/location-members.tsx
+msgid "Link expires {0}"
+msgstr "Link expires {0}"
+
+#: src/native/location-members.tsx
+msgid "Loading members…"
+msgstr "Loading members…"
+
+#: src/native/location-members.tsx
+msgid "Location members"
+msgstr "Location members"
+
+#: src/native/location-members.tsx
+msgid "Member removed."
+msgstr "Member removed."
+
+#: src/native/location-settings.tsx
+msgid "Members of {name}"
+msgstr "Members of {name}"
+
+#: src/native/location-members.tsx
+msgid "Remove member"
+msgstr "Remove member"
+
+#: src/native/location-members.tsx
+msgid "Save access"
+msgstr "Save access"
+
+#: src/native/location-members.tsx
+msgid "Set an access end date"
+msgstr "Set an access end date"
+
+#: src/native/location-members.tsx
+msgid "The invite link will stop working."
+msgstr "The invite link will stop working."
+
+#: src/native/location-members.tsx
+msgid "The invite was created. To get a fresh link, revoke it and create another."
+msgstr "The invite was created. To get a fresh link, revoke it and create another."
+
+#: src/native/location-members.tsx
+msgid "They will lose access to this location."
+msgstr "They will lose access to this location."
+
+#. placeholder {0}: format.day(dayOf(invite.expiresAt, location.timezone))
+#: src/native/location-members.tsx
+msgid "This link works once and expires {0}."
+msgstr "This link works once and expires {0}."
+
+#: src/native/location-members.tsx
+msgid "Viewers can see purchase and value details"
+msgstr "Viewers can see purchase and value details"
