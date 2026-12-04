@@ -1086,7 +1086,7 @@ export function CaptureForm({
     captureLocation?.effectiveModules?.includes('labels');
   const labelPicker = canLabel && destination && (
     <ItemLabelPicker
-      key={`${labelSession}:${destination.locationId}`}
+      key={`${labelSession}:${destination.locationId}:${upcTagDecision === true ? 'upc' : 'capture'}`}
       connection={connection}
       cache={cache}
       locationId={destination.locationId}

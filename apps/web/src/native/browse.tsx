@@ -161,6 +161,7 @@ export function Browse({
   connection,
   online,
   cache,
+  inventoryRevision,
   filters: f,
   onFilters,
   cachedPage,
@@ -181,6 +182,7 @@ export function Browse({
   connection: Connection;
   online: boolean;
   cache: InventoryCache;
+  inventoryRevision?: number;
   filters: BrowseFilters;
   onFilters?: (next: BrowseFilters) => void;
   cachedPage: number;
@@ -325,7 +327,7 @@ export function Browse({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [online, transport, connection, query, revision, locationIds]);
+  }, [online, transport, connection, query, revision, inventoryRevision, locationIds]);
   useEffect(() => {
     if (isAuthRefusal(error)) onAuthError('expired');
     else if (isRestoreEpochMismatch(error)) onAuthError('restored');

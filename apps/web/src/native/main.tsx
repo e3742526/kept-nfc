@@ -902,6 +902,7 @@ export function Inventory({
   const [cachedSearch, setCachedSearch] = useState(false);
   const [working, setWorking] = useState(false);
   const [online, setOnline] = useState(false);
+  const [inventoryRevision, setInventoryRevision] = useState(0);
   const [status, setStatus] = useState('');
   const running = useRef<Promise<void> | null>(null);
   const queuedRefresh = useRef<{ includeFailed: boolean; done: Promise<void> } | null>(null);
@@ -1256,6 +1257,8 @@ export function Inventory({
               : null;
           await refreshInventory(personal);
           if (mounted.current) {
+            if (trigger !== 'passive' || count > 0)
+              setInventoryRevision((revision) => revision + 1);
             setStatus(count ? t`Synced entries: ${count}` : '');
           }
         } catch (error) {
@@ -2249,6 +2252,7 @@ export function Inventory({
                 connection={connection}
                 cache={cacheForLocation(record.target.locationId)}
                 target={record.target}
+                visible={record === screen}
                 openedFromUpc={record.openedFromUpc}
                 pending={pending}
                 syncing={working}
@@ -2580,6 +2584,7 @@ export function Inventory({
                   online={online}
                   cache={cache}
                   initialFilters={browse.filters}
+                  inventoryRevision={inventoryRevision}
                   landing={
                     browse.landing
                       ? {

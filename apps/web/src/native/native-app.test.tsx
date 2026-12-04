@@ -312,6 +312,12 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
           const items = [...serverThings.values()].filter((thing) => thing.locationUncertain);
           return { items, next_cursor: null, total: items.length } as T;
         }
+        if (url.pathname === inventoryPaths.things && url.searchParams.has('containerId')) {
+          const items = [...serverThings.values()].filter(
+            (thing) => thing.containerId === url.searchParams.get('containerId'),
+          );
+          return { items, next_cursor: null } as T;
+        }
         if (path === paths.me) {
           if (meOverride) return meOverride(_conn) as T;
           return { id: 'ibrahim', email: 'ibrahim@kept.test' } as T;
@@ -1765,11 +1771,16 @@ describe('KeptPhone mobile workflows', () => {
     await openWinterBox(user);
 
     async function queueAndOpen() {
-      await user.click(await screen.findByRole('button', { name: 'Queue label' }));
-      expect(await screen.findByText('Added to print queue.')).toBeVisible();
+      const queueLabel = await screen.findByRole('button', { name: 'Queue label' });
+      const record = queueLabel.closest('section');
+      if (!record) throw new Error('Missing label actions');
+      await user.click(queueLabel);
+      expect(await within(record).findByText('Added to print queue.')).toBeVisible();
       await user.click(screen.getByRole('button', { name: 'View print queue' }));
-      expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeVisible();
-      expect(await screen.findByText(row.name)).toBeVisible();
+      const heading = await screen.findByRole('heading', { name: 'Print queue' });
+      const queue = heading.closest('section');
+      if (!queue) throw new Error('Missing Print queue');
+      expect(await within(queue).findByText(row.name)).toBeVisible();
       expect(screen.getByRole('button', { name: 'Prepare labels' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: 'Back' }));
     }
@@ -2165,7 +2176,10 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(await screen.findByRole('button', { name: /Places$/ }));
     await user.click(await screen.findByRole('button', { name: /^Garage/ }));
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
-    expect(await screen.findByText(code)).toBeInTheDocument();
+    const inspect = await screen.findByRole('button', { name: 'Inspect NFC tag' });
+    const labels = inspect.closest('section');
+    if (!labels) throw new Error('Missing label screen');
+    expect(await within(labels).findByText(code)).toBeVisible();
     expect(issue).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }));
     const fingerprint = 'c'.repeat(64);
     env.pushScan(
@@ -3356,6 +3370,8 @@ describe('KeptPhone mobile workflows', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Attic' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     await openAddFromHome(user);
     await user.click(screen.getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: /Room or box/ }));
@@ -3851,11 +3867,11 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'Add photos' }));
-    const picker = await waitFor(() => {
-      const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
-      if (!input) throw new Error('Expected photo picker');
-      return input;
-    });
+    const savePhotos = await screen.findByRole('button', { name: 'Save photos' });
+    const picker = savePhotos
+      .closest('form')
+      ?.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
+    if (!picker) throw new Error('Expected photo picker');
     expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
     await user.upload(picker, new File(['image bytes'], 'bin.jpg', { type: 'image/jpeg' }));
     await user.click(screen.getByRole('button', { name: 'Save photos' }));
@@ -3873,7 +3889,7 @@ describe('KeptPhone mobile workflows', () => {
       file: env.events.openedRemote[0]?.file,
     });
     expect(env.events.openedRemote[1]?.variant).toBeUndefined();
-    expect(screen.getByText('No cached contents.')).toBeInTheDocument();
+    expect(screen.getByText('This place is empty.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
     await user.click(screen.getByRole('button', { name: /Label size/ }));
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
@@ -5893,16 +5909,10 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('button', { name: 'Assistant' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     await user.click(boxes);
-    expect(await screen.findByRole('button', { name: 'Containers' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await screen.findByRole('heading', { name: 'Containers' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Categories' }));
-    expect(screen.getByRole('button', { name: 'Categories' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await screen.findByRole('heading', { name: 'Categories', level: 2 })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
 
     // A search shows results instead of the command center, and the enter arrow opens Browse.
@@ -6443,6 +6453,7 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     expect(save).toHaveBeenCalledTimes(1);
@@ -6462,6 +6473,7 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     save.mockRejectedValueOnce(new StorageFullError());
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
@@ -6477,6 +6489,7 @@ describe('KeptPhone mobile workflows', () => {
     env.setOnline(false);
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     expect(save).toHaveBeenCalledTimes(3);
@@ -6526,6 +6539,7 @@ describe('KeptPhone mobile workflows', () => {
       try {
         await snapshotStarted.promise;
         await user.click(await screen.findByRole('button', { name: 'Browse' }));
+        await user.click(await screen.findByRole('button', { name: 'All items' }));
         await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
         await detailStarted.promise;
         const detailFirst = order === 'detail first' || order === 'detail write fails';
@@ -7728,7 +7742,9 @@ describe('KeptPhone mobile workflows', () => {
       ),
     );
     expect(screen.getByText('UPC: 012345678905')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Write new NFC tag' })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Write new NFC tag' })).toBeVisible(),
+    );
   });
 
   it('gives a new item a scanned blank label or a newly written NFC tag, claimed at sync', async () => {

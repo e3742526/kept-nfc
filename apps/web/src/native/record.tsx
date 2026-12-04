@@ -307,6 +307,7 @@ export function RecordScreen({
   pending = [],
   syncing = false,
   online = true,
+  visible = true,
   openedFromUpc = false,
   browsePins,
   onSearchEverywhere,
@@ -329,6 +330,7 @@ export function RecordScreen({
   pending?: readonly PendingCapture[];
   syncing?: boolean;
   online?: boolean;
+  visible?: boolean;
   openedFromUpc?: boolean;
   browsePins?: ReturnType<typeof useBrowsePins>;
   onSearchEverywhere?: (query: string) => void;
@@ -400,6 +402,7 @@ export function RecordScreen({
   const thingSnapshot = online && target.kind === 'thing' ? cache?.asOf : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: revalidate after inventory refresh, local writes and outbox completion.
   useEffect(() => {
+    if (!visible) return;
     if (pendingPlace) {
       setUnavailable(false);
       setStatus('');
@@ -474,6 +477,7 @@ export function RecordScreen({
     request,
     target,
     thingSnapshot,
+    visible,
   ]);
 
   const thing = detail?.thing;
@@ -1551,6 +1555,7 @@ export function RecordScreen({
               parent={{ ...target, kindKey: row.kindKey }}
               onClose={() => setPlaceAction(undefined)}
               onCreated={(target) => {
+                setPlaceAction(undefined);
                 onInventoryChanged();
                 onOpen(target);
               }}
