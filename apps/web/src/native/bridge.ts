@@ -1,5 +1,5 @@
 import { type PluginListenerHandle, registerPlugin } from '@capacitor/core';
-import { ApiError, toApiError } from '@/api/client';
+import { ApiError, auditEventIds, toApiError } from '@/api/client';
 import type { NativeThermalDocument } from '@/components/labels/thermal/native';
 import type {
   NiimbotDevice,
@@ -100,7 +100,7 @@ export class StorageFullError extends Error {
   }
 }
 
-type NativeResponse = { status: number; body: string };
+type NativeResponse = { status: number; body: string; auditEvents?: string };
 export type LabelSheet = {
   columns: number;
   rows: number;
@@ -319,6 +319,8 @@ export type NativeRequestOptions = {
   body?: unknown;
   ifMatch?: number;
   idempotencyKey?: string;
+  /** Gets the undoable audit events a successful write recorded (`X-Kept-Audit-Event`). */
+  onAuditEvents?: (eventIds: string[]) => void;
 };
 
 export async function nativeRequest<T>(
@@ -336,5 +338,7 @@ export async function nativeRequest<T>(
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     })
     .catch(networkError);
-  return unwrap<T>(answer);
+  const body = await unwrap<T>(answer);
+  options.onAuditEvents?.(auditEventIds(answer.auditEvents ?? null));
+  return body;
 }

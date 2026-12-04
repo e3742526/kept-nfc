@@ -17,6 +17,8 @@ import {
   MapPinOff,
   Package,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   QrCode,
   Radar,
@@ -59,19 +61,24 @@ import { Dialog, Modal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
 import { bdi } from '@/lib/bidi';
 import { useFormat } from '@/lib/format';
+import { matchesAll, queryWords } from '@/offline/local-search';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
 import type { Connection, PhotoInput } from './bridge';
+import { Browse, BrowseSearchField, browseDefaults } from './browse';
+import { BROWSE_PIN_LIMIT, isPinned, type useBrowsePins } from './browse-pins';
 import { CategoryPicker } from './category-picker';
 import { CustomFieldDetails } from './custom-fields';
-import type { Destination } from './destination';
+import { type Destination, PlacePreview } from './destination';
 import { EditRecord } from './edit-record';
 import {
   type InventoryCache,
   inventoryPath,
+  inventorySearchTerm,
   loadDetail,
   loadPlace,
   pendingForRecord,
+  placesById,
   previewUrl,
   type RecordDetail,
 } from './inventory';
@@ -86,6 +93,7 @@ import {
   stageOriginal,
 } from './outbox';
 import { PhotoTrigger } from './photo-input';
+import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 import { PlaceActions } from './place-actions';
 import { forgetPlacePhotos, useOfflinePlacePhotos } from './place-photo-cache';
 import { NativePlacePhotos } from './place-photos';
@@ -256,6 +264,42 @@ function SuggestionForm({
   );
 }
 
+function searchChildPlaces<T extends { id: string; name: string; parentId: string | null }>(
+  cache: InventoryCache,
+  parentId: string,
+  directPlaces: readonly T[],
+  query: string,
+) {
+  const words = queryWords(query);
+  const index = placesById(cache.places);
+  const directIds = new Set(directPlaces.map(({ id }) => id));
+  const matches = new Map(
+    directPlaces
+      .filter(({ name }) => matchesAll(queryWords(name), words))
+      .map((place) => [place.id, place] as const),
+  );
+  const descendants = cache.places.filter((place) => {
+    if (
+      place.id === parentId ||
+      matches.has(place.id) ||
+      place.isUnplaced ||
+      !matchesAll(queryWords([place.name, place.description].join(' ')), words)
+    )
+      return false;
+    const seen = new Set<string>();
+    let child = place;
+    while (child.parentId && !seen.has(child.id)) {
+      if (child.parentId === parentId) return directIds.has(child.id);
+      seen.add(child.id);
+      const next = index.get(child.parentId);
+      if (!next) break;
+      child = next;
+    }
+    return false;
+  });
+  return [...matches.values(), ...descendants];
+}
+
 export function RecordScreen({
   connection,
   cache,
@@ -263,7 +307,12 @@ export function RecordScreen({
   pending = [],
   syncing = false,
   online = true,
+  visible = true,
+  inventoryRevision,
   openedFromUpc = false,
+  browsePins,
+  onSearchEverywhere,
+  onPhotoSearch,
   onClose,
   onOpen,
   onCreateBox,
@@ -282,7 +331,12 @@ export function RecordScreen({
   pending?: readonly PendingCapture[];
   syncing?: boolean;
   online?: boolean;
+  visible?: boolean;
+  inventoryRevision?: number;
   openedFromUpc?: boolean;
+  browsePins?: ReturnType<typeof useBrowsePins>;
+  onSearchEverywhere?: (query: string) => void;
+  onPhotoSearch?: (intent: VisualSearchIntent) => void;
   onClose: () => void;
   onOpen: (target: Target) => void;
   onCreateBox: (place: Destination) => void;
@@ -323,7 +377,10 @@ export function RecordScreen({
   const [changing, setChanging] = useState(false);
   const [categorizing, setCategorizing] = useState(false);
   const [checkId, setCheckId] = useState(newId);
-  const [childRows, setChildRows] = useState<ThingRow[]>([]);
+  const [childPage, setChildPage] = useState<Page<ThingRow>>();
+  const [contentsFailed, setContentsFailed] = useState(false);
+  const [contentsQuery, setContentsQuery] = useState('');
+  const [contentsPage, setContentsPage] = useState(1);
   const [liveContents, setLiveContents] = useState<PlaceContents>();
   const describe = useRef(errorText);
   const format = useFormat();
@@ -347,6 +404,7 @@ export function RecordScreen({
   const thingSnapshot = online && target.kind === 'thing' ? cache?.asOf : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: revalidate after inventory refresh, local writes and outbox completion.
   useEffect(() => {
+    if (!visible) return;
     if (pendingPlace) {
       setUnavailable(false);
       setStatus('');
@@ -421,6 +479,7 @@ export function RecordScreen({
     request,
     target,
     thingSnapshot,
+    visible,
   ]);
 
   const thing = detail?.thing;
@@ -440,18 +499,33 @@ export function RecordScreen({
       ? path
       : [path, name].filter(Boolean).join(' › ');
   const children =
-    cache?.things.filter((item) =>
-      target.kind === 'thing'
-        ? item.containerId === target.id
-        : item.placeId === target.id && !item.containerId,
+    cache?.things.filter(
+      (item) =>
+        item.reviewState === 'confirmed' &&
+        (target.kind === 'thing'
+          ? item.containerId === target.id
+          : item.placeId === target.id && !item.containerId),
     ) ?? [];
   const directContents = target.kind === 'place' && online ? liveContents : undefined;
-  const shownChildren = directContents?.things.items ?? children;
-  const childPlaces =
-    directContents?.places ??
-    (target.kind === 'place'
+  const livePage =
+    target.kind === 'place' ? directContents?.things : online ? childPage : undefined;
+  const shownChildren = (livePage?.items ?? children).filter(
+    (child) => !('reviewState' in child) || child.reviewState !== 'draft',
+  );
+  const cachedPlaces =
+    target.kind === 'place'
       ? (cache?.places.filter((item) => item.parentId === target.id) ?? [])
-      : []);
+      : [];
+  const childPlaces = directContents
+    ? [
+        ...directContents.places,
+        ...cachedPlaces.filter(
+          (item) =>
+            cache?.pendingPlaceIds?.includes(item.id) &&
+            !directContents.places.some(({ id }) => id === item.id),
+        ),
+      ]
+    : cachedPlaces;
   const categoryTags =
     thing?.tags ??
     (cached && 'tagIds' in cached
@@ -522,6 +596,7 @@ export function RecordScreen({
   useEffect(() => {
     if (!online || !browsable || pendingPlace) return;
     let current = true;
+    setContentsFailed(false);
     if (target.kind === 'place') {
       void adapters.transport
         .request<PlaceContents>(
@@ -529,12 +604,15 @@ export function RecordScreen({
           inventoryPaths.placeContents(target.id) + qs({ limit: 100 }),
         )
         .then((contents) => {
-          if (current && Array.isArray(contents?.places) && Array.isArray(contents.things?.items))
+          if (!current) return;
+          if (Array.isArray(contents?.places) && Array.isArray(contents.things?.items))
             setLiveContents(contents);
+          else setContentsFailed(true);
         })
         .catch((error: unknown) => {
           if (!current) return;
           setLiveContents(undefined);
+          setContentsFailed(true);
           if (isAuthRefusal(error)) authErrorRef.current?.('expired');
           else if (isRestoreEpochMismatch(error)) authErrorRef.current?.('restored');
         });
@@ -545,21 +623,34 @@ export function RecordScreen({
     void adapters.transport
       .request<Page<ThingRow>>(
         connection,
-        inventoryPaths.things + qs({ containerId: target.id, limit: 100 }),
+        inventoryPaths.things + qs({ containerId: target.id, limit: 100, sort: 'name' }),
       )
       .then((page) => {
-        if (current) setChildRows(page.items);
+        if (!current) return;
+        if (Array.isArray(page?.items)) setChildPage(page);
+        else setContentsFailed(true);
       })
       .catch((error: unknown) => {
         if (!current) return;
-        setChildRows([]);
+        setChildPage(undefined);
+        setContentsFailed(true);
         if (isAuthRefusal(error)) authErrorRef.current?.('expired');
         else if (isRestoreEpochMismatch(error)) authErrorRef.current?.('restored');
       });
     return () => {
       current = false;
     };
-  }, [adapters, browsable, connection, online, pendingPlace, request, target]);
+  }, [
+    adapters,
+    browsable,
+    connection,
+    online,
+    pendingPlace,
+    request,
+    target,
+    cache?.asOf,
+    inventoryRevision,
+  ]);
 
   function changed() {
     setEditor(undefined);
@@ -853,6 +944,19 @@ export function RecordScreen({
     connection.origin,
   );
   const photoDialogLabel = photoDialog?.name ?? t`Photograph`;
+  const canPin =
+    !!browsePins &&
+    (box || availablePlace) &&
+    cache?.locations.some(({ id }) => id === target.locationId);
+  const pinned = browsePins && isPinned(browsePins.pins, target);
+  const pinFull = !!browsePins && !pinned && browsePins.pins.length >= BROWSE_PIN_LIMIT;
+  const scopedQuery = inventorySearchTerm(contentsQuery);
+  const matchedPlaces =
+    scopedQuery && cache && target.kind === 'place'
+      ? searchChildPlaces(cache, target.id, childPlaces, scopedQuery)
+      : [];
+  const incompleteContents = cache?.truncated && !livePage;
+  const loadingContents = online && !pendingPlace && !livePage && !contentsFailed;
   const showContents = section === 'all' || section === 'contents';
   const showMedia = section === 'all' || section === 'media';
   const showHistory = section === 'all' || section === 'history';
@@ -861,6 +965,52 @@ export function RecordScreen({
     attachments.length > 0 ||
     locationPhotos.length > 0 ||
     (online && Boolean(thing || place));
+  const renderPlaceChild = (child: (typeof childPlaces)[number]) => (
+    <li key={child.id}>
+      <Button
+        variant="secondary"
+        className="kept-phone-row"
+        onPress={() => onOpen({ id: child.id, kind: 'place', locationId: target.locationId })}
+      >
+        <span className="kept-row-lead" aria-hidden>
+          <PlacePreview connection={connection} id={child.id} online={online} />
+        </span>
+        <span className="kept-row-body">
+          <bdi className="font-semibold">{child.name}</bdi>
+        </span>
+        <ChevronRight size={18} className="kept-row-chevron rtl:rotate-180" aria-hidden />
+      </Button>
+    </li>
+  );
+  const renderChild = (child: (typeof shownChildren)[number]) => {
+    const image = online && 'thumbUrl' in child && previewUrl(child.thumbUrl, connection.origin);
+    return (
+      <li key={child.id}>
+        <Button
+          variant="secondary"
+          className="kept-phone-row"
+          onPress={() => onOpen({ id: child.id, kind: 'thing', locationId: child.locationId })}
+        >
+          {image ? (
+            <PhotoImage src={image} rotation={child.thumbnailRotation} className="kept-thumb" />
+          ) : (
+            <span className="kept-row-lead" aria-hidden>
+              <Package size={18} />
+            </span>
+          )}
+          <span className="kept-row-body">
+            <bdi className="font-semibold">{child.name ?? t`Untitled`}</bdi>
+            {Number(child.quantity) > 1 && (
+              <span className="text-small font-normal text-ink-2">
+                {t`Quantity: ${child.quantity}`}
+              </span>
+            )}
+          </span>
+          <ChevronRight size={18} className="kept-row-chevron rtl:rotate-180" aria-hidden />
+        </Button>
+      </li>
+    );
+  };
   return (
     <section className="grid gap-4">
       {openedFromUpc &&
@@ -889,7 +1039,9 @@ export function RecordScreen({
         }
       />
       {unavailable || !row ? (
-        <p role="status">{status || t`Opening inventory…`}</p>
+        <p role="status">
+          {status || (!online ? t`This record is unavailable offline.` : t`Opening inventory…`)}
+        </p>
       ) : (
         <>
           <header className="kept-card">
@@ -921,9 +1073,23 @@ export function RecordScreen({
                 />
               ))}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-display font-semibold">
+              <h2 className="text-display font-semibold wrap-anywhere" data-record-title>
                 <bdi>{name}</bdi>
               </h2>
+              {canPin && browsePins && (
+                <Button
+                  variant="secondary"
+                  className="min-h-11 min-w-11"
+                  aria-label={pinned ? t`Unpin ${name}` : t`Pin ${name}`}
+                  aria-pressed={pinned}
+                  isDisabled={!browsePins.ready || pinFull}
+                  isPending={browsePins.busy}
+                  onPress={() => void browsePins.toggle(target)}
+                >
+                  {pinned ? <PinOff size={16} aria-hidden /> : <Pin size={16} aria-hidden />}
+                  {pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
+                </Button>
+              )}
               {online && canEdit && place && !place.isUnplaced && (
                 <Button
                   variant="secondary"
@@ -941,7 +1107,7 @@ export function RecordScreen({
             {path && (
               <p className="flex items-start gap-1.5 text-small text-ink-2">
                 <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden />
-                <span>
+                <span className="min-w-0 wrap-anywhere">
                   {unknown ? (
                     <>
                       <Trans>Location unknown</Trans>{' '}
@@ -954,7 +1120,7 @@ export function RecordScreen({
                       </>
                     )
                   )}
-                  <bdi>{path}</bdi>
+                  <bdi>{browsable ? destinationPath : path}</bdi>
                 </span>
               </p>
             )}
@@ -1003,6 +1169,180 @@ export function RecordScreen({
               </p>
             )}
           </header>
+          {canPin && browsePins?.failed && (
+            <p role="alert">
+              <Trans>Could not load or save pinned places.</Trans>
+            </p>
+          )}
+          {canPin && pinFull && (
+            <p className="m-0 text-small text-ink-2">
+              {t`You can pin up to ${BROWSE_PIN_LIMIT} places and containers.`}
+            </p>
+          )}
+          {showContents && browsable && (
+            <section className="grid gap-3" aria-label={t`Contents`}>
+              {cache && onSearchEverywhere && (
+                <>
+                  <BrowseSearchField
+                    label={t`Search in ${name}`}
+                    query={contentsQuery}
+                    onQuery={(query) => {
+                      setContentsQuery(query);
+                      setContentsPage(1);
+                    }}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onPress={() => onSearchEverywhere(contentsQuery)}>
+                      <Trans>Search everywhere</Trans>
+                    </Button>
+                    {onPhotoSearch && currentLocation && (
+                      <PhotoSearchActions
+                        online={online}
+                        locationName={currentLocation.name}
+                        compact
+                        onOpen={(mode) =>
+                          onPhotoSearch({
+                            mode,
+                            text: contentsQuery,
+                            locationId: target.locationId,
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+              {scopedQuery && cache ? (
+                <>
+                  {matchedPlaces.length > 0 && (
+                    <div className="grid gap-2">
+                      <h3 className="kept-card-title">
+                        <Trans>Places</Trans>
+                      </h3>
+                      <ul className="grid gap-2">{matchedPlaces.map(renderPlaceChild)}</ul>
+                    </div>
+                  )}
+                  <Browse
+                    embedded
+                    connection={connection}
+                    cache={cache}
+                    online={online}
+                    inventoryRevision={inventoryRevision}
+                    locationId={target.locationId}
+                    filters={{
+                      ...browseDefaults,
+                      q: contentsQuery,
+                      sort: 'name',
+                      rooms: target.kind === 'place' ? [target.id] : [],
+                      bins: target.kind === 'thing' ? [target.id] : [],
+                    }}
+                    cachedPage={contentsPage}
+                    onCachedPage={setContentsPage}
+                    onOpen={onOpen}
+                    onAuthError={(reason) => authErrorRef.current?.(reason)}
+                    onInventoryChanged={onInventoryChanged}
+                  />
+                </>
+              ) : (
+                <>
+                  {loadingContents && (
+                    <p role="status" className="m-0 text-small">
+                      <Trans>Loading contents…</Trans>
+                    </p>
+                  )}
+                  {incompleteContents && (
+                    <p role="status" className="m-0 text-small text-ink-2">
+                      <Trans>Some items are missing from this device.</Trans>
+                    </p>
+                  )}
+                  {contentsFailed && online && (
+                    <p role="status" className="m-0 text-small text-ink-2">
+                      <Trans>Could not refresh contents. Showing cached inventory.</Trans>
+                    </p>
+                  )}
+                  {!loadingContents &&
+                    !incompleteContents &&
+                    !contentsFailed &&
+                    childPlaces.length === 0 &&
+                    boxPending.length === 0 &&
+                    shownChildren.length === 0 &&
+                    !livePage?.next_cursor && (
+                      <p className="m-0 text-ink-2">
+                        <Trans>This place is empty.</Trans>
+                      </p>
+                    )}
+                  {(childPlaces.length > 0 ||
+                    shownChildren.some(({ isContainer }) => isContainer)) && (
+                    <div className="grid gap-2">
+                      <h3 className="kept-card-title">
+                        <Trans>Places and containers</Trans>
+                      </h3>
+                      <ul className="grid gap-2">
+                        {childPlaces.map(renderPlaceChild)}
+                        {shownChildren.filter(({ isContainer }) => isContainer).map(renderChild)}
+                      </ul>
+                    </div>
+                  )}
+                  {shownChildren.some(({ isContainer }) => !isContainer) && (
+                    <div className="grid gap-2">
+                      <h3 className="kept-card-title">
+                        <Trans>Items stored here</Trans>
+                      </h3>
+                      <ul className="grid gap-2">
+                        {shownChildren.filter(({ isContainer }) => !isContainer).map(renderChild)}
+                      </ul>
+                    </div>
+                  )}
+                  {livePage?.next_cursor && (
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      isPending={changing}
+                      onPress={() =>
+                        void update(async () => {
+                          const cursor = livePage.next_cursor ?? undefined;
+                          if (directContents) {
+                            const page = await adapters.transport.request<PlaceContents>(
+                              connection,
+                              inventoryPaths.placeContents(target.id) + qs({ limit: 100, cursor }),
+                            );
+                            setLiveContents({
+                              ...page,
+                              things: {
+                                ...page.things,
+                                items: [...livePage.items, ...page.things.items],
+                              },
+                            });
+                          } else {
+                            const page = await adapters.transport.request<Page<ThingRow>>(
+                              connection,
+                              inventoryPaths.things +
+                                qs({ containerId: target.id, limit: 100, sort: 'name', cursor }),
+                            );
+                            setChildPage({ ...page, items: [...livePage.items, ...page.items] });
+                          }
+                        })
+                      }
+                    >
+                      <Trans>Show more</Trans>
+                    </Button>
+                  )}
+                  {box && online && canEdit && !cache?.truncated && children.length <= 500 && (
+                    <Button
+                      size="small"
+                      variant="secondary"
+                      isPending={changing}
+                      onPress={() => void checkContents()}
+                    >
+                      <CheckCheck size={15} aria-hidden />
+                      <Trans>Contents checked, unchanged</Trans>
+                    </Button>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
           {(canQueueLabel || placeLabelCode || canIssuePlaceLabel || recordLabel) && (
             <div className="flex flex-wrap items-start gap-2">
               {canQueueLabel && (
@@ -1228,6 +1568,7 @@ export function RecordScreen({
               parent={{ ...target, kindKey: row.kindKey }}
               onClose={() => setPlaceAction(undefined)}
               onCreated={(target) => {
+                setPlaceAction(undefined);
                 onInventoryChanged();
                 onOpen(target);
               }}
@@ -1747,127 +2088,6 @@ export function RecordScreen({
                     </Button>
                   )}
                 </>
-              )}
-            </section>
-          )}
-          {showContents && (box || target.kind === 'place') && (
-            <section className="kept-card">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="kept-card-title">
-                  <Package size={16} aria-hidden />
-                  <Trans>Contents</Trans>
-                </h3>
-                {box && online && canEdit && !cache?.truncated && children.length <= 500 && (
-                  <Button
-                    size="small"
-                    variant="secondary"
-                    isPending={changing}
-                    onPress={() => void checkContents()}
-                  >
-                    <CheckCheck size={15} aria-hidden />
-                    <Trans>Contents checked, unchanged</Trans>
-                  </Button>
-                )}
-              </div>
-              {shownChildren.length === 0 && childPlaces.length === 0 ? (
-                <p className="text-ink-2">
-                  <Trans>No cached contents.</Trans>
-                </p>
-              ) : (
-                <ul className="grid gap-2">
-                  {childPlaces.map((child) => (
-                    <li key={child.id}>
-                      <Button
-                        variant="secondary"
-                        className="kept-phone-row"
-                        onPress={() =>
-                          onOpen({ id: child.id, kind: 'place', locationId: target.locationId })
-                        }
-                      >
-                        <span className="kept-row-lead" aria-hidden>
-                          <MapPin size={18} />
-                        </span>
-                        <span className="kept-row-body">
-                          <bdi className="font-semibold">{child.name}</bdi>
-                        </span>
-                        <ChevronRight
-                          size={18}
-                          className="kept-row-chevron rtl:rotate-180"
-                          aria-hidden
-                        />
-                      </Button>
-                    </li>
-                  ))}
-                  {shownChildren.map((child) => {
-                    const childRow =
-                      'thumbUrl' in child ? child : childRows.find((hit) => hit.id === child.id);
-                    const image = online && previewUrl(childRow?.thumbUrl, connection.origin);
-                    return (
-                      <li key={child.id}>
-                        <Button
-                          variant="secondary"
-                          className="kept-phone-row"
-                          onPress={() =>
-                            onOpen({ id: child.id, kind: 'thing', locationId: child.locationId })
-                          }
-                        >
-                          {image ? (
-                            <PhotoImage
-                              src={image}
-                              rotation={childRow?.thumbnailRotation}
-                              className="kept-thumb"
-                            />
-                          ) : (
-                            <span className="kept-row-lead" aria-hidden>
-                              <Package size={18} />
-                            </span>
-                          )}
-                          <span className="kept-row-body">
-                            <bdi className="font-semibold">{child.name ?? t`Untitled`}</bdi>
-                            {Number(child.quantity) > 1 && (
-                              <span className="text-small font-normal text-ink-2">
-                                {t`Quantity: ${child.quantity}`}
-                              </span>
-                            )}
-                          </span>
-                          <ChevronRight
-                            size={18}
-                            className="kept-row-chevron rtl:rotate-180"
-                            aria-hidden
-                          />
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {directContents?.things.next_cursor && (
-                <Button
-                  variant="secondary"
-                  size="small"
-                  isPending={changing}
-                  onPress={() =>
-                    void update(async () => {
-                      const page = await adapters.transport.request<PlaceContents>(
-                        connection,
-                        inventoryPaths.placeContents(target.id) +
-                          qs({
-                            limit: 100,
-                            cursor: directContents.things.next_cursor ?? undefined,
-                          }),
-                      );
-                      setLiveContents({
-                        ...page,
-                        things: {
-                          ...page.things,
-                          items: [...directContents.things.items, ...page.things.items],
-                        },
-                      });
-                    })
-                  }
-                >
-                  <Trans>Show more</Trans>
-                </Button>
               )}
             </section>
           )}

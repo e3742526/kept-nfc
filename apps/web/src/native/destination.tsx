@@ -201,6 +201,7 @@ export function DestinationPicker({
   connection,
   online,
   value,
+  initialLocationId,
   onChange,
   disabled,
   placesOnly,
@@ -216,6 +217,8 @@ export function DestinationPicker({
   connection: Connection;
   online: boolean;
   value: Destination | undefined;
+  /** Where browsing starts while nothing is chosen; otherwise the first writable location. */
+  initialLocationId?: string | undefined;
   onChange: (destination: Destination | undefined) => void;
   disabled?: boolean;
   placesOnly?: boolean;
@@ -233,7 +236,7 @@ export function DestinationPicker({
   const { t } = useLingui();
   const adapters = usePlatform();
   const locations = writableLocations(cache);
-  const [locationId, setLocationId] = useState(value?.locationId);
+  const [locationId, setLocationId] = useState(value?.locationId ?? initialLocationId);
   const location =
     locations.find((entry) => entry.id === (onlyLocation ?? locationId)) ??
     (onlyLocation ? undefined : locations[0]);

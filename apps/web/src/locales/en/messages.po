@@ -259,6 +259,23 @@ msgstr "{0, plural, one {# goes to the notes} other {# go to the notes}}"
 msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, one {# image} other {# images}}"
 
+#. placeholder {0}: failures.length
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {# item can't be edited.} other {# items can't be edited.}}"
+msgstr "{0, plural, one {# item can't be edited.} other {# items can't be edited.}}"
+
+#. placeholder {0}: done.count
+#. placeholder {0}: total.current.count
+#: src/native/browse.tsx
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {# item saved.} other {# items saved.}}"
+msgstr "{0, plural, one {# item saved.} other {# items saved.}}"
+
+#. placeholder {0}: failures.length
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {# item wasn't saved.} other {# items weren't saved.}}"
+msgstr "{0, plural, one {# item wasn't saved.} other {# items weren't saved.}}"
+
 #. placeholder {0}: b.items
 #. placeholder {0}: y.items
 #: src/components/import/homebox-choices.tsx
@@ -420,6 +437,11 @@ msgstr "{0, plural, one {# schedule on it changes} other {# schedules on it chan
 msgid "{0, plural, one {# seen} other {# seen}}"
 msgstr "{0, plural, one {# seen} other {# seen}}"
 
+#. placeholder {0}: hidden.size
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {# selected item isn't shown in the list. It will be changed too.} other {# selected items aren't shown in the list. They will be changed too.}}"
+msgstr "{0, plural, one {# selected item isn't shown in the list. It will be changed too.} other {# selected items aren't shown in the list. They will be changed too.}}"
+
 #. placeholder {0}: things.length
 #: src/components/reports/claim-pack.tsx
 msgid "{0, plural, one {# thing in {where}} other {# things in {where}}}"
@@ -532,6 +554,11 @@ msgstr "{0, plural, one {Discard # change?} other {Discard # changes?}}"
 msgid "{0, plural, one {Downloaded # time} other {Downloaded # times}}"
 msgstr "{0, plural, one {Downloaded # time} other {Downloaded # times}}"
 
+#. placeholder {0}: selected.length
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {Edit # item} other {Edit # items}}"
+msgstr "{0, plural, one {Edit # item} other {Edit # items}}"
+
 #. placeholder {0}: events.length
 #: src/components/incidents/incident-screen.tsx
 msgid "{0, plural, one {Ended # thing} other {Ended # things}}"
@@ -634,6 +661,11 @@ msgstr "{0, plural, one {Move # here} other {Move # here}}"
 msgid "{0, plural, one {Move # thing to…} other {Move # things to…}}"
 msgstr "{0, plural, one {Move # thing to…} other {Move # things to…}}"
 
+#. placeholder {0}: done.count
+#: src/native/browse.tsx
+msgid "{0, plural, one {Moved # item to} other {Moved # items to}}"
+msgstr "{0, plural, one {Moved # item to} other {Moved # items to}}"
+
 #. placeholder {0}: ids.length
 #. placeholder {1}: to.name
 #. placeholder {2}: to.name
@@ -728,6 +760,11 @@ msgstr "{0, plural, one {row with cells kept as text} other {rows with cells kep
 msgid "{0, plural, one {Save # change} other {Save # changes}}"
 msgstr "{0, plural, one {Save # change} other {Save # changes}}"
 
+#. placeholder {0}: staged.size
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {Save # item} other {Save # items}}"
+msgstr "{0, plural, one {Save # item} other {Save # items}}"
+
 #. placeholder {0}: done.length
 #: src/assistant/confirm-card.tsx
 msgid "{0, plural, one {Saved # change} other {Saved # changes}}"
@@ -801,6 +838,11 @@ msgstr "{0, plural, one {thing in it} other {things in it}}"
 #: src/components/import/report-step.tsx
 msgid "{0, plural, one {thing to add} other {things to add}}"
 msgstr "{0, plural, one {thing to add} other {things to add}}"
+
+#. placeholder {0}: staged.size
+#: src/native/bulk-actions.tsx
+msgid "{0, plural, one {Try # item again} other {Try # items again}}"
+msgstr "{0, plural, one {Try # item again} other {Try # items again}}"
 
 #. placeholder {0}: s.types
 #: src/components/import/entity-report.tsx
@@ -1433,6 +1475,14 @@ msgstr "{count, plural, one {Made labels for # place} other {Made labels for # p
 msgid "{count, plural, one {Made labels for # thing} other {Made labels for # things}}"
 msgstr "{count, plural, one {Made labels for # thing} other {Made labels for # things}}"
 
+#: src/native/bulk-actions.tsx
+msgid "{count, plural, one {Move # item to} other {Move # items to}}"
+msgstr "{count, plural, one {Move # item to} other {Move # items to}}"
+
+#: src/native/bulk-actions.tsx
+msgid "{count, plural, one {Move # item} other {Move # items}}"
+msgstr "{count, plural, one {Move # item} other {Move # items}}"
+
 #: src/components/sheet/bulk.tsx
 msgid "{count, plural, one {Move # thing} other {Move # things}}"
 msgstr "{count, plural, one {Move # thing} other {Move # things}}"
@@ -1643,6 +1693,10 @@ msgstr "{h, plural, one {# hour} other {# hours}}"
 #: src/components/ai/usage-totals.tsx
 msgid "{held, plural, one {# held back by SheepKeep} other {# held back by SheepKeep}}"
 msgstr "{held, plural, one {# held back by SheepKeep} other {# held back by SheepKeep}}"
+
+#: src/native/browse.tsx
+msgid "{hiddenCount} not shown"
+msgstr "{hiddenCount} not shown"
 
 #: src/components/notifications/settings/kinds.tsx
 msgid "{how} ({n})"
@@ -2278,6 +2332,10 @@ msgstr "{seen} receipt"
 #: src/native/capture-details.tsx
 msgid "{selected, plural, one {Use # selected} other {Use # selected}}"
 msgstr "{selected, plural, one {Use # selected} other {Use # selected}}"
+
+#: src/native/browse.tsx
+msgid "{selectedCount} selected"
+msgstr "{selectedCount} selected"
 
 #: src/map/put-on.tsx
 msgid "{shape} · on {on}"
@@ -4124,6 +4182,10 @@ msgstr "Add as a new thing"
 msgid "Add as a place"
 msgstr "Add as a place"
 
+#: src/native/bulk-actions.tsx
+msgid "Add categories"
+msgstr "Add categories"
+
 #: src/native/main.tsx
 msgid "Add container"
 msgstr "Add container"
@@ -4893,6 +4955,10 @@ msgstr "All filters"
 msgid "All floors"
 msgstr "All floors"
 
+#: src/native/browse.tsx
+msgid "All items"
+msgstr "All items"
+
 #: src/components/notifications/settings/kinds.tsx
 msgid "all locations"
 msgstr "all locations"
@@ -5111,6 +5177,10 @@ msgstr "An invite link works once, for 7 days. Unused ones show here."
 msgid "An item already has this UPC. Your capture is still saved on this iPhone."
 msgstr "An item already has this UPC. Your capture is still saved on this iPhone."
 
+#: src/native/bulk-actions.tsx
+msgid "An item can have up to {max} categories."
+msgstr "An item can have up to {max} categories."
+
 #. placeholder {0}: tokens(f.extract_reading)
 #. placeholder {1}: approx(f.extract_reading.cost, REFERENCE_FIGURES.currency)
 #: src/components/ai/recommended.tsx
@@ -5276,6 +5346,10 @@ msgstr "Apple Intelligence"
 #: src/native/capture-ai.tsx
 msgid "Apple Intelligence is still getting ready."
 msgstr "Apple Intelligence is still getting ready."
+
+#: src/native/browse.tsx
+msgid "Applied filters"
+msgstr "Applied filters"
 
 #: src/components/money/exchange-rates.tsx
 msgid "Applies from"
@@ -5540,10 +5614,6 @@ msgstr "Asks for two-factor: set it up to open it"
 #: src/components/scan/outcome-sheet.tsx
 msgid "Asset {0}"
 msgstr "Asset {0}"
-
-#: src/native/category-editor.tsx
-msgid "Assign"
-msgstr "Assign"
 
 #: src/native/upc-tag-offer.tsx
 msgid "Assign an NFC tag?"
@@ -6986,6 +7056,10 @@ msgstr "Change box"
 msgid "Change cover photo"
 msgstr "Change cover photo"
 
+#: src/native/bulk-actions.tsx
+msgid "Change destination"
+msgstr "Change destination"
+
 #: src/components/change-email.tsx
 msgid "Change email"
 msgstr "Change email"
@@ -7946,6 +8020,10 @@ msgstr "Clear selection"
 #: src/native/label-panel.tsx
 msgid "Clear target"
 msgstr "Clear target"
+
+#: src/native/bulk-actions.tsx
+msgid "Clear the colour"
+msgstr "Clear the colour"
 
 #: src/components/setup-code-help.tsx
 msgid "CLI guide"
@@ -8938,6 +9016,11 @@ msgstr "Could not disconnect from ChatGPT. Try again."
 msgid "Could not load ChatGPT models. Reconnect and try again."
 msgstr "Could not load ChatGPT models. Reconnect and try again."
 
+#: src/native/browse.tsx
+#: src/native/record.tsx
+msgid "Could not load or save pinned places."
+msgstr "Could not load or save pinned places."
+
 #: src/components/labels/thermal/niimbot-settings.tsx
 #: src/components/labels/thermal/studio.tsx
 msgid "Could not load printer settings."
@@ -8960,6 +9043,10 @@ msgstr "Could not open this pending original."
 #: src/native/item-report.tsx
 msgid "Could not read these photos. Try choosing them again."
 msgstr "Could not read these photos. Try choosing them again."
+
+#: src/native/record.tsx
+msgid "Could not refresh contents. Showing cached inventory."
+msgstr "Could not refresh contents. Showing cached inventory."
 
 #: src/components/labels/thermal/niimbot-settings.tsx
 #: src/native/main.tsx
@@ -9814,6 +9901,10 @@ msgstr "Current thumbnail"
 msgid "Current value"
 msgstr "Current value"
 
+#: src/native/bulk-actions.tsx
+msgid "Current values"
+msgstr "Current values"
+
 #. placeholder {0}: isolate(existingOwner)
 #: src/native/item-label.tsx
 #: src/native/label-panel.tsx
@@ -10304,6 +10395,10 @@ msgstr "Description (optional)"
 msgid "Deselect all"
 msgstr "Deselect all"
 
+#: src/native/bulk-actions.tsx
+msgid "Deselect items not shown"
+msgstr "Deselect items not shown"
+
 #: src/routes/gallery.tsx
 msgid "Design system"
 msgstr "Design system"
@@ -10362,6 +10457,10 @@ msgstr "Details (optional)"
 #: src/components/places/offline-pages.tsx
 msgid "Details need a connection."
 msgstr "Details need a connection."
+
+#: src/native/bulk-actions.tsx
+msgid "Details such as types, categories and purchases will be copied to that account."
+msgstr "Details such as types, categories and purchases will be copied to that account."
 
 #: src/components/hints/hint-copy.ts
 msgid "Details, paperwork, history and the rest, each in its own tab. Tap a photo to see it full screen."
@@ -10430,6 +10529,10 @@ msgstr "Dining chair"
 #: src/map/labels.ts
 msgid "Dining table"
 msgstr "Dining table"
+
+#: src/native/browse.tsx
+msgid "Direct contents only"
+msgstr "Direct contents only"
 
 #: src/native/rooms.tsx
 msgid "Direct items {direct} · All levels {total}"
@@ -15298,9 +15401,17 @@ msgstr "Item photo"
 msgid "Items"
 msgstr "Items"
 
+#: src/native/record.tsx
+msgid "Items stored here"
+msgstr "Items stored here"
+
 #: src/components/import/homebox-choices.tsx
 msgid "Items with quantity 0"
 msgstr "Items with quantity 0"
+
+#: src/native/browse.tsx
+msgid "Items you can only view, or that belong to another account, can't be selected."
+msgstr "Items you can only view, or that belong to another account, can't be selected."
 
 #: src/components/places/compartments.tsx
 msgid "Its compartments"
@@ -16287,6 +16398,10 @@ msgstr "Leave {name}"
 msgid "Leave {name}?"
 msgstr "Leave {name}?"
 
+#: src/native/bulk-actions.tsx
+msgid "Leave blank to keep each item's colour."
+msgstr "Leave blank to keep each item's colour."
+
 #: src/native/edit-record.tsx
 msgid "Leave blank to move the entire entry."
 msgstr "Leave blank to move the entire entry."
@@ -16311,6 +16426,10 @@ msgstr "Leave out Homebox's starter places and tags"
 #: src/components/leave-location.tsx
 msgid "Leave this location"
 msgstr "Leave this location"
+
+#: src/native/bulk-actions.tsx
+msgid "Leave unchanged"
+msgstr "Leave unchanged"
 
 #: src/components/sheet/staging.tsx
 msgid "Leave without saving?"
@@ -16791,6 +16910,14 @@ msgstr "Loading backups"
 #: src/components/connections/recent-changes.tsx
 msgid "Loading changes"
 msgstr "Loading changes"
+
+#: src/native/record.tsx
+msgid "Loading contents…"
+msgstr "Loading contents…"
+
+#: src/native/bulk-actions.tsx
+msgid "Loading current values…"
+msgstr "Loading current values…"
 
 #: src/components/webhooks/deliveries.tsx
 msgid "Loading deliveries"
@@ -17837,14 +17964,6 @@ msgstr "Match"
 msgid "Match any filter group"
 msgstr "Match any filter group"
 
-#: src/native/browse.tsx
-msgid "Match any selected category"
-msgstr "Match any selected category"
-
-#: src/native/browse.tsx
-msgid "Match every filter group"
-msgstr "Match every filter group"
-
 #: src/components/bom/screen.tsx
 msgid "Match summary"
 msgstr "Match summary"
@@ -18441,6 +18560,10 @@ msgstr "Move all here"
 msgid "Move and retry"
 msgstr "Move and retry"
 
+#: src/native/bulk-actions.tsx
+msgid "Move anyway"
+msgstr "Move anyway"
+
 #: src/components/purchase-lists/screen.tsx
 msgid "Move back to To buy"
 msgstr "Move back to To buy"
@@ -18657,6 +18780,11 @@ msgstr "Moves"
 #: src/components/moving/moves-screen.tsx
 msgid "Moving"
 msgstr "Moving"
+
+#: src/native/browse.tsx
+#: src/native/bulk-actions.tsx
+msgid "Moving and editing several items needs a connection."
+msgstr "Moving and editing several items needs a connection."
 
 #: src/map/labels.ts
 msgid "Moving box"
@@ -19385,10 +19513,6 @@ msgstr "No boxes yet"
 #: src/components/ai/caps.tsx
 msgid "No budget: the monthly caps above apply."
 msgstr "No budget: the monthly caps above apply."
-
-#: src/native/record.tsx
-msgid "No cached contents."
-msgstr "No cached contents."
 
 #: src/native/main.tsx
 msgid "No capture batches yet."
@@ -20423,6 +20547,10 @@ msgstr "Not set up yet: {names}"
 #: src/components/ai/key-scope.tsx
 msgid "Not set: name things by hand"
 msgstr "Not set: name things by hand"
+
+#: src/native/bulk-actions.tsx
+msgid "Not shown in the list"
+msgstr "Not shown in the list"
 
 #: src/components/things/purchase-section.tsx
 msgid "Not shown to viewers here"
@@ -22818,6 +22946,14 @@ msgstr "Photo restored."
 msgid "Photo review"
 msgstr "Photo review"
 
+#: src/native/photo-search-actions.tsx
+msgid "Photo search"
+msgstr "Photo search"
+
+#: src/native/photo-search-actions.tsx
+msgid "Photo search in {locationName}"
+msgstr "Photo search in {locationName}"
+
 #: src/native/visual-search.tsx
 msgid "Photo search is not enabled on this server."
 msgstr "Photo search is not enabled on this server."
@@ -22829,6 +22965,15 @@ msgstr "Photo search is temporarily unavailable."
 #: src/components/search/visual-search.tsx
 msgid "Photo search is unavailable."
 msgstr "Photo search is unavailable."
+
+#. placeholder {0}: locations?.find(({ id }) => id === locationId)?.name ?? t`Unavailable location`
+#: src/native/visual-search.tsx
+msgid "Photo search location: {0}"
+msgstr "Photo search location: {0}"
+
+#: src/native/visual-search.tsx
+msgid "Photo search location: All locations"
+msgstr "Photo search location: All locations"
 
 #: src/native/main.tsx
 #: src/native/photo-search-actions.tsx
@@ -23074,6 +23219,10 @@ msgstr "Picture or mirror"
 msgid "Pictures and artwork"
 msgstr "Pictures and artwork"
 
+#: src/native/record.tsx
+msgid "Pin"
+msgstr "Pin"
+
 #: src/components/device/lock-screen.tsx
 #: src/components/device/pin-sheet.tsx
 msgid "PIN"
@@ -23098,6 +23247,14 @@ msgstr "PIN set"
 #: src/components/tags/palette.ts
 msgid "Pink"
 msgstr "Pink"
+
+#: src/native/rooms.tsx
+msgid "Pinned"
+msgstr "Pinned"
+
+#: src/native/rooms.tsx
+msgid "Pinned destination unavailable"
+msgstr "Pinned destination unavailable"
 
 #: src/components/filters/views.tsx
 msgid "Pinned views"
@@ -23182,6 +23339,10 @@ msgstr "Places"
 #: src/components/places/contents-list.tsx
 msgid "Places · <0>{placeCount}</0>"
 msgstr "Places · <0>{placeCount}</0>"
+
+#: src/native/record.tsx
+msgid "Places and containers"
+msgstr "Places and containers"
 
 #: src/components/places/offline-pages.tsx
 #: src/components/places/tree.tsx
@@ -25004,6 +25165,10 @@ msgstr "Remove <0>{name}</0>?"
 msgid "Remove as admin"
 msgstr "Remove as admin"
 
+#: src/native/bulk-actions.tsx
+msgid "Remove categories"
+msgstr "Remove categories"
+
 #: src/native/category-picker.tsx
 msgid "Remove category {name}"
 msgstr "Remove category {name}"
@@ -25160,6 +25325,10 @@ msgstr "Remove this valuation?"
 #: src/components/warranties/warranty-sheet.tsx
 msgid "Remove this warranty?"
 msgstr "Remove this warranty?"
+
+#: src/native/rooms.tsx
+msgid "Remove unavailable pin"
+msgstr "Remove unavailable pin"
 
 #: src/native/edit-record.tsx
 msgid "Remove without a destination"
@@ -25754,6 +25923,10 @@ msgstr "Review items"
 msgid "Review match"
 msgstr "Review match"
 
+#: src/native/bulk-actions.tsx
+msgid "Review move"
+msgstr "Review move"
+
 #: src/native/capture-details.tsx
 #: src/native/capture-form.tsx
 msgid "Review multiple items"
@@ -25942,6 +26115,10 @@ msgstr "Rooms"
 #: src/components/things/where-to-look.tsx
 msgid "Rooms and areas"
 msgstr "Rooms and areas"
+
+#: src/native/rooms.tsx
+msgid "Rooms and places"
+msgstr "Rooms and places"
 
 #: src/components/home/checklist.tsx
 msgid "Rooms and spots come from its template; change them any time."
@@ -26837,6 +27014,10 @@ msgstr "Search embeddings updated"
 msgid "Search everything"
 msgstr "Search everything"
 
+#: src/native/record.tsx
+msgid "Search everywhere"
+msgstr "Search everywhere"
+
 #: src/components/export/export-list.tsx
 msgid "Search exports"
 msgstr "Search exports"
@@ -26872,6 +27053,10 @@ msgstr "Search icons"
 #: src/components/registries/icon-picker.tsx
 msgid "Search icons: sofa, drill, box…"
 msgstr "Search icons: sofa, drill, box…"
+
+#: src/native/record.tsx
+msgid "Search in {name}"
+msgstr "Search in {name}"
 
 #: src/components/incidents/incidents-screen.tsx
 msgid "Search incidents"
@@ -27302,6 +27487,10 @@ msgstr "Selected"
 #: src/components/inbox/bulk-bar.tsx
 msgid "Selected drafts"
 msgstr "Selected drafts"
+
+#: src/native/bulk-actions.tsx
+msgid "Selected items"
+msgstr "Selected items"
 
 #: src/native/box-photos.tsx
 msgid "Selected photos"
@@ -31467,6 +31656,10 @@ msgstr "These captures were saved before this SheepKeep server was restored, so 
 msgid "These fields leave the type. Their values are archived on each thing, not deleted, and come back if the field does:"
 msgstr "These fields leave the type. Their values are archived on each thing, not deleted, and come back if the field does:"
 
+#: src/native/bulk-actions.tsx
+msgid "These items already have those values."
+msgstr "These items already have those values."
+
 #: src/components/labels/batch-builder.tsx
 msgid "These labels are already on a sheet that isn’t confirmed printed"
 msgstr "These labels are already on a sheet that isn’t confirmed printed"
@@ -31482,6 +31675,10 @@ msgstr "These look like boxes"
 #: src/native/visual-search.tsx
 msgid "These matches are weak. Check the stored photos before relying on a location."
 msgstr "These matches are weak. Check the stored photos before relying on a location."
+
+#: src/native/bulk-actions.tsx
+msgid "These people will lose access: <0>{people}</0>"
+msgstr "These people will lose access: <0>{people}</0>"
 
 #: src/components/registries/type-editor.tsx
 msgid "These things change type:"
@@ -32077,6 +32274,11 @@ msgstr "This move is marked done. Open it again to change its boxes."
 msgid "This moves it to {target}"
 msgstr "This moves it to {target}"
 
+#. placeholder {0}: reviewing.targetLocation.name
+#: src/native/bulk-actions.tsx
+msgid "This moves items to another location, <0>{0}</0>. People with access there will see them."
+msgstr "This moves items to another location, <0>{0}</0>. People with access there will see them."
+
 #: src/components/ops/backup-target-form.tsx
 #: src/components/page.tsx
 msgid "This needs a secure (HTTPS) connection to SheepKeep."
@@ -32166,6 +32368,10 @@ msgstr "This photo had more; take a closer one."
 msgid "This photo is already attached. Take a photo from another angle."
 msgstr "This photo is already attached. Take a photo from another angle."
 
+#: src/native/record.tsx
+msgid "This place is empty."
+msgstr "This place is empty."
+
 #: src/native/destination.tsx
 msgid "This place is outside the available destinations."
 msgstr "This place is outside the available destinations."
@@ -32203,6 +32409,10 @@ msgstr "This question is more than your AI plan allows in one minute. Choose a m
 #: src/native/place-actions.tsx
 msgid "This record changed while you were editing. Close and reopen it to see the latest version."
 msgstr "This record changed while you were editing. Close and reopen it to see the latest version."
+
+#: src/native/record.tsx
+msgid "This record is unavailable offline."
+msgstr "This record is unavailable offline."
 
 #: src/native/edit-record.tsx
 msgid "This record will be available in Unplaced."
@@ -33248,6 +33458,10 @@ msgstr "UHF RFID tag registered."
 msgid "Unarchive"
 msgstr "Unarchive"
 
+#: src/native/visual-search.tsx
+msgid "Unavailable location"
+msgstr "Unavailable location"
+
 #: src/native/browse.tsx
 msgid "Uncategorized"
 msgstr "Uncategorized"
@@ -33503,6 +33717,11 @@ msgstr "Unpack into {where}"
 #: src/components/moving/labels.ts
 msgid "Unpacked"
 msgstr "Unpacked"
+
+#: src/native/record.tsx
+#: src/native/rooms.tsx
+msgid "Unpin"
+msgstr "Unpin"
 
 #: src/components/filters/views.tsx
 msgid "Unpin {name}"
@@ -35500,10 +35719,18 @@ msgstr "You can look, not change"
 msgid "You can no longer change things there."
 msgstr "You can no longer change things there."
 
+#: src/native/record.tsx
+msgid "You can pin up to {BROWSE_PIN_LIMIT} places and containers."
+msgstr "You can pin up to {BROWSE_PIN_LIMIT} places and containers."
+
 #: src/components/things/trash.tsx
 #: src/native/record.tsx
 msgid "You can restore it from Trash for 30 days."
 msgstr "You can restore it from Trash for 30 days."
+
+#: src/native/browse.tsx
+msgid "You can select up to {SELECTION_MAX} items at a time."
+msgstr "You can select up to {SELECTION_MAX} items at a time."
 
 #: src/components/capture/file-fallback.tsx
 msgid "You can still take photos with your phone's camera app, or pick ones you have."
@@ -36071,6 +36298,10 @@ msgstr "The record changed before this edit synced. Review the current record to
 #: src/components/bom/instruction-plan.tsx
 msgid "Remove file"
 msgstr "Remove file"
+
+#: src/native/browse.tsx
+msgid "Remove filter: {name}"
+msgstr "Remove filter: {name}"
 
 msgid "Remove filters that require all selected values to share this list."
 msgstr "Remove filters that require all selected values to share this list."

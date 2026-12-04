@@ -312,6 +312,12 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
           const items = [...serverThings.values()].filter((thing) => thing.locationUncertain);
           return { items, next_cursor: null, total: items.length } as T;
         }
+        if (url.pathname === inventoryPaths.things && url.searchParams.has('containerId')) {
+          const items = [...serverThings.values()].filter(
+            (thing) => thing.containerId === url.searchParams.get('containerId'),
+          );
+          return { items, next_cursor: null } as T;
+        }
         if (path === paths.me) {
           if (meOverride) return meOverride(_conn) as T;
           return { id: 'ibrahim', email: 'ibrahim@kept.test' } as T;
@@ -1765,11 +1771,16 @@ describe('KeptPhone mobile workflows', () => {
     await openWinterBox(user);
 
     async function queueAndOpen() {
-      await user.click(await screen.findByRole('button', { name: 'Queue label' }));
-      expect(await screen.findByText('Added to print queue.')).toBeVisible();
+      const queueLabel = await screen.findByRole('button', { name: 'Queue label' });
+      const record = queueLabel.closest('section');
+      if (!record) throw new Error('Missing label actions');
+      await user.click(queueLabel);
+      expect(await within(record).findByText('Added to print queue.')).toBeVisible();
       await user.click(screen.getByRole('button', { name: 'View print queue' }));
-      expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeVisible();
-      expect(await screen.findByText(row.name)).toBeVisible();
+      const heading = await screen.findByRole('heading', { name: 'Print queue' });
+      const queue = heading.closest('section');
+      if (!queue) throw new Error('Missing Print queue');
+      expect(await within(queue).findByText(row.name)).toBeVisible();
       expect(screen.getByRole('button', { name: 'Prepare labels' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: 'Back' }));
     }
@@ -2165,7 +2176,10 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(await screen.findByRole('button', { name: /Places$/ }));
     await user.click(await screen.findByRole('button', { name: /^Garage/ }));
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
-    expect(await screen.findByText(code)).toBeInTheDocument();
+    const inspect = await screen.findByRole('button', { name: 'Inspect NFC tag' });
+    const labels = inspect.closest('section');
+    if (!labels) throw new Error('Missing label screen');
+    expect(await within(labels).findByText(code)).toBeVisible();
     expect(issue).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }));
     const fingerprint = 'c'.repeat(64);
     env.pushScan(
@@ -3356,6 +3370,8 @@ describe('KeptPhone mobile workflows', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Attic' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     await openAddFromHome(user);
     await user.click(screen.getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: /Room or box/ }));
@@ -3506,7 +3522,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Expand or collapse Upper shelf' }));
     await user.click(screen.getByRole('button', { name: /^Winter Box/ }));
     expect(
-      await screen.findByText('Home › Garage › Workshop shelf › Upper shelf'),
+      await screen.findByText('Home › Garage › Workshop shelf › Upper shelf › Winter Box'),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     await user.click(screen.getByRole('button', { name: /Room or box/ }));
@@ -3520,10 +3536,17 @@ describe('KeptPhone mobile workflows', () => {
         }),
       ),
     );
-    expect(await screen.findByText('Home › Shed')).toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: 'USB cable' }));
-    expect(await screen.findByRole('heading', { name: 'USB cable' })).toBeInTheDocument();
-    expect(await screen.findByText('Home › Shed › Winter Box')).toBeInTheDocument();
+    const binHeader = screen.getByRole('heading', { name: 'Winter Box' }).closest('header');
+    if (!binHeader) throw new Error('Missing bin header');
+    expect(await within(binHeader).findByText('Home › Shed › Winter Box')).toBeVisible();
+    const cableButton = await screen.findByRole('button', { name: 'USB cable' });
+    await user.click(cableButton);
+    const cableHeading = await screen.findByRole('heading', { name: 'USB cable' });
+    const cableRecord = cableHeading.closest('section');
+    if (!cableRecord) throw new Error('Missing cable record');
+    expect(within(cableRecord).getByText('Home › Shed › Winter Box')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(cableButton).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('button', { name: /^Shed/ })).toHaveTextContent(
       'Direct items 1, All levels 2',
@@ -3641,10 +3664,10 @@ describe('KeptPhone mobile workflows', () => {
     const form = name.closest('form');
     if (!form) throw new Error('Missing place form');
     await user.click(within(form).getByRole('button', { name: 'Add sub-location' }));
-    await screen.findByRole('heading', { name: 'Offline shelf' });
-    const input = first.container.querySelector<HTMLInputElement>(
-      'input[aria-label="Choose reference photo"]',
-    );
+    const shelfHeading = await screen.findByRole('heading', { name: 'Offline shelf' });
+    const input = shelfHeading
+      .closest('section')
+      ?.querySelector<HTMLInputElement>('input[aria-label="Choose reference photo"]');
     if (!input) throw new Error('Missing photo input');
     await user.upload(input, new File(['fixture photo'], 'shelf.jpg', { type: 'image/jpeg' }));
     await waitFor(async () => expect(await env.adapters.outbox.list(connection)).toHaveLength(3));
@@ -3844,11 +3867,11 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await openWinterBox(user);
     await user.click(await screen.findByRole('button', { name: 'Add photos' }));
-    const picker = await waitFor(() => {
-      const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
-      if (!input) throw new Error('Expected photo picker');
-      return input;
-    });
+    const savePhotos = await screen.findByRole('button', { name: 'Save photos' });
+    const picker = savePhotos
+      .closest('form')
+      ?.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
+    if (!picker) throw new Error('Expected photo picker');
     expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
     await user.upload(picker, new File(['image bytes'], 'bin.jpg', { type: 'image/jpeg' }));
     await user.click(screen.getByRole('button', { name: 'Save photos' }));
@@ -3866,9 +3889,9 @@ describe('KeptPhone mobile workflows', () => {
       file: env.events.openedRemote[0]?.file,
     });
     expect(env.events.openedRemote[1]?.variant).toBeUndefined();
-    expect(screen.getByText('No cached contents.')).toBeInTheDocument();
+    expect(screen.getByText('This place is empty.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
-    await user.click(screen.getByRole('button', { name: /Label size/ }));
+    await user.click(await screen.findByRole('button', { name: /Label size/ }));
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
     expect(env.events.sharedLabelPdfs).toEqual([
@@ -5886,16 +5909,10 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('button', { name: 'Assistant' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     await user.click(boxes);
-    expect(await screen.findByRole('button', { name: 'Containers' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await screen.findByRole('heading', { name: 'Containers' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Categories' }));
-    expect(screen.getByRole('button', { name: 'Categories' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await screen.findByRole('heading', { name: 'Categories', level: 2 })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back' }));
 
     // A search shows results instead of the command center, and the enter arrow opens Browse.
@@ -5903,10 +5920,145 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.queryByRole('button', { name: /Containers$/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open in Browse' }));
     expect(await screen.findByRole('textbox', { name: 'Search' })).toHaveValue('Winter');
-    expect(screen.getByRole('button', { name: 'Items' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'All items' })).toBeVisible();
   });
 
-  it('selects containers inside the list and grid cards without opening them', async () => {
+  it('walks Places-first Browse, keeps the parent, and reopens a renamed pin offline', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const snapshot = await loadInventory(connection, env.adapters);
+    const bin = snapshot.things.find(({ id }) => id === env.boxId);
+    if (!bin) throw new Error('Expected a bin fixture');
+    const cable = {
+      ...bin,
+      id: 'fixture-cable',
+      name: 'HDMI cable',
+      placeId: null,
+      containerId: bin.id,
+      isContainer: false,
+    };
+    const save = (value: typeof snapshot) =>
+      env.adapters.outbox.saveCache(connection, JSON.stringify(value));
+    await save({ ...snapshot, things: [...snapshot.things, cable] });
+    env.setOnline(false);
+    const user = userEvent.setup();
+    const app = env.renderApp();
+    const openBrowseTab = async () => {
+      const nav = await screen.findByRole('navigation');
+      const browse = within(nav).getByRole('button', { name: 'Browse' });
+      await waitFor(() => expect(browse).toBeEnabled());
+      await user.click(browse);
+    };
+    await openBrowseTab();
+    const garage = await screen.findByRole('button', { name: /^Garage/ });
+    await user.click(garage);
+    const winter = await screen.findByRole('button', { name: /^Winter Box/ });
+    act(() => winter.click());
+    expect(screen.getByText('Home › Garage › Winter Box')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^HDMI cable/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Pin Winter Box' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unpin Winter Box' })).toBeEnabled(),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(winter).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(garage).toHaveFocus();
+    app.unmount();
+
+    await save({
+      ...snapshot,
+      truncated: true,
+      things: [{ ...bin, name: 'Cable bin' }, ...snapshot.things.filter(({ id }) => id !== bin.id)],
+    });
+    env.renderApp();
+    await openBrowseTab();
+    const pinned = await screen.findByRole('region', { name: 'Pinned' });
+    await user.click(within(pinned).getByRole('button', { name: /^Cable bin/ }));
+    expect(await screen.findByRole('heading', { name: 'Cable bin' })).toBeVisible();
+    expect(screen.getByText('Some items are missing from this device.')).toBeVisible();
+    expect(screen.queryByText('This place is empty.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Unpin Cable bin' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Pin Cable bin' })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument();
+  });
+
+  it('carries a scoped search everywhere and restores the filtered Browse results on Back', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const snapshot = await loadInventory(connection, env.adapters);
+    const garage = snapshot.places.find(({ name }) => name === 'Garage');
+    const bin = snapshot.things.find(({ id }) => id === env.boxId);
+    if (!garage || !bin) throw new Error('Expected a place and bin');
+    const kitchen = { ...garage, id: 'kitchen', name: 'Kitchen' };
+    const spoon = {
+      ...bin,
+      id: 'spoon',
+      name: 'Measuring spoon',
+      placeId: kitchen.id,
+      isContainer: false,
+      tagIds: ['utensils'],
+    };
+    await env.adapters.outbox.saveCache(
+      connection,
+      JSON.stringify({
+        ...snapshot,
+        places: [...snapshot.places, kitchen],
+        things: [...snapshot.things, spoon],
+        tags: [{ id: 'utensils', accountId: 'acc-1', name: 'Utensils', colour: null }],
+      }),
+    );
+    env.setOnline(false);
+    const user = userEvent.setup();
+    env.renderApp();
+    const tab = within(await screen.findByRole('navigation')).getByRole('button', {
+      name: 'Browse',
+    });
+    await waitFor(() => expect(tab).toBeEnabled());
+    await user.click(tab);
+    await user.click(await screen.findByRole('button', { name: /^Garage/ }));
+    const local = screen.getByRole('textbox', { name: 'Search in Garage' });
+    await user.type(local, 'spoon');
+    expect(await screen.findByText('No matching items')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Search everywhere' }));
+    const global = await screen.findByRole('textbox', { name: 'Search' });
+    expect(global).toHaveValue('spoon');
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.click(screen.getByRole('button', { name: /Categories$/ }));
+    await user.click(screen.getByRole('option', { name: 'Utensils' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    const result = await screen.findByRole('button', { name: /^Measuring spoon/ });
+    expect(result).toHaveTextContent('Home › Kitchen');
+    await user.click(result);
+    expect(await screen.findByRole('heading', { name: 'Measuring spoon' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(result).toHaveFocus();
+    expect(global).toHaveValue('spoon');
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Utensils' }));
+    expect(screen.queryByRole('group', { name: 'Applied filters' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(local).toHaveValue('spoon');
+  });
+
+  it('enters explicit Select mode on container cards and keeps selection in grid', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
       initialConnection: {
@@ -5920,22 +6072,21 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: '2 Containers' }));
 
-    const checkbox = await screen.findByRole('checkbox', { name: 'Select Winter Box' });
-    const card = checkbox.closest('label')?.parentElement;
-    if (!card) throw new Error('Missing checkbox card');
-    expect(card.firstElementChild).toBe(checkbox.closest('label'));
-    expect(within(card).getByRole('button', { name: 'Add to Winter Box' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Add to Winter Box' })).toBeEnabled();
+    expect(screen.queryByRole('checkbox', { name: 'Select Winter Box' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    const checkbox = screen.getByRole('checkbox', { name: 'Select Winter Box' });
     await user.click(checkbox);
     expect(checkbox).toBeChecked();
     expect(screen.getByRole('heading', { name: 'Containers' })).toBeVisible();
+    expect(
+      within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', {
+        name: 'Move',
+      }),
+    ).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: 'Grid' }));
-    const gridSelection = screen.getByRole('checkbox', { name: 'Select Winter Box' });
-    expect(gridSelection.closest('label')).toHaveClass('absolute', 'start-1', 'top-1');
-    const previous = (gridSelection as HTMLInputElement).checked;
-    await user.click(gridSelection);
-    expect((gridSelection as HTMLInputElement).checked).toBe(!previous);
-    expect(screen.getByRole('heading', { name: 'Containers' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select Winter Box' })).toBeChecked();
   });
 
   it('shows inherited categories and confirmed bin contents on cached Browse cards', async () => {
@@ -5997,7 +6148,6 @@ describe('KeptPhone mobile workflows', () => {
             onOpen={vi.fn()}
             onAddToBox={vi.fn()}
             onPhotoSearch={vi.fn()}
-            onRooms={vi.fn()}
             onAssistant={vi.fn()}
             onAuthError={vi.fn()}
             onInventoryChanged={vi.fn()}
@@ -6019,7 +6169,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByText('Contents 0')).toBeVisible();
   });
 
-  it('puts Browse sorting outside Filters and requests each order from the first page', async () => {
+  it('opens compact Browse sorting and requests each order from the first page', async () => {
     const origin = 'https://kept.example.com';
     const env = createFakeEnvironment({
       initialConnection: {
@@ -6067,7 +6217,10 @@ describe('KeptPhone mobile workflows', () => {
     const browse = within(nav).getByRole('button', { name: 'Browse' });
     await waitFor(() => expect(browse).toBeEnabled());
     await user.click(browse);
-    const sort = await screen.findByRole('button', { name: 'Date added Sort' });
+    await user.click(await screen.findByRole('button', { name: /^All items/ }));
+    expect(screen.queryByRole('button', { name: 'Date added Sort' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sort' }));
+    const sort = screen.getByRole('button', { name: 'Date added Sort' });
     expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -6126,6 +6279,8 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(browse).toBeEnabled());
     await user.click(browse);
 
+    await user.click(await screen.findByRole('button', { name: /^All items/ }));
+    await user.click(screen.getByRole('button', { name: 'Sort' }));
     const results = await screen.findByText(/Matches 85.*Page 1 of 3/);
     await user.click(screen.getByRole('button', { name: 'Alphabetical Sort' }));
     expect(screen.getByRole('option', { name: 'Date added' })).toHaveAttribute(
@@ -6298,6 +6453,7 @@ describe('KeptPhone mobile workflows', () => {
     env.renderApp();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     expect(save).toHaveBeenCalledTimes(1);
@@ -6317,6 +6473,7 @@ describe('KeptPhone mobile workflows', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     save.mockRejectedValueOnce(new StorageFullError());
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
@@ -6332,6 +6489,7 @@ describe('KeptPhone mobile workflows', () => {
     env.setOnline(false);
     env.renderApp();
     await user.click(await screen.findByRole('button', { name: 'Browse' }));
+    await user.click(await screen.findByRole('button', { name: 'All items' }));
     await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
     expect(await screen.findByText('Top shelf')).toBeVisible();
     expect(save).toHaveBeenCalledTimes(3);
@@ -6381,6 +6539,7 @@ describe('KeptPhone mobile workflows', () => {
       try {
         await snapshotStarted.promise;
         await user.click(await screen.findByRole('button', { name: 'Browse' }));
+        await user.click(await screen.findByRole('button', { name: 'All items' }));
         await user.click(await screen.findByRole('button', { name: /Winter Box/ }));
         await detailStarted.promise;
         const detailFirst = order === 'detail first' || order === 'detail write fails';
@@ -6581,7 +6740,7 @@ describe('KeptPhone mobile workflows', () => {
     // Browse opens the inventory and reselecting the tab keeps the current query.
     const searchTab = within(tabbar).getByRole('button', { name: 'Browse' });
     await user.click(searchTab);
-    const browseSearch = await screen.findByRole('textbox', { name: 'Search' });
+    const browseSearch = await screen.findByRole('textbox', { name: 'Search inventory' });
     expect(searchTab).toHaveAttribute('aria-current', 'page');
     await user.type(browseSearch, 'ladder');
     await user.click(searchTab);
@@ -7583,7 +7742,9 @@ describe('KeptPhone mobile workflows', () => {
       ),
     );
     expect(screen.getByText('UPC: 012345678905')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Write new NFC tag' })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Write new NFC tag' })).toBeVisible(),
+    );
   });
 
   it('gives a new item a scanned blank label or a newly written NFC tag, claimed at sync', async () => {
