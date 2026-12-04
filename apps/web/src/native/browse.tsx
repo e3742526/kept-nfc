@@ -4,7 +4,7 @@ import { CornerDownLeft, Layers, ListChecks, MessageSquare, Package, Plus } from
 import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
-import type { Brand, Page, ThingRow } from '@/api/inventory/types';
+import type { Brand, Page, SavedView, ThingRow } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
 import { PhotoImage } from '@/components/photo-image';
 import { useTypeName } from '@/components/things/names';
@@ -18,6 +18,7 @@ import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
 import { type BrowseFilters, browseDefaults, type Sort } from './browse-filters';
 import type { useBrowsePins } from './browse-pins';
+import { browseViewAvailability } from './browse-views';
 import {
   type BulkDone,
   BulkEdit,
@@ -40,6 +41,7 @@ import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 import { BrowsePlaces } from './rooms';
+import { SavedBrowseViews } from './saved-browse-views';
 
 export { browseDefaults } from './browse-filters';
 
@@ -173,10 +175,12 @@ export function Browse({
   onAddToBox,
   onPhotoSearch,
   embedded = false,
+  savedViews = false,
   locationId,
   onAssistant,
   onAskAssistant,
   onAuthError,
+  onCheckInventory,
   onInventoryChanged,
 }: {
   connection: Connection;
@@ -184,7 +188,7 @@ export function Browse({
   cache: InventoryCache;
   inventoryRevision?: number;
   filters: BrowseFilters;
-  onFilters?: (next: BrowseFilters) => void;
+  onFilters?: (next: BrowseFilters, fromSavedView?: boolean) => void;
   cachedPage: number;
   onCachedPage: (page: number) => void;
   onBack?: () => void;
@@ -194,11 +198,13 @@ export function Browse({
   onAddToBox?: (destination: Destination) => void;
   onPhotoSearch?: (mode: VisualSearchIntent['mode']) => void;
   embedded?: boolean;
+  savedViews?: boolean;
   locationId?: string;
   onAssistant?: () => void;
   /** Asks the assistant with these words; absent when it can't answer now. */
   onAskAssistant?: (question: string) => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
+  onCheckInventory?: () => Promise<void>;
   onInventoryChanged: () => void;
 }) {
   const { t } = useLingui();
@@ -208,6 +214,13 @@ export function Browse({
   const [page, setPage] = useState<BrowsePage>();
   const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
+  const [activeView, setActiveView] = useState<SavedView>();
+  const [guardSavedFilters, setGuardSavedFilters] = useState(false);
+  const [checkedBrands, setCheckedBrands] = useState<{
+    key: string;
+    items: Brand[];
+    issue?: 'unavailable' | 'connection';
+  }>();
   const [controls, setControls] = useState<'filters' | 'sort'>();
   const advanced = controls === 'filters';
   const [brandRegistry, setBrandRegistry] = useState<{ accountId: string; items: Brand[] }>();
@@ -306,12 +319,46 @@ export function Browse({
     .map(({ id }) => id)
     .sort()
     .join(',');
+  const snapshotIssue = guardSavedFilters ? browseViewAvailability(cache, f, online) : undefined;
+  const brandIds = guardSavedFilters ? f.brands.join(',') : '';
+  const brandCheckKey = JSON.stringify([brandIds, locationIds, revision, inventoryRevision]);
+  const brandCheck = checkedBrands?.key === brandCheckKey ? checkedBrands : undefined;
+  useEffect(() => {
+    if (!online || !brandIds || snapshotIssue) return;
+    let current = true;
+    void Promise.all(
+      brandIds
+        .split(',')
+        .map((id) =>
+          transport.request<Brand>(connection, inventoryPaths.registryItem('brands', id)),
+        ),
+    ).then(
+      (items) => {
+        if (current) setCheckedBrands({ key: brandCheckKey, items });
+      },
+      (failure: unknown) => {
+        if (!current) return;
+        if (isAuthRefusal(failure)) onAuthError('expired');
+        else if (isRestoreEpochMismatch(failure)) onAuthError('restored');
+        const issue =
+          isApiError(failure) && (failure.status === 403 || failure.status === 404)
+            ? 'unavailable'
+            : 'connection';
+        setCheckedBrands({ key: brandCheckKey, items: [], issue });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [brandCheckKey, brandIds, connection, onAuthError, online, snapshotIssue, transport]);
+  const checkingBrands = online && !!brandIds && !brandCheck;
+  const queryBlocked = snapshotIssue ?? (checkingBrands ? 'checking' : brandCheck?.issue);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh after writes or when inventory access changes.
   useEffect(() => {
     queryRevision.current++;
     setPage(undefined);
     setError(undefined);
-    if (!online) return;
+    if (!online || queryBlocked) return;
     let active = true;
     const timer = window.setTimeout(() => {
       void transport
@@ -327,21 +374,35 @@ export function Browse({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [online, transport, connection, query, revision, inventoryRevision, locationIds]);
+  }, [
+    online,
+    transport,
+    connection,
+    query,
+    revision,
+    inventoryRevision,
+    locationIds,
+    queryBlocked,
+  ]);
   useEffect(() => {
     if (isAuthRefusal(error)) onAuthError('expired');
     else if (isRestoreEpochMismatch(error)) onAuthError('restored');
   }, [error, onAuthError]);
   const useCache = !online || !!error || (!!page && page.total === undefined);
+  const resultsBlocked =
+    queryBlocked ??
+    (guardSavedFilters && useCache ? browseViewAvailability(cache, f, false) : undefined);
   const displayedSort =
-    useCache && (f.sort === 'recorded' || f.sort === 'updated') ? 'name' : f.sort;
+    useCache && !guardSavedFilters && (f.sort === 'recorded' || f.sort === 'updated')
+      ? 'name'
+      : f.sort;
   const needsOnlineFilter = useCache && f.brands.length > 0;
   const cachedMatches = useMemo(
     () =>
-      useCache && !needsOnlineFilter
+      useCache && !needsOnlineFilter && !resultsBlocked
         ? cachedBrowse(cache, f).filter((row) => !locationId || row.locationId === locationId)
         : [],
-    [cache, f, locationId, needsOnlineFilter, useCache],
+    [cache, f, locationId, needsOnlineFilter, resultsBlocked, useCache],
   );
   const pages = Math.max(1, Math.ceil(cachedMatches.length / PAGE_SIZE));
   const currentPage = Math.min(cachedPage, pages);
@@ -383,27 +444,29 @@ export function Browse({
       }),
     [allTags, cache, cachedMatches, f.tags, matchingBins, pageStart],
   );
-  const rows = useCache
-    ? cachedRows
-    : (page?.items
-        .filter((thing) => cache.locations.some(({ id }) => id === thing.locationId))
-        .map((thing) => ({
-          id: thing.id,
-          typeId: thing.type?.id,
-          name: thing.name,
-          locationId: thing.locationId,
-          shortCode: thing.shortCode,
-          path: [
-            cache.locations.find((l) => l.id === thing.locationId)?.name,
-            ...thing.path.map((p) => p.name),
-          ]
-            .filter(Boolean)
-            .join(' › '),
-          thumb: previewUrl(thing.thumbUrl, connection.origin),
-          thumbnailRotation: thing.thumbnailRotation,
-          tags: thing.tags,
-          categoryInherited: page.categoryInheritedIds?.includes(thing.id),
-        })) ?? []);
+  const rows = resultsBlocked
+    ? []
+    : useCache
+      ? cachedRows
+      : (page?.items
+          .filter((thing) => cache.locations.some(({ id }) => id === thing.locationId))
+          .map((thing) => ({
+            id: thing.id,
+            typeId: thing.type?.id,
+            name: thing.name,
+            locationId: thing.locationId,
+            shortCode: thing.shortCode,
+            path: [
+              cache.locations.find((l) => l.id === thing.locationId)?.name,
+              ...thing.path.map((p) => p.name),
+            ]
+              .filter(Boolean)
+              .join(' › '),
+            thumb: previewUrl(thing.thumbUrl, connection.origin),
+            thumbnailRotation: thing.thumbnailRotation,
+            tags: thing.tags,
+            categoryInherited: page.categoryInheritedIds?.includes(thing.id),
+          })) ?? []);
   const directContents = useMemo(() => {
     if (f.mode !== 'bins' || cache.truncated) return undefined;
     const counts = new Map<string, number>();
@@ -414,7 +477,8 @@ export function Browse({
     return counts;
   }, [cache.things, cache.truncated, f.mode]);
   const cachedThings = directContents && thingsById(cache.things);
-  const count = needsOnlineFilter ? undefined : useCache ? cachedMatches.length : page?.total;
+  const count =
+    needsOnlineFilter || resultsBlocked ? undefined : useCache ? cachedMatches.length : page?.total;
   const navigateCachedPage = (nextPage: number) => {
     onCachedPage(nextPage);
     resultsStatus.current?.focus();
@@ -431,7 +495,7 @@ export function Browse({
       ['bins', boxes, t`Container`],
       ['tags', tagOptions, t`Category`],
       ['types', cache.types, t`Type`],
-      ['brands', brands, t`Brand`],
+      ['brands', [...brands, ...(brandCheck?.items ?? [])], t`Brand`],
     ] as const
   ).flatMap(([group, items, label]) =>
     f[group].map((id) => ({
@@ -627,6 +691,30 @@ export function Browse({
             <MessageSquare size={18} aria-hidden />
           </Button>
         </div>
+      )}
+      {savedViews && (
+        <SavedBrowseViews
+          connection={connection}
+          online={online}
+          cache={cache}
+          filters={f}
+          active={activeView}
+          onActivate={(view, next) => {
+            setActiveView(view);
+            setGuardSavedFilters(true);
+            setPage(undefined);
+            setError(undefined);
+            setRevision((value) => value + 1);
+            onCachedPage(1);
+            onFilters?.(next, true);
+          }}
+          onActiveChange={(view) => {
+            setActiveView(view);
+            if (view) setGuardSavedFilters(true);
+          }}
+          onCheckInventory={onCheckInventory}
+          onAuthError={onAuthError}
+        />
       )}
       {onPhotoSearch && <PhotoSearchActions online={online} onOpen={onPhotoSearch} />}
       {!embedded && (
@@ -871,7 +959,23 @@ export function Browse({
           )}
         </p>
       )}
-      {needsOnlineFilter && (
+      {resultsBlocked && (
+        <p role="status" className="m-0 text-small text-ink-2">
+          {resultsBlocked === 'unavailable' ? (
+            <Trans>
+              Some saved filters are unavailable. Remove them to see results with the remaining
+              filters.
+            </Trans>
+          ) : resultsBlocked === 'connection' ? (
+            <Trans>
+              This view needs a connection to show results with these filters or this sort.
+            </Trans>
+          ) : (
+            <Trans>Checking saved filters…</Trans>
+          )}
+        </p>
+      )}
+      {needsOnlineFilter && !resultsBlocked && (
         <p>
           <Trans>Needs a connection</Trans>
         </p>
@@ -1047,7 +1151,7 @@ export function Browse({
           </Button>
         </div>
       )}
-      {online && !useCache && page?.next_cursor && (
+      {online && !useCache && !resultsBlocked && page?.next_cursor && (
         <Button
           variant="secondary"
           onPress={() => {
@@ -1220,15 +1324,18 @@ export function BrowseRoute({
 }: BrowseRouteProps) {
   const { t } = useLingui();
   const [filters, setFilters] = useState(initialFilters);
+  const layoutSort = useRef(initialFilters.sort);
   const [cachedPage, setCachedPage] = useState(1);
   const [chosenLocation, setChosenLocation] = useState<string>();
   const current =
     props.cache.locations.find(({ id }) => id === chosenLocation) ??
     props.cache.locations.find(({ id }) => id === landing?.locationId) ??
     props.cache.locations[0];
-  const onFilters = (next: BrowseFilters) => {
-    if (next.grid !== filters.grid || next.sort !== filters.sort) {
-      onLayout({ grid: next.grid, sort: next.sort });
+  const onFilters = (next: BrowseFilters, fromSavedView = false) => {
+    const rememberSort = !fromSavedView && next.sort !== filters.sort;
+    if (rememberSort) layoutSort.current = next.sort;
+    if (next.grid !== filters.grid || rememberSort) {
+      onLayout({ grid: next.grid, sort: layoutSort.current });
     }
     setFilters(next);
   };
@@ -1243,6 +1350,7 @@ export function BrowseRoute({
     return (
       <Browse
         {...results}
+        savedViews={filters.mode === 'all'}
         onAssistant={() => onAssistant(filters.q)}
         onPhotoSearch={(mode) => onPhotoSearch({ mode, text: filters.q })}
       />

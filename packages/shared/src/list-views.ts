@@ -1,8 +1,13 @@
+import { z } from 'zod';
+
 // The filter strip's saved views (D205): which lists can keep saved views, and which filters each
 // list's views may hold. A saved view stores the list's URL state (SavedListQuery), not the
 // server's query: a "Last 7 days" filter stays relative, and opening a view is putting its state
 // back in the URL. The web's filter registry (apps/web/src/components/filters) and the server's
 // saved-views validation (apps/server/src/search/saved-views.ts) both read these lists.
+
+/** Native Browse uses the things endpoint's own place, container and sort semantics. */
+export const NATIVE_BROWSE_SURFACE = 'native-browse';
 
 /** The lists that keep saved views (`saved_views.surface`). */
 export const LIST_SURFACES = [
@@ -32,6 +37,7 @@ export const LIST_SURFACES = [
   'move-boxes',
   // 1.14 (#172): a location's counts and box checks.
   'counts',
+  NATIVE_BROWSE_SURFACE,
 ] as const;
 export type ListSurface = (typeof LIST_SURFACES)[number];
 
@@ -108,6 +114,18 @@ export const SURFACE_FILTER_KEYS: Record<ListSurface, readonly string[]> = {
   moves: ['location', 'status'],
   'move-boxes': ['state', 'room'],
   counts: ['location', 'kind', 'place', 'by', 'had', 'when'],
+  [NATIVE_BROWSE_SURFACE]: [
+    'room',
+    'bin',
+    'tag',
+    'type',
+    'brand',
+    'state',
+    'nested',
+    'inherit',
+    'untagged',
+    'match',
+  ],
 };
 
 /** Filter keys that carry money: a view holding one is withheld where money is hidden. */
@@ -142,6 +160,32 @@ export type SavedListQuery = {
   /** The list's layout where it offers one (D211: `photos` for a container's contents). */
   layout?: string;
 };
+
+export const NATIVE_BROWSE_SORTS = ['name', 'recorded', 'updated', 'lastSeen', 'location'] as const;
+const BrowseFilterIds = z.array(z.uuid()).max(MAX_FILTER_VALUES);
+const Enabled = z.tuple([z.literal('1')]);
+
+/** The native surface keeps the current Browse request options in the saved list envelope. */
+export const NativeBrowseViewQuerySchema = z.strictObject({
+  q: z.string().trim().max(200).optional(),
+  filters: z
+    .strictObject({
+      room: BrowseFilterIds.optional(),
+      bin: BrowseFilterIds.optional(),
+      tag: BrowseFilterIds.optional(),
+      type: BrowseFilterIds.optional(),
+      brand: BrowseFilterIds.optional(),
+      state: z.tuple([z.enum(['unplaced', 'uncertain', 'archived'])]).optional(),
+      nested: z.tuple([z.literal('direct')]).optional(),
+      inherit: Enabled.optional(),
+      untagged: Enabled.optional(),
+      match: z.tuple([z.literal('any')]).optional(),
+    })
+    .optional(),
+  all: z.tuple([z.literal('tag')]).optional(),
+  sort: z.enum(NATIVE_BROWSE_SORTS),
+});
+export type NativeBrowseViewQuery = z.infer<typeof NativeBrowseViewQuerySchema>;
 
 /** Date filter presets (`f.when=week`); anything else is a custom range `YYYY-MM-DD..YYYY-MM-DD`
  * (either end may be empty: `2026-09-01..`). */

@@ -169,6 +169,72 @@ describe('saved views by list', () => {
     expect((await call(t, '/api/v1/saved-views?surface=nope', { as: ann })).statusCode).toBe(400);
   });
 
+  it('keeps native Browse queries personal and separate from web view semantics', async () => {
+    const id = home.id;
+    const query = {
+      q: 'HDMI cable',
+      filters: {
+        room: [id, id],
+        bin: [id],
+        tag: [id],
+        type: [id],
+        brand: [id],
+        state: ['unplaced'],
+        nested: ['direct'],
+        inherit: ['1'],
+        untagged: ['1'],
+        match: ['any'],
+      },
+      all: ['tag'],
+      sort: 'recorded',
+    };
+    const native = await save(ann, { name: 'Garage cables', surface: 'native-browse', query });
+    expect(native.query).toEqual({ ...query, filters: { ...query.filters, room: [id] } });
+    const personal = await list(ann, 'native-browse');
+    expect(personal.views.map((v) => v.id)).toContain(native.id);
+    expect(personal.prefs).toBeNull();
+    expect(
+      (await putPrefs(ann, 'native-browse', { defaultViewId: native.id, pinned: [] })).statusCode,
+    ).toBe(400);
+    expect((await list(mel, 'native-browse')).views).toEqual([]);
+    expect((await list(ann, 'things')).views.map((v) => v.id)).not.toContain(native.id);
+    expect((await list(ann)).views.map((v) => v.id)).not.toContain(native.id);
+
+    for (const body of [
+      { surface: 'native-browse', query, sharedLocationId: home.id },
+      { surface: 'native-browse', query: { ...query, sort: 'at' } },
+      { surface: 'native-browse', query: { ...query, filters: { room: ['bad-id'] } } },
+      { surface: 'native-browse', query: { ...query, not: ['tag'] } },
+      { surface: 'things', query },
+    ]) {
+      const response = await call(t, '/api/v1/saved-views', {
+        as: ann,
+        body: { name: 'Bad', ...body },
+      });
+      expect(response.statusCode, response.body).toBe(400);
+    }
+
+    const url = `/api/v1/saved-views/${native.id}`;
+    const rename = (version: number) =>
+      call(t, url, {
+        as: ann,
+        method: 'PATCH',
+        headers: { 'if-match': String(version) },
+        body: { name: 'Cables' },
+      });
+    expect((await rename(1)).statusCode).toBe(200);
+    expect((await rename(1)).statusCode).toBe(412);
+    expect((await call(t, url, { as: ann, method: 'DELETE' })).statusCode).toBe(428);
+    const remove = (version: number) =>
+      call(t, url, {
+        as: ann,
+        method: 'DELETE',
+        headers: { 'if-match': String(version) },
+      });
+    expect((await remove(1)).statusCode).toBe(412);
+    expect((await remove(2)).statusCode).toBe(204);
+  });
+
   it('saves a view of the AI call list (the ai-calls surface)', async () => {
     const view = await save(ann, {
       name: 'Failed this month',

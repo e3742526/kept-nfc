@@ -1,6 +1,7 @@
 import {
   ATTACHMENT_ROLES,
   DERIVED_STATES,
+  NATIVE_BROWSE_SURFACE,
   PlaceEvidenceSchema,
   SEMANTIC_STATES,
   VENDOR_KINDS,
@@ -182,7 +183,9 @@ export async function searchRoutes(app: KeptApp, deps: InventoryDeps): Promise<v
         const page = await listViews(client, scope.userId, req.query);
         const views = [];
         for (const v of page.items) views.push(await gateView(v, gateOf));
-        const prefs = req.query.surface ? await prefsOf(client, req.query.surface) : null;
+        const { surface } = req.query;
+        const prefs =
+          surface && surface !== NATIVE_BROWSE_SURFACE ? await prefsOf(client, surface) : null;
         return { views, next_cursor: page.next_cursor, prefs };
       }),
   );
@@ -235,7 +238,8 @@ export async function searchRoutes(app: KeptApp, deps: InventoryDeps): Promise<v
 
   app.delete('/api/v1/saved-views/:id', { schema: { params: Params } }, (req, reply) =>
     scopedWrite(pools, req, reply, async (tx, client, scope) => {
-      await deleteView(tx, client, scope.userId, req.params.id.toLowerCase(), req.id);
+      const expected = req.headers['if-match'] === undefined ? undefined : requireIfMatch(req);
+      await deleteView(tx, client, scope.userId, req.params.id.toLowerCase(), req.id, expected);
       return { status: 204, body: undefined };
     }),
   );

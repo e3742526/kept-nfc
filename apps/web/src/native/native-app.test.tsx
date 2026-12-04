@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import {
   LOST_AND_FOUND_TYPE_KEY,
+  NATIVE_BROWSE_SURFACE,
   NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
   newId,
   type SnapshotPage,
@@ -19,6 +20,7 @@ import type {
   AttachmentView,
   CreateAttachmentBody,
   FileView,
+  SavedView,
   Tag,
   ThingView,
   TypeDetail,
@@ -43,6 +45,7 @@ import {
 } from './bridge';
 import { Browse, browseDefaults } from './browse';
 import type { BrowseFilters } from './browse-filters';
+import { BROWSE_VIEWS_CACHE_KEY } from './browse-views';
 import { type InventoryCache, loadInventory } from './inventory';
 import { KeptPhone } from './main';
 import { saveOnPhone } from './outbox';
@@ -6057,6 +6060,250 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(local).toHaveValue('spoon');
   });
+
+  it('saves, opens and edits personal Browse views with the current results and row version', async () => {
+    const origin = 'https://kept.example.com';
+    const connection = {
+      id: `${origin}|ibrahim|epoch-1`,
+      origin,
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const env = createFakeEnvironment({ initialConnection: connection });
+    const views = new Map<string, SavedView>();
+    const request = env.adapters.transport.request;
+    let online = true;
+    let roomVisible = true;
+    const [garage] = env.rooms;
+    if (!garage) throw new Error('Expected a Garage fixture');
+    const calls: URL[] = [];
+    env.adapters.transport.request = async <T,>(
+      conn: Connection,
+      path: string,
+      options?: NativeRequestOptions,
+    ) => {
+      const url = new URL(path, conn.origin);
+      if (!online) return request<T>(conn, path, options);
+      if (url.pathname === inventoryPaths.savedViews) {
+        if (options?.method === 'POST') {
+          const body = options.body as Pick<SavedView, 'name' | 'surface' | 'query'>;
+          const view: SavedView = {
+            ...body,
+            id: newId(),
+            rowVersion: 1,
+            sharedLocationId: null,
+            mine: true,
+            createdBy: { displayName: 'Ibrahim' },
+          };
+          views.set(view.id, view);
+          expect(options.idempotencyKey).toBeTruthy();
+          return view as T;
+        }
+        expect(url.searchParams.get('surface')).toBe(NATIVE_BROWSE_SURFACE);
+        return { views: [...views.values()], next_cursor: null, prefs: null } as T;
+      }
+      if (url.pathname.startsWith(`${inventoryPaths.savedViews}/`)) {
+        const id = url.pathname.slice(inventoryPaths.savedViews.length + 1);
+        const current = views.get(id);
+        if (!current) throw new ApiError(404, 'not_found', 'View unavailable');
+        if (options?.ifMatch !== current.rowVersion)
+          throw new ApiError(412, 'precondition_failed', 'View changed');
+        if (options?.method === 'DELETE') {
+          views.delete(id);
+          return undefined as T;
+        }
+        const updated = {
+          ...current,
+          ...(options?.body as object),
+          rowVersion: current.rowVersion + 1,
+        };
+        views.set(id, updated);
+        return updated as T;
+      }
+      if (url.pathname === inventoryPaths.things && url.searchParams.has('count')) {
+        calls.push(url);
+        const q = url.searchParams.get('q')?.toLowerCase() ?? '';
+        const selectedRoom = url.searchParams.get('roomId');
+        const items = [...env.serverThings.values()].filter(
+          (row) =>
+            String(row.name).toLowerCase().includes(q) &&
+            (!selectedRoom || row.placeId === selectedRoom),
+        );
+        return { items, total: items.length, next_cursor: items.length > 1 ? 'more' : null } as T;
+      }
+      if (path.startsWith(capturePaths.syncSnapshot) && !roomVisible) {
+        const snapshot = await request<SnapshotPage>(conn, path, options);
+        return {
+          ...snapshot,
+          changes: {
+            ...snapshot.changes,
+            places: snapshot.changes.places.filter(({ id }) => id !== garage.id),
+          },
+        } as T;
+      }
+      return request<T>(conn, path, options);
+    };
+
+    const user = userEvent.setup();
+    async function openPicker() {
+      const tab = within(await screen.findByRole('navigation')).getByRole('button', {
+        name: 'Browse',
+      });
+      await waitFor(() => expect(tab).toBeEnabled());
+      await user.click(tab);
+      expect(screen.queryByRole('button', { name: 'Saved views' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: 'All items' }));
+      await user.click(screen.getByRole('button', { name: 'Saved views' }));
+    }
+    const search = () => screen.getByRole('textbox', { name: 'Search' });
+    async function choose(name: string | RegExp) {
+      const picker = await screen.findByRole('button', { name: /Open a saved view/ });
+      await waitFor(() => expect(picker).toBeEnabled());
+      await user.click(picker);
+      await user.click(await screen.findByRole('option', { name }));
+    }
+    async function save(name: string) {
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Save as new view' })).toBeEnabled(),
+      );
+      await user.click(screen.getByRole('button', { name: 'Save as new view' }));
+      const input = screen.getByRole('textbox', { name: 'View name' });
+      expect(input).toHaveFocus();
+      await user.type(input, name);
+      await user.click(screen.getByRole('button', { name: 'Save view' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('textbox', { name: 'View name' })).not.toBeInTheDocument(),
+      );
+      const stored = [...views.values()].find((view) => view.name === name);
+      if (!stored) throw new Error(`Saved view ${name} was not stored`);
+      return stored;
+    }
+
+    let app = env.renderApp();
+    await openPicker();
+    expect(await screen.findByRole('button', { name: 'Load more' })).toBeVisible();
+    await user.type(search(), 'winter');
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.click(screen.getByRole('button', { name: /Rooms$/ }));
+    await user.click(screen.getByRole('option', { name: 'Garage' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Uncategorized' }));
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.click(screen.getByRole('button', { name: 'Sort' }));
+    await user.click(screen.getByRole('button', { name: /Date added/ }));
+    await user.click(screen.getByRole('option', { name: 'Alphabetical' }));
+    const winter = await save('Winter supplies');
+    expect(winter.query).toEqual({
+      q: 'winter',
+      filters: { room: [garage.id], untagged: ['1'] },
+      sort: 'name',
+    });
+    expect(await screen.findByRole('button', { name: /^Winter Box/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(calls.at(-1)?.searchParams.get('uncategorized')).toBe('1');
+
+    await user.clear(search());
+    await user.type(search(), 'spare');
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Garage' }));
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Uncategorized' }));
+    const spare = await save('Spare supplies');
+    await choose('Winter supplies');
+    await waitFor(() => expect(search()).toHaveValue('winter'));
+    expect(screen.getByRole('button', { name: 'Remove filter: Garage' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Winter Box/ })).toBeVisible();
+    await user.clear(search());
+    await user.type(search(), 'discard me');
+    expect(screen.getByText(/Unsaved changes/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Restore saved filters' }));
+    await waitFor(() => expect(search()).toHaveValue('winter'));
+    expect(views.get(winter.id)?.query).toEqual(winter.query);
+
+    await choose('Spare supplies');
+    expect(await screen.findByRole('button', { name: /^Spare Box/ })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Applied filters' })).not.toBeInTheDocument();
+    views.set(spare.id, { ...spare, name: 'Edited elsewhere', rowVersion: 2 });
+    await user.clear(search());
+    await user.type(search(), 'new filters');
+    await user.click(screen.getByRole('button', { name: 'Update saved view' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This saved view changed elsewhere.',
+    );
+    expect(views.get(spare.id)?.query.q).toBe('spare');
+    await screen.findByRole('button', { name: /Edited elsewhere/ });
+    await user.click(screen.getByRole('button', { name: 'Restore saved filters' }));
+    expect(search()).toHaveValue('spare');
+    await user.click(screen.getByRole('button', { name: 'Rename view' }));
+    const name = screen.getByRole('textbox', { name: 'View name' });
+    await user.clear(name);
+    await user.type(name, 'Spare parts');
+    await user.click(screen.getByRole('button', { name: 'Save view' }));
+    await waitFor(() => expect(views.get(spare.id)?.name).toBe('Spare parts'));
+    await user.clear(search());
+    await user.type(search(), 'changed');
+    await user.click(screen.getByRole('button', { name: 'Update saved view' }));
+    await waitFor(() => expect(views.get(spare.id)?.query.q).toBe('changed'));
+    await user.click(screen.getByRole('button', { name: 'Remove view' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+    );
+    await waitFor(() => expect(views.has(spare.id)).toBe(false));
+    await user.click(screen.getByRole('button', { name: /Alphabetical/ }));
+    await user.click(screen.getByRole('option', { name: 'Date modified' }));
+    await save('Recent changes');
+
+    app.unmount();
+    online = false;
+    env.setOnline(false);
+    app = env.renderApp();
+    await openPicker();
+    await choose(/Recent changes.*Needs a connection/);
+    expect(await screen.findByText(/This view needs a connection/)).toBeVisible();
+    expect(screen.queryByText('No matching items')).not.toBeInTheDocument();
+    await choose('Winter supplies');
+    expect(search()).toHaveValue('winter');
+    expect(screen.getByRole('button', { name: 'Remove filter: Garage' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Winter Box/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rename view' })).toBeDisabled();
+    expect(screen.getByText('Showing cached inventory')).toBeVisible();
+    app.unmount();
+
+    const cached = await env.adapters.outbox.cached(connection);
+    if (!cached) throw new Error('Expected an offline inventory fixture');
+    for (const [server, account] of [
+      [origin, 'another-account'],
+      ['https://another.example.com', connection.account],
+    ] as const) {
+      const other = {
+        ...connection,
+        origin: server,
+        account,
+        id: `${server}|${account}|${connection.epoch}`,
+      };
+      await env.adapters.outbox.saveCache(other, cached);
+      env.setConnection(other);
+      app = env.renderApp();
+      await openPicker();
+      expect(screen.queryByRole('button', { name: /Open a saved view/ })).not.toBeInTheDocument();
+      expect(await env.adapters.outbox.getValue(other, BROWSE_VIEWS_CACHE_KEY)).toBeUndefined();
+      app.unmount();
+    }
+
+    env.setConnection(connection);
+    roomVisible = false;
+    online = true;
+    env.setOnline(true);
+    views.set(winter.id, {
+      ...winter,
+      query: { ...winter.query, filters: { ...winter.query.filters, match: ['any'] } },
+    });
+    env.renderApp();
+    await openPicker();
+    await choose(/^Winter supplies/);
+    expect(await screen.findByText(/Some saved filters are unavailable/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Winter Box/ })).not.toBeInTheDocument();
+    expect(calls.filter(({ searchParams }) => searchParams.get('match') === 'any')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Remove filter: Place' })).toBeVisible();
+  }, 20_000);
 
   it('enters explicit Select mode on container cards and keeps selection in grid', async () => {
     const origin = 'https://kept.example.com';
