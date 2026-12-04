@@ -6,6 +6,8 @@ import {
   MAX_FILTER_VALUES,
   MAX_PINNED_VIEWS,
   MONEY_FILTER_KEYS,
+  NATIVE_BROWSE_SURFACE,
+  NativeBrowseViewQuerySchema,
   newId,
   type SavedListQuery,
   SURFACE_FILTER_KEYS,
@@ -75,6 +77,23 @@ export function checkQuery(
   surface: ListSurface,
   query: z.infer<typeof SavedListQuerySchema>,
 ): SavedListQuery {
+  if (surface === NATIVE_BROWSE_SURFACE) {
+    const native = NativeBrowseViewQuerySchema.safeParse(query);
+    if (!native.success)
+      throw invalid('query: a native Browse query with a valid sort and filters.');
+    const { q, filters, all, sort } = native.data;
+    const compact = Object.fromEntries(
+      Object.entries(filters ?? {}).flatMap(([key, values]) =>
+        values.length ? [[key, [...new Set(values.map((value) => value.toLowerCase()))]]] : [],
+      ),
+    );
+    return {
+      ...(q ? { q } : {}),
+      ...(Object.keys(compact).length ? { filters: compact } : {}),
+      ...(all ? { all } : {}),
+      sort,
+    };
+  }
   const allowed = SURFACE_FILTER_KEYS[surface];
   const out: SavedListQuery = {};
   if (query.q) out.q = query.q;
@@ -312,6 +331,7 @@ export async function listViews(
   };
   const where: string[] = [];
   if (query.surface) where.push(`v.surface = ${v(query.surface)}`);
+  else where.push(`v.surface <> ${v(NATIVE_BROWSE_SURFACE)}`);
   if (query.cursor) {
     const key = ViewsCursor.safeParse(decodeCursor(query.cursor));
     if (!key.success) throw invalid('The cursor is not valid; start again from the first page.');
@@ -360,6 +380,8 @@ export async function createView(
   const id = body.id ? assertClientId(body.id) : newId();
   const locationId = body.sharedLocationId ?? null;
   const query = checkQuery(body.surface, body.query);
+  if (locationId && body.surface === NATIVE_BROWSE_SURFACE)
+    throw invalid('Native Browse views are personal.');
   if (locationId) await requireShare(client, locationId);
   await requireRoomForView(client);
   await client.query(
@@ -406,6 +428,8 @@ export async function updateView(
         ? before.location_id
         : null
       : body.sharedLocationId;
+  if (target && before.surface === NATIVE_BROWSE_SURFACE)
+    throw invalid('Native Browse views are personal.');
   if (target) await requireShare(client, target);
 
   if (target === before.location_id) {
@@ -459,6 +483,7 @@ export async function deleteView(
   userId: string,
   id: string,
   requestId: string,
+  expected?: number,
 ): Promise<void> {
   const before = await one(client, id);
   if (!before) throw notFound();
@@ -474,8 +499,25 @@ export async function deleteView(
       throw forbidden('Only the person who saved this search can delete it.');
     }
   }
-  const { rowCount } = await client.query('DELETE FROM public.saved_views WHERE id = $1', [id]);
-  if (!rowCount) throw forbidden('Only the person who saved this search can delete it.');
+  if (expected === undefined && before.surface === NATIVE_BROWSE_SURFACE)
+    throw new AppError(
+      'precondition_failed',
+      428,
+      'Send If-Match with the row_version you started from.',
+    );
+  if (expected !== undefined) checkVersion({ rowVersion: before.row_version }, expected);
+  const { rowCount } = await client.query(
+    'DELETE FROM public.saved_views WHERE id = $1 AND ($2::integer IS NULL OR row_version = $2)',
+    [id, expected ?? null],
+  );
+  if (!rowCount) {
+    if (expected !== undefined) {
+      const latest = await one(client, id);
+      if (!latest) throw notFound();
+      checkVersion({ rowVersion: latest.row_version }, expected);
+    }
+    throw forbidden('Only the person who saved this search can delete it.');
+  }
   await auditView(tx, client, {
     action: 'delete',
     id,
@@ -513,7 +555,9 @@ export const SavedViewPrefsBody = z.strictObject({
     }),
 });
 
-export const PrefsParams = z.object({ surface: z.enum(LIST_SURFACES) });
+export const PrefsParams = z.object({
+  surface: z.enum(LIST_SURFACES).exclude([NATIVE_BROWSE_SURFACE]),
+});
 
 /** The caller's prefs on `surface`, naming only views they can still see there. */
 export async function prefsOf(

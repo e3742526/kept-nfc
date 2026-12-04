@@ -7549,6 +7549,10 @@ msgstr "Checking it on this device{0}{percent}%"
 msgid "Checking photo search…"
 msgstr "Checking photo search…"
 
+#: src/native/browse.tsx
+msgid "Checking saved filters…"
+msgstr "Checking saved filters…"
+
 #: src/components/import/archive-step.tsx
 msgid "Checking the file"
 msgstr "Checking the file"
@@ -8486,6 +8490,10 @@ msgstr "Connect to load the custom fields for this type."
 msgid "Connect to make a new label. You can still scan a blank label."
 msgstr "Connect to make a new label. You can still scan a blank label."
 
+#: src/native/saved-browse-views.tsx
+msgid "Connect to save or change views."
+msgstr "Connect to save or change views."
+
 #: src/components/things/where-to-look.tsx
 msgid "Connect to see location history."
 msgstr "Connect to see location history."
@@ -8987,6 +8995,10 @@ msgstr "Costs:"
 msgid "Could not analyze these photos."
 msgstr "Could not analyze these photos."
 
+#: src/native/saved-browse-views.tsx
+msgid "Could not cache saved views for offline use."
+msgstr "Could not cache saved views for offline use."
+
 #: src/native/upc-capture.tsx
 msgid "Could not check this UPC. Try again."
 msgstr "Could not check this UPC. Try again."
@@ -9025,6 +9037,10 @@ msgstr "Could not load or save pinned places."
 #: src/components/labels/thermal/studio.tsx
 msgid "Could not load printer settings."
 msgstr "Could not load printer settings."
+
+#: src/native/saved-browse-views.tsx
+msgid "Could not load saved views."
+msgstr "Could not load saved views."
 
 #: src/native/capture-ai.tsx
 msgid "Could not look up this item online."
@@ -16963,6 +16979,10 @@ msgstr "Loading printer settings…"
 msgid "Loading recent batches"
 msgstr "Loading recent batches"
 
+#: src/native/saved-browse-views.tsx
+msgid "Loading saved views…"
+msgstr "Loading saved views…"
+
 #: src/components/ops/snapshots-list.tsx
 msgid "Loading snapshots"
 msgstr "Loading snapshots"
@@ -21743,6 +21763,10 @@ msgstr "Open a box or a place and choose Share a read-only link, or share a sear
 msgid "Open a claim when it breaks under warranty, and follow the repair."
 msgstr "Open a claim when it breaks under warranty, and follow the repair."
 
+#: src/native/saved-browse-views.tsx
+msgid "Open a saved view"
+msgstr "Open a saved view"
+
 #: src/components/places/tree.tsx
 msgid "Open all"
 msgstr "Open all"
@@ -25213,6 +25237,11 @@ msgstr "Remove proposal"
 msgid "Remove proposal {0}"
 msgstr "Remove proposal {0}"
 
+#. placeholder {0}: active.name
+#: src/native/saved-browse-views.tsx
+msgid "Remove saved view {0}?"
+msgstr "Remove saved view {0}?"
+
 #: src/routes/gallery.tsx
 msgid "Remove Selina from this home?"
 msgstr "Remove Selina from this home?"
@@ -25330,6 +25359,10 @@ msgstr "Remove this warranty?"
 msgid "Remove unavailable pin"
 msgstr "Remove unavailable pin"
 
+#: src/native/saved-browse-views.tsx
+msgid "Remove view"
+msgstr "Remove view"
+
 #: src/native/edit-record.tsx
 msgid "Remove without a destination"
 msgstr "Remove without a destination"
@@ -25444,6 +25477,10 @@ msgstr "Rename passkey"
 #: src/routes/gallery.tsx
 msgid "Rename this thing"
 msgstr "Rename this thing"
+
+#: src/native/saved-browse-views.tsx
+msgid "Rename view"
+msgstr "Rename view"
 
 #: src/routes/gallery.tsx
 msgid "Rename…"
@@ -25768,6 +25805,10 @@ msgstr "Restore drill"
 #: src/native/record.tsx
 msgid "Restore photo"
 msgstr "Restore photo"
+
+#: src/native/saved-browse-views.tsx
+msgid "Restore saved filters"
+msgstr "Restore saved filters"
 
 #: src/components/history/labels.ts
 #: src/routes/_app/trash.tsx
@@ -26383,6 +26424,10 @@ msgstr "Save and test"
 #: src/components/filters/views.tsx
 msgid "Save as new"
 msgstr "Save as new"
+
+#: src/native/saved-browse-views.tsx
+msgid "Save as new view"
+msgstr "Save as new view"
 
 #: src/components/templates/template-sheet.tsx
 #: src/components/things/action-menu.tsx
@@ -29243,6 +29288,10 @@ msgstr "Some optional text or icons do not fit. The QR and full identifier are p
 msgid "Some places weren't turned into boxes"
 msgstr "Some places weren't turned into boxes"
 
+#: src/native/browse.tsx
+msgid "Some saved filters are unavailable. Remove them to see results with the remaining filters."
+msgstr "Some saved filters are unavailable. Remove them to see results with the remaining filters."
+
 #: src/components/bom/instruction-plan.tsx
 msgid "Some suggestions were left out because their source text could not be verified."
 msgstr "Some suggestions were left out because their source text could not be verified."
@@ -30909,6 +30958,10 @@ msgstr "The invoice didn't attach. Add it again from the service."
 msgid "The invoice shows $. Is it US dollars or Canadian dollars?"
 msgstr "The invoice shows $. Is it US dollars or Canadian dollars?"
 
+#: src/native/saved-browse-views.tsx
+msgid "The items in your inventory will stay."
+msgstr "The items in your inventory will stay."
+
 #: src/components/import/archive-step.tsx
 msgid "The Kept export"
 msgstr "The Kept export"
@@ -31655,6 +31708,10 @@ msgstr "These captures were saved before this SheepKeep server was restored, so 
 #: src/components/registries/impact-preview.tsx
 msgid "These fields leave the type. Their values are archived on each thing, not deleted, and come back if the field does:"
 msgstr "These fields leave the type. Their values are archived on each thing, not deleted, and come back if the field does:"
+
+#: src/native/saved-browse-views.tsx
+msgid "These filters cannot be saved. Check for unavailable filters and keep each filter to 50 values."
+msgstr "These filters cannot be saved. Check for unavailable filters and keep each filter to 50 values."
 
 #: src/native/bulk-actions.tsx
 msgid "These items already have those values."
@@ -32446,6 +32503,14 @@ msgstr "This request has ended. Start again from Home Assistant."
 msgid "This request isn't valid any more"
 msgstr "This request isn't valid any more"
 
+#: src/native/saved-browse-views.tsx
+msgid "This saved view changed elsewhere. Reopen it to use the latest version."
+msgstr "This saved view changed elsewhere. Reopen it to use the latest version."
+
+#: src/native/saved-browse-views.tsx
+msgid "This saved view is no longer available."
+msgstr "This saved view is no longer available."
+
 #: src/native/visual-search.tsx
 msgid "This search photo is no longer available. Choose it again."
 msgstr "This search photo is no longer available. Choose it again."
@@ -32588,6 +32653,10 @@ msgstr "This unsynced capture and its saved photos or documents on this iPhone w
 #: src/components/vehicles/lubelogger-import.tsx
 msgid "this vehicle has no odometer"
 msgstr "this vehicle has no odometer"
+
+#: src/native/browse.tsx
+msgid "This view needs a connection to show results with these filters or this sort."
+msgstr "This view needs a connection to show results with these filters or this sort."
 
 #: src/components/filters/panel.tsx
 msgid "This year"
@@ -33458,6 +33527,10 @@ msgstr "UHF RFID tag registered."
 msgid "Unarchive"
 msgstr "Unarchive"
 
+#: src/native/saved-browse-views.tsx
+msgid "Unavailable filters"
+msgstr "Unavailable filters"
+
 #: src/native/visual-search.tsx
 msgid "Unavailable location"
 msgstr "Unavailable location"
@@ -33762,6 +33835,10 @@ msgstr "Unread"
 msgid "Unread:"
 msgstr "Unread:"
 
+#: src/native/saved-browse-views.tsx
+msgid "Unsaved changes"
+msgstr "Unsaved changes"
+
 #: src/native/edit-record.tsx
 msgid "Unsaved custom-field edits will be discarded. The new type's fields appear after saving."
 msgstr "Unsaved custom-field edits will be discarded. The new type's fields appear after saving."
@@ -33943,6 +34020,10 @@ msgstr "Update existing record"
 #: src/components/lending/return-sheet.tsx
 msgid "Update its condition"
 msgstr "Update its condition"
+
+#: src/native/saved-browse-views.tsx
+msgid "Update saved view"
+msgstr "Update saved view"
 
 #: src/components/sync-status.tsx
 msgid "Update SheepKeep to finish syncing."
@@ -34487,6 +34568,10 @@ msgstr "View history"
 #: src/components/purchase-lists/screen.tsx
 msgid "View inventory item"
 msgstr "View inventory item"
+
+#: src/native/saved-browse-views.tsx
+msgid "View name"
+msgstr "View name"
 
 #. placeholder {0}: n(sum.viewOnly.length)
 #: src/components/scan/session/summary.tsx

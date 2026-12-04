@@ -2614,6 +2614,7 @@ export function Inventory({
                     pushScreen({ kind: 'assistant' });
                   }}
                   onAskAssistant={assistantOn ? askAssistant : undefined}
+                  onCheckInventory={() => refresh('passive')}
                   onInventoryChanged={() => void refresh()}
                   onAuthError={onSignOut}
                 />

@@ -1,4 +1,6 @@
-export type Sort = 'name' | 'recorded' | 'updated' | 'lastSeen' | 'location';
+import type { NATIVE_BROWSE_SORTS } from '@kept/shared';
+
+export type Sort = (typeof NATIVE_BROWSE_SORTS)[number];
 export type BrowseFilters = {
   q: string;
   rooms: string[];
