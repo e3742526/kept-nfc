@@ -939,7 +939,11 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 self.loggedAuthorizedRequest = true
                 NativeAuthDiagnostics.log.notice("First authorized API response status \(response.statusCode, privacy: .public)")
             }
-            call.resolve(["status": response.statusCode, "body": String(decoding: data, as: UTF8.self)])
+            var answer: [String: Any] = [
+                "status": response.statusCode, "body": String(decoding: data, as: UTF8.self)
+            ]
+            answer["auditEvents"] = response.value(forHTTPHeaderField: "X-Kept-Audit-Event")
+            call.resolve(answer)
         }
     }
 

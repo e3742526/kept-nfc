@@ -17,7 +17,6 @@ export function CategoryEditor({
   accountId,
   online,
   manage,
-  things,
   cached = [],
   onChange,
   onPick,
@@ -26,7 +25,6 @@ export function CategoryEditor({
   accountId: string;
   online: boolean;
   manage: boolean;
-  things?: string[];
   cached?: readonly ThingTag[];
   onChange?: () => void;
   onPick?: (tag: Pick<Tag, 'id'>) => void;
@@ -101,17 +99,6 @@ export function CategoryEditor({
     } finally {
       setBusy(false);
     }
-  }
-
-  function assign(tag: Tag, remove: boolean) {
-    if (!things?.length) return;
-    void perform(() =>
-      transport.request(connection, inventoryPaths.thingsTags, {
-        method: 'POST',
-        idempotencyKey: newId(),
-        body: { thingIds: things, ...(remove ? { remove: [tag.id] } : { add: [tag.id] }) },
-      }),
-    );
   }
 
   return (
@@ -245,16 +232,6 @@ export function CategoryEditor({
                   <bdi>{tag.name}</bdi>
                   {tag.thingCount !== undefined ? `${sep()}${tag.thingCount}` : ''}
                 </Button>
-                {things?.length ? (
-                  <Button variant="ghost" isDisabled={busy} onPress={() => assign(tag, false)}>
-                    <Trans>Assign</Trans>
-                  </Button>
-                ) : null}
-                {things?.length ? (
-                  <Button variant="ghost" isDisabled={busy} onPress={() => assign(tag, true)}>
-                    <Trans>Remove</Trans>
-                  </Button>
-                ) : null}
                 {manage && (
                   <>
                     <Button

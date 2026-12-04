@@ -1,7 +1,8 @@
 import { builtinType, type SnapThing } from '@kept/shared';
-import { Trans, useLingui } from '@lingui/react/macro';
-import { CornerDownLeft, MessageSquare, Package, Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
+import { CornerDownLeft, Layers, ListChecks, MessageSquare, Package, Plus } from 'lucide-react';
+import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { Brand, Page, ThingRow } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
@@ -16,8 +17,16 @@ import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
 import { type BrowseFilters, browseDefaults, type Sort } from './browse-filters';
+import type { useBrowsePins } from './browse-pins';
+import {
+  type BulkDone,
+  BulkEdit,
+  BulkMove,
+  SELECTION_MAX,
+  type SelectedThing,
+} from './bulk-actions';
 import { CategoryEditor } from './category-editor';
-import type { Destination } from './destination';
+import { type Destination, writableLocations } from './destination';
 import {
   type InventoryCache,
   inventoryPath,
@@ -30,6 +39,7 @@ import {
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
+import { BrowsePlaces } from './rooms';
 
 export { browseDefaults } from './browse-filters';
 
@@ -161,7 +171,8 @@ export function Browse({
   onReportMissing,
   onAddToBox,
   onPhotoSearch,
-  onRooms,
+  embedded = false,
+  locationId,
   onAssistant,
   onAskAssistant,
   onAuthError,
@@ -171,17 +182,18 @@ export function Browse({
   online: boolean;
   cache: InventoryCache;
   filters: BrowseFilters;
-  onFilters: (next: BrowseFilters) => void;
+  onFilters?: (next: BrowseFilters) => void;
   cachedPage: number;
   onCachedPage: (page: number) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onOpen: (target: Target) => void;
   onCreateContainer?: () => void;
   onReportMissing?: () => void;
-  onAddToBox: (destination: Destination) => void;
-  onPhotoSearch: (mode: VisualSearchIntent['mode']) => void;
-  onRooms: () => void;
-  onAssistant: () => void;
+  onAddToBox?: (destination: Destination) => void;
+  onPhotoSearch?: (mode: VisualSearchIntent['mode']) => void;
+  embedded?: boolean;
+  locationId?: string;
+  onAssistant?: () => void;
   /** Asks the assistant with these words; absent when it can't answer now. */
   onAskAssistant?: (question: string) => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
@@ -194,16 +206,20 @@ export function Browse({
   const [page, setPage] = useState<BrowsePage>();
   const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
-  const [advanced, setAdvanced] = useState(false);
-  const [brands, setBrands] = useState<Brand[]>([]);
+  const [controls, setControls] = useState<'filters' | 'sort'>();
+  const advanced = controls === 'filters';
+  const [brandRegistry, setBrandRegistry] = useState<{ accountId: string; items: Brand[] }>();
   const [account, setAccount] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<SelectedThing[]>([]);
+  const [action, setAction] = useState<'move' | 'edit'>();
+  const [done, setDone] = useState<BulkDone & { action: 'move' | 'edit' }>();
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<unknown>();
+  const listScroll = useRef(0);
   const resultsStatus = useRef<HTMLParagraphElement>(null);
   const queryRevision = useRef(0);
-  const rooms = useMemo(
-    () => cache.places.filter((p) => p.kindKey === 'room' && !p.isUnplaced),
-    [cache.places],
-  );
+  const rooms = useMemo(() => cache.places.filter((p) => !p.isUnplaced), [cache.places]);
   const boxes = useMemo(
     () =>
       cache.things
@@ -219,9 +235,33 @@ export function Browse({
   const owner = accounts.find((l) => l.ownerAccountId === account) ?? accounts[0];
   const tagOptions = cache.tags ?? [];
   const accountId = owner?.ownerAccountId;
+  // A selection belongs to one sign-in, account and set of writable locations.
+  const scope = JSON.stringify([
+    connection.id,
+    accountId,
+    writableLocations(cache)
+      .map(({ id }) => id)
+      .sort(),
+  ]);
+  const [selectionScope, setSelectionScope] = useState(scope);
+  if (scope !== selectionScope) {
+    setSelectionScope(scope);
+    setSelected([]);
+    setAction(undefined);
+    setDone(undefined);
+  }
+  // The action takes the list's place: start it at the top, and come back to the same row.
+  useLayoutEffect(() => {
+    if (action) window.scrollTo?.({ top: 0 });
+    else if (listScroll.current) {
+      window.scrollTo?.({ top: listScroll.current });
+      listScroll.current = 0;
+    }
+  }, [action]);
+  const brands = brandRegistry && brandRegistry.accountId === accountId ? brandRegistry.items : [];
+  const needsBrands = advanced || f.brands.length > 0;
   useEffect(() => {
-    setBrands([]);
-    if (!accountId || !advanced || !online) return;
+    if (!accountId || !needsBrands || !online) return;
     let active = true;
     void transport
       .request<Page<Brand>>(
@@ -229,17 +269,18 @@ export function Browse({
         inventoryPaths.accountRegistry(accountId, 'brands') + qs({ limit: 80 }),
       )
       .then((result) => {
-        if (active) setBrands(result.items);
+        if (active) setBrandRegistry({ accountId, items: result.items });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [accountId, advanced, online, connection, transport]);
+  }, [accountId, needsBrands, online, connection, transport]);
   const query = qs({
     count: 1,
     limit: PAGE_SIZE,
     q: inventorySearchTerm(f.q),
+    locationId,
     roomId: f.rooms,
     binId: f.bins,
     tagId: f.tags,
@@ -257,9 +298,13 @@ export function Browse({
   });
   const update = (patch: Partial<BrowseFilters>) => {
     onCachedPage(1);
-    onFilters({ ...f, ...patch });
+    onFilters?.({ ...f, ...patch });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision refreshes the active query after a write.
+  const locationIds = cache.locations
+    .map(({ id }) => id)
+    .sort()
+    .join(',');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh after writes or when inventory access changes.
   useEffect(() => {
     queryRevision.current++;
     setPage(undefined);
@@ -280,7 +325,7 @@ export function Browse({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [online, transport, connection, query, revision]);
+  }, [online, transport, connection, query, revision, locationIds]);
   useEffect(() => {
     if (isAuthRefusal(error)) onAuthError('expired');
     else if (isRestoreEpochMismatch(error)) onAuthError('restored');
@@ -290,8 +335,11 @@ export function Browse({
     useCache && (f.sort === 'recorded' || f.sort === 'updated') ? 'name' : f.sort;
   const needsOnlineFilter = useCache && f.brands.length > 0;
   const cachedMatches = useMemo(
-    () => (useCache && !needsOnlineFilter ? cachedBrowse(cache, f) : []),
-    [cache, f, needsOnlineFilter, useCache],
+    () =>
+      useCache && !needsOnlineFilter
+        ? cachedBrowse(cache, f).filter((row) => !locationId || row.locationId === locationId)
+        : [],
+    [cache, f, locationId, needsOnlineFilter, useCache],
   );
   const pages = Math.max(1, Math.ceil(cachedMatches.length / PAGE_SIZE));
   const currentPage = Math.min(cachedPage, pages);
@@ -335,32 +383,34 @@ export function Browse({
   );
   const rows = useCache
     ? cachedRows
-    : (page?.items.map((thing) => ({
-        id: thing.id,
-        typeId: thing.type?.id,
-        name: thing.name,
-        locationId: thing.locationId,
-        shortCode: thing.shortCode,
-        path: [
-          cache.locations.find((l) => l.id === thing.locationId)?.name,
-          ...thing.path.map((p) => p.name),
-        ]
-          .filter(Boolean)
-          .join(' › '),
-        thumb: previewUrl(thing.thumbUrl, connection.origin),
-        thumbnailRotation: thing.thumbnailRotation,
-        tags: thing.tags,
-        categoryInherited: page.categoryInheritedIds?.includes(thing.id),
-      })) ?? []);
+    : (page?.items
+        .filter((thing) => cache.locations.some(({ id }) => id === thing.locationId))
+        .map((thing) => ({
+          id: thing.id,
+          typeId: thing.type?.id,
+          name: thing.name,
+          locationId: thing.locationId,
+          shortCode: thing.shortCode,
+          path: [
+            cache.locations.find((l) => l.id === thing.locationId)?.name,
+            ...thing.path.map((p) => p.name),
+          ]
+            .filter(Boolean)
+            .join(' › '),
+          thumb: previewUrl(thing.thumbUrl, connection.origin),
+          thumbnailRotation: thing.thumbnailRotation,
+          tags: thing.tags,
+          categoryInherited: page.categoryInheritedIds?.includes(thing.id),
+        })) ?? []);
   const directContents = useMemo(() => {
-    if (f.mode !== 'bins') return undefined;
+    if (f.mode !== 'bins' || cache.truncated) return undefined;
     const counts = new Map<string, number>();
     for (const item of cache.things) {
       if (item.containerId !== null && item.reviewState === 'confirmed')
         counts.set(item.containerId, (counts.get(item.containerId) ?? 0) + 1);
     }
     return counts;
-  }, [cache.things, f.mode]);
+  }, [cache.things, cache.truncated, f.mode]);
   const cachedThings = directContents && thingsById(cache.things);
   const count = needsOnlineFilter ? undefined : useCache ? cachedMatches.length : page?.total;
   const navigateCachedPage = (nextPage: number) => {
@@ -373,144 +423,276 @@ export function Browse({
     { id: 'uncertain', name: t`Missing` },
     { id: 'archived', name: t`Archived` },
   ];
+  const applied = (
+    [
+      ['rooms', rooms, t`Place`],
+      ['bins', boxes, t`Container`],
+      ['tags', tagOptions, t`Category`],
+      ['types', cache.types, t`Type`],
+      ['brands', brands, t`Brand`],
+    ] as const
+  ).flatMap(([group, items, label]) =>
+    f[group].map((id) => ({
+      key: group + id,
+      name: items.find((item) => item.id === id)?.name ?? label,
+      remove: () => update({ [group]: f[group].filter((key) => key !== id) }),
+    })),
+  );
+  const modifiers = [
+    [f.untagged, 'untagged', t`Uncategorized`, { untagged: false }],
+    [
+      f.state !== 'all',
+      'state',
+      options.find((item) => item.id === f.state)?.name ?? '',
+      { state: 'all' },
+    ],
+    [!f.nested, 'nested', t`Direct contents only`, { nested: true }],
+    [f.inherit, 'inherit', t`Include contents of matching bins`, { inherit: false }],
+    [
+      f.categoryMode === 'all',
+      'categoryMode',
+      t`Require all selected categories`,
+      { categoryMode: 'any' },
+    ],
+    [f.groupMode === 'any', 'groupMode', t`Match any filter group`, { groupMode: 'all' }],
+  ] as const;
+  for (const [active, key, name, patch] of modifiers) {
+    if (active) applied.push({ key, name, remove: () => update(patch) });
+  }
   const missingItems = f.state === 'uncertain' && f.mode === 'all';
+  const canWrite = writableLocations(cache).length > 0;
+  // While the list is loading, nothing is known to be missing from it.
+  const listed = useCache || page ? new Set(rows.map(({ id }) => id)) : undefined;
+  const hidden = new Set(
+    listed ? selected.filter(({ id }) => !listed.has(id)).map(({ id }) => id) : [],
+  );
+  const writable = (locationId: string) =>
+    writableLocations(cache).some((l) => l.id === locationId && l.ownerAccountId === accountId);
+  const selectedCount = selected.length;
+  const hiddenCount = hidden.size;
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected([]);
+  };
+  const changed = () => {
+    setRevision((value) => value + 1);
+    onInventoryChanged();
+  };
+  const deselectHidden = () => {
+    const left = selected.filter(({ id }) => !hidden.has(id));
+    setSelected(left);
+    if (!left.length) setAction(undefined);
+  };
+  const openAction = (next: 'move' | 'edit') => {
+    listScroll.current = window.scrollY;
+    setUndoError(undefined);
+    setAction(next);
+  };
+  async function undo(events: string[]) {
+    if (undoing) return;
+    setUndoing(true);
+    setUndoError(undefined);
+    try {
+      await transport.request(connection, inventoryPaths.undoTogether, {
+        method: 'POST',
+        body: { eventIds: events },
+      });
+      setDone(undefined);
+      changed();
+    } catch (failed) {
+      if (isAuthRefusal(failed)) onAuthError('expired');
+      else if (isRestoreEpochMismatch(failed)) onAuthError('restored');
+      else setUndoError(failed);
+    } finally {
+      setUndoing(false);
+    }
+  }
+  if (action && selected.length > 0) {
+    const shared = {
+      connection,
+      online,
+      cache,
+      selected,
+      hidden,
+      onDeselectHidden: deselectHidden,
+      onClose: () => setAction(undefined),
+      onAuthError,
+    };
+    return action === 'move' ? (
+      <BulkMove
+        {...shared}
+        onMoved={(result) => {
+          setDone({ ...result, action });
+          setAction(undefined);
+          stopSelecting();
+          changed();
+        }}
+      />
+    ) : (
+      accountId && (
+        <BulkEdit
+          {...shared}
+          accountId={accountId}
+          onSaved={(doneIds, total) => {
+            const left = selected.filter(({ id }) => !doneIds.includes(id));
+            if (total.count) setDone({ ...total, action });
+            setSelected(left);
+            if (!left.length) {
+              setAction(undefined);
+              setSelecting(false);
+            }
+            changed();
+          }}
+        />
+      )
+    );
+  }
   return (
     <section className="grid gap-3">
-      <ScreenHeader
-        title={
-          missingItems ? (
-            <Trans>Missing items</Trans>
-          ) : f.mode === 'bins' ? (
-            <Trans>Containers</Trans>
-          ) : f.mode === 'categories' ? (
-            <Trans>Categories</Trans>
-          ) : (
-            <Trans>Items</Trans>
-          )
-        }
-        onBack={onBack}
-        trailing={
-          f.mode === 'bins' && onCreateContainer ? (
-            <Button
-              variant="secondary"
-              size="small"
-              className="min-h-11 min-w-11"
-              aria-label={t`New container`}
-              isDisabled={!online}
-              onPress={onCreateContainer}
-            >
-              <Plus size={16} aria-hidden />
-              <span className="hidden min-[360px]:inline">
-                <Trans>New container</Trans>
-              </span>
-            </Button>
-          ) : undefined
-        }
-      />
+      {!embedded && onBack && (
+        <ScreenHeader
+          title={
+            missingItems ? (
+              <Trans>Missing items</Trans>
+            ) : f.mode === 'bins' ? (
+              <Trans>Containers</Trans>
+            ) : f.mode === 'categories' ? (
+              <Trans>Categories</Trans>
+            ) : (
+              <Trans>All items</Trans>
+            )
+          }
+          onBack={onBack}
+          trailing={
+            f.mode === 'bins' && onCreateContainer ? (
+              <Button
+                variant="secondary"
+                size="small"
+                className="min-h-11 min-w-11"
+                aria-label={t`New container`}
+                isDisabled={!online}
+                onPress={onCreateContainer}
+              >
+                <Plus size={16} aria-hidden />
+                <span className="hidden min-[360px]:inline">
+                  <Trans>New container</Trans>
+                </span>
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
       {missingItems && onReportMissing && (
         <Button className="justify-self-start" onPress={onReportMissing}>
           <Plus size={16} aria-hidden />
           <Trans>Report missing item</Trans>
         </Button>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onPress={onRooms}>
-          <Trans>Rooms</Trans>
-        </Button>
-        {(
-          [
-            { id: 'all', name: t`Items` },
-            { id: 'categories', name: t`Categories` },
-            { id: 'bins', name: t`Containers` },
-          ] as const
-        ).map((mode) => (
+      {!embedded && (
+        <div className="kept-search-line">
+          <TextField
+            className="kept-search-field"
+            label={t`Search`}
+            value={f.q}
+            onChange={(q) => update({ q })}
+            inputProps={{
+              maxLength: 200,
+              enterKeyHint: 'search',
+              autoCapitalize: 'none',
+              autoCorrect: 'off',
+              onKeyDown: (event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              },
+            }}
+          />
           <Button
-            key={mode.id}
             variant="secondary"
-            aria-pressed={f.mode === mode.id}
-            onPress={() => update({ mode: mode.id })}
+            className="kept-search-action"
+            aria-label={t`Search now`}
+            onPress={() => (document.activeElement as HTMLElement | null)?.blur()}
           >
-            {mode.name}
+            <CornerDownLeft size={18} className="rtl:-scale-x-100" aria-hidden />
           </Button>
-        ))}
-      </div>
-      <div className="kept-search-line">
-        <TextField
-          className="kept-search-field"
-          label={t`Search`}
-          value={f.q}
-          onChange={(q) => update({ q })}
-          inputProps={{
-            maxLength: 200,
-            enterKeyHint: 'search',
-            autoCapitalize: 'none',
-            autoCorrect: 'off',
-            onKeyDown: (event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.currentTarget.blur();
-              }
-            },
+          <Button
+            variant="secondary"
+            className="kept-search-action"
+            aria-label={t`Ask the assistant`}
+            onPress={onAssistant}
+          >
+            <MessageSquare size={18} aria-hidden />
+          </Button>
+        </div>
+      )}
+      {onPhotoSearch && <PhotoSearchActions online={online} onOpen={onPhotoSearch} />}
+      {!embedded && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            aria-expanded={advanced}
+            onPress={() => setControls(advanced ? undefined : 'filters')}
+          >
+            <Trans>Filters</Trans>
+          </Button>
+          <Button
+            variant="secondary"
+            aria-expanded={controls === 'sort'}
+            onPress={() => setControls(controls === 'sort' ? undefined : 'sort')}
+          >
+            <Trans>Sort</Trans>
+          </Button>
+          <Button
+            variant="secondary"
+            aria-pressed={f.grid}
+            onPress={() => onFilters?.({ ...f, grid: !f.grid })}
+          >
+            <Trans>Grid</Trans>
+          </Button>
+          {canWrite && (
+            <Button
+              variant="secondary"
+              aria-pressed={selecting}
+              isDisabled={!online && !selecting}
+              onPress={() => {
+                if (selecting) stopSelecting();
+                else {
+                  setDone(undefined);
+                  setSelecting(true);
+                }
+              }}
+            >
+              <ListChecks size={16} aria-hidden />
+              <Trans>Select</Trans>
+            </Button>
+          )}
+        </div>
+      )}
+      {controls === 'sort' && (
+        <Select
+          label={t`Sort`}
+          className="w-fit min-w-48 max-w-full"
+          items={[
+            { id: 'recorded', name: t`Date added` },
+            { id: 'name', name: t`Alphabetical` },
+            { id: 'updated', name: t`Date modified` },
+            { id: 'location', name: t`Recorded location` },
+            { id: 'lastSeen', name: t`Last recorded activity` },
+          ]}
+          disabledKeys={useCache ? ['recorded', 'updated'] : []}
+          selectedKey={displayedSort}
+          onSelectionChange={(key) => {
+            if (key !== null) update({ sort: key as Sort });
           }}
-        />
-        <Button
-          variant="secondary"
-          className="kept-search-action"
-          aria-label={t`Search now`}
-          onPress={() => (document.activeElement as HTMLElement | null)?.blur()}
         >
-          <CornerDownLeft size={18} className="rtl:-scale-x-100" aria-hidden />
-        </Button>
-        <Button
-          variant="secondary"
-          className="kept-search-action"
-          aria-label={t`Ask the assistant`}
-          onPress={onAssistant}
-        >
-          <MessageSquare size={18} aria-hidden />
-        </Button>
-      </div>
-      <PhotoSearchActions online={online} onOpen={onPhotoSearch} />
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" aria-expanded={advanced} onPress={() => setAdvanced(!advanced)}>
-          <Trans>Filters</Trans>
-        </Button>
-        <Button
-          variant="secondary"
-          aria-pressed={f.grid}
-          onPress={() => onFilters({ ...f, grid: !f.grid })}
-        >
-          <Trans>Grid</Trans>
-        </Button>
-        <Button
-          variant="ghost"
-          onPress={() => update({ ...browseDefaults, mode: f.mode, grid: f.grid })}
-        >
-          <Trans>Clear all</Trans>
-        </Button>
-      </div>
-      <Select
-        label={t`Sort`}
-        className="w-fit min-w-48 max-w-full"
-        items={[
-          { id: 'recorded', name: t`Date added` },
-          { id: 'name', name: t`Alphabetical` },
-          { id: 'updated', name: t`Date modified` },
-          { id: 'location', name: t`Recorded location` },
-          { id: 'lastSeen', name: t`Last recorded activity` },
-        ]}
-        disabledKeys={useCache ? ['recorded', 'updated'] : []}
-        selectedKey={displayedSort}
-        onSelectionChange={(key) => {
-          if (key !== null) update({ sort: key as Sort });
-        }}
-      >
-        {(item) => (
-          <SelectItem id={item.id} textValue={item.name}>
-            {item.name}
-          </SelectItem>
-        )}
-      </Select>
+          {(item) => (
+            <SelectItem id={item.id} textValue={item.name}>
+              {item.name}
+            </SelectItem>
+          )}
+        </Select>
+      )}
       {advanced && (
         <div className="kept-card">
           <MultiFilter
@@ -588,50 +770,29 @@ export function Browse({
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap gap-1">
-        {(
-          [
-            ['rooms', rooms],
-            ['bins', boxes],
-            ['tags', tagOptions],
-            ['types', cache.types],
-            ['brands', brands],
-          ] as const
-        ).flatMap(([group, items]) =>
-          f[group].map((id) => (
+      {!embedded && applied.length > 0 && (
+        <fieldset aria-label={t`Applied filters`} className="flex flex-wrap gap-1">
+          {applied.map(({ key, name, remove }) => (
             <Button
-              key={group + id}
+              key={key}
               size="small"
               variant="secondary"
-              onPress={() => update({ [group]: f[group].filter((key) => key !== id) })}
+              className="min-w-0 max-w-full wrap-anywhere"
+              aria-label={t`Remove filter: ${name}`}
+              onPress={remove}
             >
-              <bdi>{items.find((item) => item.id === id)?.name ?? id}</bdi>
+              <bdi>{name}</bdi>
               <span aria-hidden>×</span>
             </Button>
-          )),
-        )}
-        {f.untagged && (
-          <Button size="small" variant="secondary" onPress={() => update({ untagged: false })}>
-            <Trans>Uncategorized</Trans>
-            <span aria-hidden>×</span>
+          ))}
+          <Button
+            size="small"
+            variant="ghost"
+            onPress={() => update({ ...browseDefaults, mode: f.mode, grid: f.grid, sort: f.sort })}
+          >
+            <Trans>Clear all</Trans>
           </Button>
-        )}
-        {f.state !== 'all' && (
-          <Button size="small" variant="secondary" onPress={() => update({ state: 'all' })}>
-            {options.find((item) => item.id === f.state)?.name}
-            <span aria-hidden>×</span>
-          </Button>
-        )}
-      </div>
-      {(advanced ||
-        f.rooms.length + f.tags.length + f.bins.length + f.types.length + f.brands.length > 0) && (
-        <p className="m-0 text-small">
-          {f.groupMode === 'any' ? t`Match any filter group` : t`Match every filter group`}
-          {sep()}
-          {f.categoryMode === 'all'
-            ? t`Require all selected categories`
-            : t`Match any selected category`}
-        </p>
+        </fieldset>
       )}
       {f.mode === 'categories' && (
         <Button
@@ -644,46 +805,62 @@ export function Browse({
           <Trans>Uncategorized</Trans>
         </Button>
       )}
-      {(f.mode === 'categories' || selected.length > 0) && owner?.ownerAccountId && (
+      {(f.mode === 'categories' || selecting) && owner?.ownerAccountId && (
         <>
           {accounts.length > 1 && (
             <Select
               label={t`Account`}
-              items={accounts}
+              items={accounts.map(({ id, ownerAccountId }) => ({
+                id,
+                name: cache.locations
+                  .filter((l) => l.ownerAccountId === ownerAccountId)
+                  .map((l) => l.name)
+                  .join(', '),
+              }))}
               selectedKey={owner.id}
               onSelectionChange={(key) => {
                 setAccount(accounts.find((l) => l.id === key)?.ownerAccountId ?? '');
-                setSelected([]);
                 update({ brands: [] });
               }}
             >
               {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
             </Select>
           )}
-          <CategoryEditor
-            key={owner.ownerAccountId}
-            connection={connection}
-            online={online}
-            accountId={owner.ownerAccountId}
-            cached={tagOptions.filter((tag) => tag.accountId === owner.ownerAccountId)}
-            manage={f.mode === 'categories' && (owner.role === 'owner' || owner.role === 'admin')}
-            things={selected.length ? selected : undefined}
-            onPick={(tag) =>
-              update({ tags: [tag.id], untagged: false, inherit: false, groupMode: 'all' })
-            }
-            onChange={() => {
-              setRevision((value) => value + 1);
-              onInventoryChanged();
-            }}
-          />
+          {f.mode === 'categories' && (
+            <CategoryEditor
+              key={owner.ownerAccountId}
+              connection={connection}
+              online={online}
+              accountId={owner.ownerAccountId}
+              cached={tagOptions.filter((tag) => tag.accountId === owner.ownerAccountId)}
+              manage={owner.role === 'owner' || owner.role === 'admin'}
+              onPick={(tag) =>
+                update({ tags: [tag.id], untagged: false, inherit: false, groupMode: 'all' })
+              }
+              onChange={changed}
+            />
+          )}
         </>
+      )}
+      {selecting && rows.some(({ locationId }) => !writable(locationId)) && (
+        <p className="m-0 text-small text-ink-2">
+          <Trans>
+            Items you can only view, or that belong to another account, can't be selected.
+          </Trans>
+        </p>
       )}
       {useCache && (
         <p className="m-0 text-small text-ink-2">
           <span>
             <Trans>Showing cached inventory</Trans>
           </span>{' '}
-          <Trans>Date sorting needs a connection.</Trans>
+          {!embedded && <Trans>Date sorting needs a connection.</Trans>}
+          {!embedded && !online && canWrite && (
+            <>
+              {' '}
+              <Trans>Moving and editing several items needs a connection.</Trans>
+            </>
+          )}
           {cache.truncated && (
             <>
               {' '}
@@ -717,129 +894,139 @@ export function Browse({
         <AssistOffer onAsk={() => onAskAssistant(f.q.trim())} />
       ) : null}
       {error && online ? <p role="alert">{errorText(error)}</p> : null}
-      <ul className={f.grid ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
-        {rows.map((row) => {
-          const contents = cachedThings?.has(row.id)
-            ? (directContents?.get(row.id) ?? 0)
-            : undefined;
-          const writable = cache.locations.some(
-            (l) =>
-              l.id === row.locationId &&
-              l.role !== 'viewer' &&
-              l.ownerAccountId === owner?.ownerAccountId,
-          );
-          const selectable = online && writable;
-          const name = row.name ?? t`Untitled`;
-          const boxType = cache.types.find(
-            (type) =>
-              type.id === row.typeId && builtinType(type.builtinKey ?? '')?.parent === 'box_bin',
-          );
-          return (
-            <li key={row.id} className="min-w-0">
-              <div className="relative flex h-full min-w-0 items-stretch rounded-lg border border-line bg-surface">
-                {selectable && (
-                  <label
-                    className={`flex size-11 shrink-0 cursor-pointer items-center justify-center ${
-                      f.grid
-                        ? 'absolute start-1 top-1 z-10 rounded-lg bg-surface shadow-sm'
-                        : 'self-center'
-                    }`}
-                  >
-                    <input
-                      className="size-5 cursor-pointer"
-                      type="checkbox"
-                      checked={selected.includes(row.id)}
-                      onChange={(event) =>
-                        setSelected((prev) =>
-                          event.target.checked
-                            ? [...prev, row.id]
-                            : prev.filter((id) => id !== row.id),
-                        )
-                      }
-                    />
-                    <span className="sr-only">
-                      <Trans>Select</Trans> <bdi>{name}</bdi>
-                    </span>
-                  </label>
+      {rows.length > 0 && (
+        <ul className={f.grid ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
+          {rows.map((row) => {
+            const contents = cachedThings?.has(row.id)
+              ? (directContents?.get(row.id) ?? 0)
+              : undefined;
+            const checked = selected.some(({ id }) => id === row.id);
+            const selectable =
+              online && writable(row.locationId) && (checked || selected.length < SELECTION_MAX);
+            const name = row.name ?? t`Untitled`;
+            const boxType = cache.types.find(
+              (type) =>
+                type.id === row.typeId && builtinType(type.builtinKey ?? '')?.parent === 'box_bin',
+            );
+            const content = (
+              <>
+                {row.thumb ? (
+                  <PhotoImage
+                    src={row.thumb}
+                    rotation={row.thumbnailRotation}
+                    className={f.grid ? 'aspect-square w-full rounded-lg' : 'kept-thumb'}
+                  />
+                ) : (
+                  <Package size={20} aria-hidden />
                 )}
-                <Button
-                  className={
-                    f.grid
-                      ? `min-w-0 flex-1 flex-col items-start p-2${selectable && !row.thumb ? ' pt-12' : ''}`
-                      : 'kept-phone-row min-w-0 flex-1'
-                  }
-                  variant="ghost"
-                  onPress={() => onOpen({ id: row.id, locationId: row.locationId, kind: 'thing' })}
-                >
-                  {row.thumb ? (
-                    <PhotoImage
-                      src={row.thumb}
-                      rotation={row.thumbnailRotation}
-                      className={f.grid ? 'aspect-square w-full rounded-lg' : 'kept-thumb'}
-                    />
-                  ) : (
-                    <Package size={20} aria-hidden />
-                  )}
-                  <span className="kept-row-body text-start">
-                    <bdi>{name}</bdi>
-                    {f.mode === 'bins' && boxType && (
-                      <span className="text-small">
-                        {typeName({
-                          ...boxType,
-                          name: boxType.name === boxType.builtinKey ? null : boxType.name,
-                        })}
-                      </span>
-                    )}
+                <span className="kept-row-body text-start">
+                  <bdi>{name}</bdi>
+                  {f.mode === 'bins' && boxType && (
                     <span className="text-small">
-                      <bdi>{row.path}</bdi>
+                      {typeName({
+                        ...boxType,
+                        name: boxType.name === boxType.builtinKey ? null : boxType.name,
+                      })}
                     </span>
-                    {row.tags.length > 0 && (
-                      <span className="flex flex-wrap gap-1">
-                        {row.tags.map((tag) => (
-                          <bdi key={tag.id} className="rounded-md bg-sunken px-2 py-0.5 text-small">
-                            {tag.name}
-                          </bdi>
-                        ))}
-                      </span>
-                    )}
-                    {row.shortCode && <bdi className="text-small">{row.shortCode}</bdi>}
-                    {contents !== undefined && (
-                      <span className="text-small">
-                        <Trans>Contents</Trans> {contents}
-                      </span>
-                    )}
-                    {row.categoryInherited && (
-                      <span className="text-small">
-                        <Trans>Inside a matching container</Trans>
-                      </span>
-                    )}
+                  )}
+                  <span id={`path-${row.id}`} className="text-small">
+                    <bdi>{row.path}</bdi>
                   </span>
-                </Button>
-                {f.mode === 'bins' &&
-                  cache.locations.some(
-                    (location) => location.id === row.locationId && location.role !== 'viewer',
-                  ) && (
+                  {row.tags.length > 0 && (
+                    <span className="flex flex-wrap gap-1">
+                      {row.tags.map((tag) => (
+                        <bdi key={tag.id} className="rounded-md bg-sunken px-2 py-0.5 text-small">
+                          {tag.name}
+                        </bdi>
+                      ))}
+                    </span>
+                  )}
+                  {row.shortCode && <bdi className="text-small">{row.shortCode}</bdi>}
+                  {contents !== undefined && (
+                    <span className="text-small">
+                      <Trans>Contents</Trans> {contents}
+                    </span>
+                  )}
+                  {row.categoryInherited && (
+                    <span className="text-small">
+                      <Trans>Inside a matching container</Trans>
+                    </span>
+                  )}
+                </span>
+              </>
+            );
+            return (
+              <li key={row.id} className="min-w-0">
+                <div className="relative flex h-full min-w-0 items-stretch rounded-lg border border-line bg-surface">
+                  {selecting ? (
+                    <label
+                      className={`flex min-h-11 min-w-0 flex-1 gap-3 p-2 ${
+                        f.grid ? 'flex-col items-start' : 'items-center px-3'
+                      } ${selectable ? 'cursor-pointer' : 'opacity-60'}`}
+                    >
+                      <input
+                        className={`size-5 shrink-0 ${f.grid ? 'absolute end-3 top-3 z-10' : ''}`}
+                        type="checkbox"
+                        aria-label={t`Select ${name}`}
+                        aria-describedby={`path-${row.id}`}
+                        checked={checked}
+                        disabled={!selectable}
+                        onChange={() =>
+                          setSelected((prior) =>
+                            checked
+                              ? prior.filter(({ id }) => id !== row.id)
+                              : [
+                                  ...prior,
+                                  { id: row.id, locationId: row.locationId, name, path: row.path },
+                                ],
+                          )
+                        }
+                      />
+                      {content}
+                    </label>
+                  ) : (
                     <Button
+                      className={
+                        f.grid
+                          ? 'min-w-0 flex-1 flex-col items-start p-2'
+                          : 'kept-phone-row min-w-0 flex-1'
+                      }
                       variant="ghost"
-                      aria-label={t`Add to ${name}`}
                       onPress={() =>
-                        onAddToBox({
-                          id: row.id,
-                          locationId: row.locationId,
-                          name,
-                          kind: 'box',
-                          path: [row.path, name].filter(Boolean).join(' › '),
-                        })
+                        onOpen({ id: row.id, locationId: row.locationId, kind: 'thing' })
                       }
                     >
-                      <Plus size={20} aria-hidden />
+                      {content}
                     </Button>
                   )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  {f.mode === 'bins' &&
+                    onAddToBox &&
+                    !selecting &&
+                    cache.locations.some(
+                      (location) => location.id === row.locationId && location.role !== 'viewer',
+                    ) && (
+                      <Button
+                        variant="ghost"
+                        aria-label={t`Add to ${name}`}
+                        onPress={() =>
+                          onAddToBox({
+                            id: row.id,
+                            locationId: row.locationId,
+                            name,
+                            kind: 'box',
+                            path: [row.path, name].filter(Boolean).join(' › '),
+                          })
+                        }
+                      >
+                        <Plus size={20} aria-hidden />
+                      </Button>
+                    )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {pages > 1 && (
         <div className="flex justify-between gap-2">
           <Button
@@ -890,6 +1077,242 @@ export function Browse({
         >
           <Trans>Load more</Trans>
         </Button>
+      )}
+      {(selecting || done) && (
+        <section
+          aria-label={t`Selection`}
+          className="kept-card sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 shadow-sm"
+        >
+          {selecting ? (
+            <>
+              <p role="status" className="m-0 font-semibold">
+                {t`${selectedCount} selected`}
+                {hidden.size > 0 && (
+                  <span className="font-normal text-ink-2">
+                    {sep()}
+                    {t`${hiddenCount} not shown`}
+                  </span>
+                )}
+              </p>
+              {!online && (
+                <p className="m-0 text-small">
+                  <Trans>Moving and editing several items needs a connection.</Trans>
+                </p>
+              )}
+              {selected.length >= SELECTION_MAX && (
+                <p className="m-0 text-small">
+                  <Trans>You can select up to {SELECTION_MAX} items at a time.</Trans>
+                </p>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  isDisabled={!online || selected.length === 0}
+                  onPress={() => openAction('move')}
+                >
+                  <Trans>Move</Trans>
+                </Button>
+                <Button
+                  isDisabled={!online || selected.length === 0}
+                  onPress={() => openAction('edit')}
+                >
+                  <Trans>Edit</Trans>
+                </Button>
+                <Button variant="secondary" onPress={stopSelecting}>
+                  <Trans>Cancel</Trans>
+                </Button>
+              </div>
+            </>
+          ) : null}
+          {done && (
+            <>
+              <p role="status" className="m-0 [overflow-wrap:anywhere]">
+                {done.action === 'move' ? (
+                  <>
+                    <Plural value={done.count} one="Moved # item to" other="Moved # items to" />{' '}
+                    <bdi>{done.to}</bdi>
+                  </>
+                ) : (
+                  <Plural value={done.count} one="# item saved." other="# items saved." />
+                )}
+              </p>
+              {undoError ? (
+                <p role="alert" className="m-0">
+                  {(isApiError(undoError) && undoError.hint) || errorText(undoError)}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {done.events.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    isDisabled={!online}
+                    isPending={undoing}
+                    onPress={() => void undo(done.events)}
+                  >
+                    <Trans>Undo</Trans>
+                  </Button>
+                )}
+                <Button variant="ghost" isDisabled={undoing} onPress={() => setDone(undefined)}>
+                  <Trans>Dismiss</Trans>
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </section>
+  );
+}
+
+export function BrowseSearchField({
+  label,
+  query,
+  onQuery,
+}: {
+  label: string;
+  query: string;
+  onQuery: (query: string) => void;
+}) {
+  return (
+    <TextField
+      label={label}
+      value={query}
+      onChange={onQuery}
+      inputProps={{
+        maxLength: 200,
+        enterKeyHint: 'search',
+        autoCapitalize: 'none',
+        autoCorrect: 'off',
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        },
+      }}
+    />
+  );
+}
+
+type BrowseRouteProps = Omit<
+  ComponentProps<typeof Browse>,
+  'filters' | 'cachedPage' | 'onCachedPage' | 'onFilters' | 'onAssistant' | 'onPhotoSearch'
+> & {
+  initialFilters: BrowseFilters;
+  landing?: {
+    locationId?: string;
+    pins: ReturnType<typeof useBrowsePins>;
+    onAllItems: () => void;
+  };
+  onLayout: (layout: Pick<BrowseFilters, 'grid' | 'sort'>) => void;
+  onAssistant: (query: string) => void;
+  onPhotoSearch: (intent: VisualSearchIntent) => void;
+};
+
+export function BrowseRoute({
+  initialFilters,
+  landing,
+  onLayout,
+  onPhotoSearch,
+  onAssistant,
+  ...props
+}: BrowseRouteProps) {
+  const { t } = useLingui();
+  const [filters, setFilters] = useState(initialFilters);
+  const [cachedPage, setCachedPage] = useState(1);
+  const [chosenLocation, setChosenLocation] = useState<string>();
+  const current =
+    props.cache.locations.find(({ id }) => id === chosenLocation) ??
+    props.cache.locations.find(({ id }) => id === landing?.locationId) ??
+    props.cache.locations[0];
+  const onFilters = (next: BrowseFilters) => {
+    if (next.grid !== filters.grid || next.sort !== filters.sort) {
+      onLayout({ grid: next.grid, sort: next.sort });
+    }
+    setFilters(next);
+  };
+  const results = {
+    ...props,
+    filters,
+    cachedPage,
+    onCachedPage: setCachedPage,
+    onFilters,
+  };
+  if (!landing) {
+    return (
+      <Browse
+        {...results}
+        onAssistant={() => onAssistant(filters.q)}
+        onPhotoSearch={(mode) => onPhotoSearch({ mode, text: filters.q })}
+      />
+    );
+  }
+  return (
+    <section className="grid gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 wrap-anywhere">
+          {props.cache.locations.length === 1 && current && (
+            <bdi className="text-small text-ink-2">{current.name}</bdi>
+          )}
+          <h2 className="text-display font-semibold">
+            <Trans>Browse</Trans>
+          </h2>
+        </div>
+        <Button variant="secondary" onPress={landing.onAllItems}>
+          <Layers size={16} aria-hidden />
+          <Trans>All items</Trans>
+        </Button>
+      </header>
+      {props.cache.locations.length > 1 && (
+        <Select
+          label={t`Location`}
+          className="w-fit min-w-36 max-w-full"
+          items={props.cache.locations}
+          selectedKey={current?.id}
+          onSelectionChange={(key) => setChosenLocation(key ? String(key) : undefined)}
+        >
+          {(item) => (
+            <SelectItem id={item.id} textValue={item.name}>
+              <bdi>{item.name}</bdi>
+            </SelectItem>
+          )}
+        </Select>
+      )}
+      <BrowseSearchField
+        label={t`Search inventory`}
+        query={filters.q}
+        onQuery={(q) => {
+          setCachedPage(1);
+          setFilters((previous) => ({ ...previous, q }));
+        }}
+      />
+      <PhotoSearchActions
+        compact
+        online={props.online}
+        onOpen={(mode) => onPhotoSearch({ mode, text: filters.q })}
+      />
+      {landing.pins.failed && (
+        <p role="alert">
+          <Trans>Could not load or save pinned places.</Trans>
+        </p>
+      )}
+      <BrowsePlaces
+        cache={props.cache}
+        connection={props.connection}
+        online={props.online}
+        locationId={current?.id}
+        query={filters.q}
+        pins={landing.pins.pins}
+        pinBusy={landing.pins.busy}
+        onUnpin={(pin) => void landing.pins.toggle(pin)}
+        onOpen={props.onOpen}
+      />
+      {inventorySearchTerm(filters.q) && (
+        <div className="grid gap-2">
+          <h3 className="kept-card-title">
+            <Trans>Items</Trans>
+          </h3>
+          <Browse {...results} embedded />
+        </div>
       )}
     </section>
   );

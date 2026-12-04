@@ -12,6 +12,7 @@ import { matchesAll, queryWords } from '@/offline/local-search';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
+import { type BrowsePin, isPinned, type useBrowsePins } from './browse-pins';
 import {
   ancestorsOf,
   LocationPicker,
@@ -19,7 +20,7 @@ import {
   useLocationDestinations,
   writableLocations,
 } from './destination';
-import type { InventoryCache } from './inventory';
+import { type InventoryCache, inventoryPath, placesById, thingsById } from './inventory';
 import type { Target } from './labels';
 import {
   ensureCaptureCompatible,
@@ -443,5 +444,195 @@ function LocationPlaces({
         </p>
       )}
     </section>
+  );
+}
+
+/** The first level of Browse uses the same roots and reference photos as Places. */
+export function BrowsePlaces({
+  cache,
+  connection,
+  online,
+  locationId,
+  query,
+  pins,
+  onUnpin,
+  pinBusy,
+  onOpen,
+}: {
+  cache: InventoryCache;
+  connection: Connection;
+  online: boolean;
+  locationId?: string;
+  query: string;
+  pins: ReturnType<typeof useBrowsePins>['pins'];
+  onUnpin: (pin: BrowsePin) => void;
+  pinBusy: boolean;
+  onOpen: (target: Target) => void;
+}) {
+  const { t } = useLingui();
+  const { rows, incomplete, loading } = useLocationDestinations(
+    cache,
+    connection,
+    locationId,
+    online,
+  );
+  const destinations = rows.filter((row) => !row.isUnplaced);
+  const byId = new Map(destinations.map((row) => [row.id, row]));
+  const roots = destinations
+    .filter((row) => row.parentId === null)
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', undefined, { numeric: true }));
+  const words = queryWords(query);
+  const matching = words.length
+    ? cache.places.filter(
+        (row) =>
+          !row.isUnplaced && matchesAll(queryWords([row.name, row.description].join(' ')), words),
+      )
+    : [];
+  const pinned = pins.flatMap(({ id, kind }) => {
+    const row =
+      kind === 'place' ? placesById(cache.places).get(id) : thingsById(cache.things).get(id);
+    if (row) {
+      if (
+        ('isUnplaced' in row && row.isUnplaced) ||
+        ('reviewState' in row && (!row.isContainer || row.reviewState !== 'confirmed')) ||
+        !cache.locations.some((location) => location.id === row.locationId)
+      )
+        return [];
+      return [
+        {
+          id,
+          kind,
+          locationId: row.locationId,
+          name: row.name,
+          path: inventoryPath(cache, row).join(' › '),
+        },
+      ];
+    }
+    const live = byId.get(id);
+    if (!live || (kind === 'place') !== (live.kind === 'place')) return [];
+    return [
+      {
+        id,
+        kind,
+        locationId: live.locationId,
+        name: live.name,
+        path: [
+          cache.locations.find(({ id }) => id === live.locationId)?.name,
+          ...ancestorsOf(live.parentId, byId).map(({ name }) => name),
+        ]
+          .filter(Boolean)
+          .join(' › '),
+      },
+    ];
+  });
+  const unavailable = pins.filter((pin) => !isPinned(pinned, pin));
+  const destinationRow = ({
+    id,
+    kind,
+    locationId,
+    name,
+    path,
+  }: Target & {
+    name: string | null;
+    path?: string;
+  }) => (
+    <li key={`${kind}-${id}`} className="min-w-0">
+      <Button
+        variant="secondary"
+        className="kept-phone-row h-full"
+        onPress={() => onOpen({ id, kind, locationId })}
+      >
+        <span className="kept-row-lead" aria-hidden>
+          {kind === 'place' ? (
+            <PlacePreview connection={connection} id={id} online={online} />
+          ) : (
+            <Package size={18} />
+          )}
+        </span>
+        <span className="kept-row-body">
+          <bdi className="font-semibold">{name ?? t`Untitled`}</bdi>
+          {path && <bdi className="text-small font-normal text-ink-2">{path}</bdi>}
+        </span>
+        <ChevronRight size={16} className="kept-row-chevron rtl:rotate-180" aria-hidden />
+      </Button>
+    </li>
+  );
+
+  return (
+    <>
+      {!words.length && pins.length > 0 && (
+        <section aria-label={t`Pinned`} className="grid gap-2">
+          <h3 className="kept-card-title">
+            <Trans>Pinned</Trans>
+          </h3>
+          <ul className="grid gap-2">
+            {pinned.map(destinationRow)}
+            {unavailable.map((pin) => (
+              <li
+                key={`unavailable-${pin.kind}-${pin.id}`}
+                className="kept-card flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="text-small">
+                  <Trans>Pinned destination unavailable</Trans>
+                </span>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  isDisabled={pinBusy}
+                  aria-label={t`Remove unavailable pin`}
+                  onPress={() => onUnpin(pin)}
+                >
+                  <Trans>Unpin</Trans>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {words.length ? (
+        matching.length > 0 && (
+          <section className="grid gap-2">
+            <h3 className="kept-card-title">
+              <Trans>Places</Trans>
+            </h3>
+            <ul className="grid gap-2">
+              {matching.map((row) =>
+                destinationRow({
+                  ...row,
+                  kind: 'place',
+                  path: inventoryPath(cache, row).join(' › '),
+                }),
+              )}
+            </ul>
+          </section>
+        )
+      ) : (
+        <>
+          {roots.length > 0 && (
+            <section className="grid gap-2">
+              <h3 className="kept-card-title">
+                <Trans>Rooms and places</Trans>
+              </h3>
+              <ul className="grid gap-2 min-[480px]:grid-cols-2">
+                {roots.map((row) =>
+                  destinationRow({ ...row, kind: row.kind === 'place' ? 'place' : 'thing' }),
+                )}
+              </ul>
+            </section>
+          )}
+          {loading ? (
+            <p role="status">
+              <Trans>Loading places…</Trans>
+            </p>
+          ) : (
+            incomplete && (
+              <p role="status" className="m-0 text-small text-ink-2">
+                <Trans>Some destinations are missing from this device.</Trans>
+              </p>
+            )
+          )}
+        </>
+      )}
+    </>
   );
 }

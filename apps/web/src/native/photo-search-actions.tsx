@@ -1,4 +1,4 @@
-import { Trans } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, ScanSearch } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
@@ -13,12 +13,17 @@ export type VisualSearchIntent = {
 export function PhotoSearchActions({
   online,
   showPhoto = true,
+  compact = false,
+  locationName,
   onOpen,
 }: {
   online: boolean;
   showPhoto?: boolean;
+  compact?: boolean;
+  locationName?: string;
   onOpen: (mode: VisualSearchIntent['mode']) => void;
 }) {
+  const { t } = useLingui();
   const offlineReasonId = useId();
   const { visualSearch } = usePlatform();
   if (!visualSearch) return null;
@@ -29,12 +34,22 @@ export function PhotoSearchActions({
         variant="secondary"
         isDisabled={!online}
         aria-describedby={unavailable}
-        onPress={() => onOpen('text')}
+        onPress={() => onOpen(compact ? 'photo' : 'text')}
       >
         <ScanSearch size={16} aria-hidden />
-        <Trans>Search by description</Trans>
+        <span className="min-w-0 wrap-anywhere">
+          {compact ? (
+            locationName ? (
+              t`Photo search in ${locationName}`
+            ) : (
+              t`Photo search`
+            )
+          ) : (
+            <Trans>Search by description</Trans>
+          )}
+        </span>
       </Button>
-      {showPhoto && (
+      {showPhoto && !compact && (
         <Button
           variant="secondary"
           isDisabled={!online}

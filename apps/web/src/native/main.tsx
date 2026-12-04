@@ -69,7 +69,9 @@ import {
   type StorageStats,
   type TagReading,
 } from './bridge';
-import { browseDefaults } from './browse-filters';
+import { type BrowseFilters, browseDefaults } from './browse-filters';
+import { BrowseNavigationFrame, type BrowsePosition, navigationKey } from './browse-navigation';
+import { useBrowsePins } from './browse-pins';
 import {
   type CaptureAIPreferences,
   captureAIDefaults,
@@ -138,7 +140,7 @@ const Places = lazy(() => import('./rooms').then((m) => ({ default: m.Places }))
 const VisualSearchScreen = lazy(() =>
   import('./visual-search').then((m) => ({ default: m.VisualSearchScreen })),
 );
-const Browse = lazy(() => import('./browse').then((m) => ({ default: m.Browse })));
+const BrowseRoute = lazy(() => import('./browse').then((m) => ({ default: m.BrowseRoute })));
 const AssistantScreen = lazy(() =>
   import('./assistant').then((m) => ({ default: m.AssistantScreen })),
 );
@@ -196,7 +198,7 @@ type Screen =
   | { kind: 'find' | 'enroll'; box: LabelBox }
   | { kind: 'batches' }
   | { kind: 'assistant' }
-  | { kind: 'browse' }
+  | { kind: 'browse'; landing?: boolean; filters: BrowseFilters }
   | { kind: 'visualSearch'; intent: VisualSearchIntent }
   | { kind: 'photoReview'; id: string }
   | { kind: 'photoLibrary'; target: Target; name: string; location: string }
@@ -819,8 +821,9 @@ export function Inventory({
     setCaptureAI(preferences);
   }
 
-  const [browseFilters, setBrowseFilters] = useState(browseDefaults);
-  const [cachedBrowsePage, setCachedBrowsePage] = useState(1);
+  const [browseLayout, setBrowseLayout] =
+    useState<Pick<BrowseFilters, 'grid' | 'sort'>>(browseDefaults);
+  const browsePins = useBrowsePins(adapters.outbox, connection);
   useEffect(() => {
     let active = true;
     void adapters.outbox
@@ -830,7 +833,7 @@ export function Inventory({
         const prefs: unknown = JSON.parse(raw);
         if (!prefs || typeof prefs !== 'object') return;
         const { grid, sort } = prefs as Partial<typeof browseDefaults>;
-        setBrowseFilters((prior) => ({
+        setBrowseLayout((prior) => ({
           ...prior,
           grid: grid === true,
           sort:
@@ -850,6 +853,9 @@ export function Inventory({
   }, [adapters, connection]);
 
   const backStack = useRef<Screen[]>([]);
+  const browseView = useRef<HTMLDivElement | null>(null);
+  const browseTrigger = useRef<HTMLElement | null>(null);
+  const browsePositions = useRef(new WeakMap<Screen, BrowsePosition>());
   const [authoritativeCache, setCache] = useState<InventoryCache>();
   const cacheRef = useRef<InventoryCache | undefined>(undefined);
   const cacheHydration = useRef<Promise<void>>(Promise.resolve());
@@ -905,7 +911,16 @@ export function Inventory({
   const searchRef = useRef<HTMLDivElement>(null);
   const pushScreen = (next: Screen) => {
     const previous = screen.kind === 'capture' ? { ...screen, initialPhoto: undefined } : screen;
-    backStack.current = [...backStack.current.slice(-9), previous];
+    const focused = document.activeElement;
+    const trigger = browseTrigger.current ?? focused;
+    browsePositions.current.set(previous, {
+      scroll: window.scrollY,
+      ...(trigger instanceof HTMLElement && browseView.current?.contains(trigger)
+        ? { focus: trigger }
+        : {}),
+    });
+    if (focused instanceof HTMLElement && browseView.current?.contains(focused)) focused.blur();
+    backStack.current = [...backStack.current, previous];
     setScreen(next);
   };
   const addToBox = (destination: Destination) =>
@@ -953,16 +968,6 @@ export function Inventory({
     },
     [adapters.images, connection],
   );
-  const resetBrowseFilters = (mode: typeof browseDefaults.mode, q = '') => {
-    setCachedBrowsePage(1);
-    setBrowseFilters((previous) => ({
-      ...browseDefaults,
-      mode,
-      q,
-      grid: previous.grid,
-      sort: previous.sort,
-    }));
-  };
   const goTab = async (tab: TabKey | 'assistant') => {
     if (tab === 'assistant' && screen.kind === 'assistant') return;
     if (tab === 'home' && screen.kind === 'home') {
@@ -974,13 +979,13 @@ export function Inventory({
     if (screen.kind === 'capture' || screen.kind === 'foundItem' || screen.kind === 'missingItem') {
       if (!(await canLeaveCapture.current?.())) return;
     }
-    if (tab === 'search') {
-      if (screen.kind === 'browse' && backStack.current.length === 0) return;
-      resetBrowseFilters('all', screen.kind === 'home' ? query.trim() : '');
-    }
-    const kind = tab === 'scan' ? 'identify' : tab === 'search' ? 'browse' : tab;
+    if (tab === 'search' && screen.kind === 'browse' && backStack.current.length === 0) return;
+    const next: Screen =
+      tab === 'search'
+        ? { kind: 'browse', landing: true, filters: { ...browseDefaults, ...browseLayout } }
+        : { kind: tab === 'scan' ? 'identify' : tab };
     backStack.current = [];
-    setScreen((current) => (current === screen ? { kind } : current));
+    setScreen((current) => (current === screen ? next : current));
   };
   const showTabs = screen.kind !== 'record' && screen.kind !== 'find' && screen.kind !== 'enroll';
   const visualScreen =
@@ -994,10 +999,11 @@ export function Inventory({
     pushScreen({ kind: 'record', target, backToVisual: true });
   const openPhotoSearch = (mode: VisualSearchIntent['mode']) =>
     pushScreen({ kind: 'visualSearch', intent: { mode, text: query.trim() } });
-  const openBrowse = (mode: typeof browseDefaults.mode, q = '') => {
-    resetBrowseFilters(mode, q);
-    pushScreen({ kind: 'browse' });
-  };
+  const openBrowse = (mode: BrowseFilters['mode'], q = '', filters?: Partial<BrowseFilters>) =>
+    pushScreen({
+      kind: 'browse',
+      filters: { ...browseDefaults, ...browseLayout, mode, q, ...filters },
+    });
   const rememberAdded = (destination: Destination) => {
     setLastAdded(destination);
     void rememberLastAddDestination(connection, adapters, destination);
@@ -2072,16 +2078,7 @@ export function Inventory({
               onBoxes={() => openBrowse('bins')}
               onCategories={() => openBrowse('categories')}
               onLostAndFound={() => pushScreen({ kind: 'lostAndFound' })}
-              onMissing={() => {
-                setCachedBrowsePage(1);
-                setBrowseFilters((previous) => ({
-                  ...browseDefaults,
-                  state: 'uncertain',
-                  grid: previous.grid,
-                  sort: previous.sort,
-                }));
-                pushScreen({ kind: 'browse' });
-              }}
+              onMissing={() => openBrowse('all', '', { state: 'uncertain' })}
               onRooms={() => pushScreen({ kind: 'rooms' })}
               onUnplaced={() => {
                 setUnplacedLocationFilter(null);
@@ -2226,54 +2223,79 @@ export function Inventory({
           visible={screen.kind === 'visualSearch'}
           online={online}
           intent={visualScreen.intent}
-          cache={cache}
+          cache={cacheForLocation(visualScreen.intent.locationId)}
           onOpen={openVisualRecord}
           onBack={goBack}
           onAuthError={onSignOut}
         />
       )}
-      {screen.kind === 'record' && (
-        <RecordScreen
-          key={screen.target.id}
-          connection={connection}
-          cache={cacheForLocation(screen.target.locationId)}
-          target={screen.target}
-          openedFromUpc={screen.openedFromUpc}
-          pending={pending}
-          syncing={working}
-          online={online}
-          onClose={
-            screen.backToBrowse || screen.backToAssistant || screen.backToVisual
-              ? goBack
-              : screen.backToRooms
-                ? () => setScreen({ kind: 'rooms' })
-                : goHome
-          }
-          onOpen={
-            screen.backToVisual ? openVisualRecord : (target) => open(target, screen.backToRooms)
-          }
-          onCache={cacheDetail}
-          onCreateBox={(place) =>
-            setScreen({
-              kind: 'new',
-              place: { ...place, kind: place.kind === 'box' ? 'thing' : 'place' },
-              destination: place,
-            })
-          }
-          onCapture={(destination, location) =>
-            pushScreen({ kind: 'capture', destination, location, fromRecord: true })
-          }
-          onPhotoLibrary={(name, location) =>
-            pushScreen({ kind: 'photoLibrary', target: screen.target, name, location })
-          }
-          onInventoryChanged={() => {
-            void refresh();
-          }}
-          onPhotoQueued={savedLocally}
-          onLabel={(kind, box) => pushScreen({ kind, box })}
-          onOpenPrintQueue={openPrintQueue}
-          onAuthError={onSignOut}
-        />
+      {[...backStack.current, screen].map(
+        (record) =>
+          record.kind === 'record' && (
+            <BrowseNavigationFrame
+              key={navigationKey(record)}
+              visible={record === screen}
+              position={browsePositions.current.get(record)}
+              onView={(view) => {
+                browseView.current = view;
+                browseTrigger.current = null;
+              }}
+              onTrigger={(trigger) => {
+                browseTrigger.current = trigger;
+              }}
+            >
+              <RecordScreen
+                key={record.target.id}
+                connection={connection}
+                cache={cacheForLocation(record.target.locationId)}
+                target={record.target}
+                openedFromUpc={record.openedFromUpc}
+                pending={pending}
+                syncing={working}
+                online={online}
+                onClose={
+                  record.backToBrowse || record.backToAssistant || record.backToVisual
+                    ? goBack
+                    : record.backToRooms
+                      ? () => setScreen({ kind: 'rooms' })
+                      : goHome
+                }
+                browsePins={browsePins}
+                onSearchEverywhere={(query) => openBrowse('all', query)}
+                onPhotoSearch={(intent) => pushScreen({ kind: 'visualSearch', intent })}
+                onOpen={(target) => {
+                  if (record.target.id === target.id && record.target.kind === target.kind) {
+                    if (record.target.locationId !== target.locationId)
+                      setScreen({ ...record, target });
+                    return;
+                  }
+                  pushScreen({ kind: 'record', target, backToBrowse: true });
+                }}
+                onCache={cacheDetail}
+                onCreateBox={(place) =>
+                  pushScreen({
+                    kind: 'new',
+                    backToBrowse: true,
+                    place: { ...place, kind: place.kind === 'box' ? 'thing' : 'place' },
+                    destination: place,
+                  })
+                }
+                onCapture={(destination, location) =>
+                  pushScreen({ kind: 'capture', destination, location, fromRecord: true })
+                }
+                onPhotoLibrary={(name, location) =>
+                  pushScreen({ kind: 'photoLibrary', target: record.target, name, location })
+                }
+                onInventoryChanged={() => {
+                  void refresh();
+                }}
+                onPhotoQueued={savedLocally}
+                onLabel={(kind, box) => pushScreen({ kind, box })}
+                onOpenPrintQueue={openPrintQueue}
+                onAuthError={onSignOut}
+              />
+            </BrowseNavigationFrame>
+          ),
       )}
       {screen.kind === 'new' && cache && (
         <NewBoxForm
@@ -2300,7 +2322,7 @@ export function Inventory({
             };
             // Adding items: Back from Add returns to the new box, not the box form.
             if (addItems) {
-              backStack.current = [...backStack.current.slice(-9), record];
+              backStack.current = [...backStack.current, record];
               setScreen({ kind: 'capture', destination: box, fromRecord: true });
             } else setScreen(record);
             void refresh();
@@ -2313,9 +2335,9 @@ export function Inventory({
           cache={cache}
           online={online}
           onClose={goBack}
-          onOpen={(target) => open(target, true)}
+          onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
           onCreated={(target) => {
-            setScreen({ kind: 'record', target, backToRooms: true });
+            pushScreen({ kind: 'record', target, backToBrowse: true });
             void refresh();
           }}
           onAuthError={onSignOut}
@@ -2330,11 +2352,7 @@ export function Inventory({
           onBack={goBack}
           onAdd={canWrite ? () => pushScreen({ kind: 'foundItem' }) : undefined}
           onOpen={(target) => pushScreen({ kind: 'record', target })}
-          onBrowse={(types) => {
-            setCachedBrowsePage(1);
-            setBrowseFilters((previous) => ({ ...browseDefaults, grid: previous.grid, types }));
-            pushScreen({ kind: 'browse' });
-          }}
+          onBrowse={(types) => openBrowse('all', '', { types })}
           onAuthError={onSignOut}
         />
       )}
@@ -2346,15 +2364,6 @@ export function Inventory({
           leaveRef={canLeaveCapture}
           onBack={goBack}
           onSaved={() => {
-            if (screen.kind === 'missingItem') {
-              setCachedBrowsePage(1);
-              setBrowseFilters((previous) => ({
-                ...browseDefaults,
-                grid: previous.grid,
-                sort: previous.sort,
-                state: 'uncertain',
-              }));
-            }
             goBack();
             setStatus(t`Saved on device.`);
             savedLocally();
@@ -2422,7 +2431,7 @@ export function Inventory({
           cache={cache}
           action="identify"
           onOpen={(target) => {
-            open(target);
+            pushScreen({ kind: 'record', target, backToBrowse: true });
             if (online) void refresh('passive');
           }}
           onClose={goBack}
@@ -2550,50 +2559,61 @@ export function Inventory({
       {screen.kind === 'batches' && (
         <Batches connection={connection} onClose={goBack} onOpen={open} onAuthError={onSignOut} />
       )}
-      {screen.kind === 'browse' && cache && (
-        <Browse
-          connection={connection}
-          online={online}
-          cache={cache}
-          filters={browseFilters}
-          cachedPage={cachedBrowsePage}
-          onCachedPage={setCachedBrowsePage}
-          onFilters={(next) => {
-            if (next.grid !== browseFilters.grid || next.sort !== browseFilters.sort) {
-              void adapters.outbox
-                .setValue(
-                  connection,
-                  'browseLayout',
-                  JSON.stringify({ grid: next.grid, sort: next.sort }),
-                )
-                .catch(() => {});
-            }
-            setBrowseFilters(next);
-          }}
-          onBack={goBack}
-          onOpen={(target) => {
-            pushScreen({ kind: 'record', target, backToBrowse: true });
-          }}
-          onCreateContainer={
-            canWrite ? () => pushScreen({ kind: 'new', backToBrowse: true }) : undefined
-          }
-          onReportMissing={canWrite ? () => pushScreen({ kind: 'missingItem' }) : undefined}
-          onAddToBox={addToBox}
-          onPhotoSearch={(mode) =>
-            pushScreen({ kind: 'visualSearch', intent: { mode, text: browseFilters.q } })
-          }
-          onAssistant={() => {
-            setAssistantDraft((draft) => draft || browseFilters.q.trim());
-            pushScreen({ kind: 'assistant' });
-          }}
-          onAskAssistant={assistantOn ? askAssistant : undefined}
-          onRooms={() => pushScreen({ kind: 'rooms' })}
-          onInventoryChanged={() => {
-            void refresh();
-          }}
-          onAuthError={onSignOut}
-        />
-      )}
+      {cache &&
+        [...backStack.current, screen].map(
+          (browse) =>
+            browse.kind === 'browse' && (
+              <BrowseNavigationFrame
+                key={navigationKey(browse)}
+                visible={browse === screen}
+                position={browsePositions.current.get(browse)}
+                onView={(view) => {
+                  browseView.current = view;
+                  browseTrigger.current = null;
+                }}
+                onTrigger={(trigger) => {
+                  browseTrigger.current = trigger;
+                }}
+              >
+                <BrowseRoute
+                  connection={connection}
+                  online={online}
+                  cache={cache}
+                  initialFilters={browse.filters}
+                  landing={
+                    browse.landing
+                      ? {
+                          locationId: preferredLocationId,
+                          pins: browsePins,
+                          onAllItems: () => openBrowse('all'),
+                        }
+                      : undefined
+                  }
+                  onLayout={(layout) => {
+                    setBrowseLayout(layout);
+                    void adapters.outbox
+                      .setValue(connection, 'browseLayout', JSON.stringify(layout))
+                      .catch(() => {});
+                  }}
+                  onBack={goBack}
+                  onOpen={(target) => pushScreen({ kind: 'record', target, backToBrowse: true })}
+                  onCreateContainer={
+                    canWrite ? () => pushScreen({ kind: 'new', backToBrowse: true }) : undefined
+                  }
+                  onReportMissing={canWrite ? () => pushScreen({ kind: 'missingItem' }) : undefined}
+                  onAddToBox={addToBox}
+                  onPhotoSearch={(intent) => pushScreen({ kind: 'visualSearch', intent })}
+                  onAssistant={(query) => {
+                    setAssistantDraft((draft) => draft || query.trim());
+                    pushScreen({ kind: 'assistant' });
+                  }}
+                  onAskAssistant={assistantOn ? askAssistant : undefined}
+                  onInventoryChanged={() => void refresh()}
+                  onAuthError={onSignOut}
+                />
+              </BrowseNavigationFrame>
+            ),
+        )}
       {screen.kind === 'assistant' && (
         <AssistantScreen
           key={connection.id}

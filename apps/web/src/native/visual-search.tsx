@@ -456,6 +456,11 @@ export function VisualSearchScreen({
           )}
         </Select>
       )}
+      <p className="m-0 text-small text-ink-2" role="status">
+        {locationId
+          ? t`Photo search location: ${locations?.find(({ id }) => id === locationId)?.name ?? t`Unavailable location`}`
+          : t`Photo search location: All locations`}
+      </p>
       <p className="m-0 text-small text-ink-2">
         <Trans>
           Photo search uses location only. Browse filters apply to ordinary inventory results.
