@@ -3891,7 +3891,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(env.events.openedRemote[1]?.variant).toBeUndefined();
     expect(screen.getByText('This place is empty.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
-    await user.click(screen.getByRole('button', { name: /Label size/ }));
+    await user.click(await screen.findByRole('button', { name: /Label size/ }));
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
     expect(env.events.sharedLabelPdfs).toEqual([

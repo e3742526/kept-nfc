@@ -2253,6 +2253,7 @@ export function Inventory({
                 cache={cacheForLocation(record.target.locationId)}
                 target={record.target}
                 visible={record === screen}
+                inventoryRevision={inventoryRevision}
                 openedFromUpc={record.openedFromUpc}
                 pending={pending}
                 syncing={working}

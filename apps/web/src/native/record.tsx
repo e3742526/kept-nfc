@@ -308,6 +308,7 @@ export function RecordScreen({
   syncing = false,
   online = true,
   visible = true,
+  inventoryRevision,
   openedFromUpc = false,
   browsePins,
   onSearchEverywhere,
@@ -331,6 +332,7 @@ export function RecordScreen({
   syncing?: boolean;
   online?: boolean;
   visible?: boolean;
+  inventoryRevision?: number;
   openedFromUpc?: boolean;
   browsePins?: ReturnType<typeof useBrowsePins>;
   onSearchEverywhere?: (query: string) => void;
@@ -638,7 +640,17 @@ export function RecordScreen({
     return () => {
       current = false;
     };
-  }, [adapters, browsable, connection, online, pendingPlace, request, target, cache?.asOf]);
+  }, [
+    adapters,
+    browsable,
+    connection,
+    online,
+    pendingPlace,
+    request,
+    target,
+    cache?.asOf,
+    inventoryRevision,
+  ]);
 
   function changed() {
     setEditor(undefined);
@@ -1215,6 +1227,7 @@ export function RecordScreen({
                     connection={connection}
                     cache={cache}
                     online={online}
+                    inventoryRevision={inventoryRevision}
                     locationId={target.locationId}
                     filters={{
                       ...browseDefaults,
