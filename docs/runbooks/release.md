@@ -1,17 +1,13 @@
 # Cut a release
 
-**Status (2026-10-07):** a pushed release tag starts `.github/workflows/release.yml`, which runs
-`scripts/release.sh` split across three jobs on GitHub-hosted runners and creates the GitHub
-release. `0.9.0` went out through it in one job (run 37606305438, 18 minutes); the split below is
-new and the next release measures it. `scripts/release.sh` from the laptop is the fallback, and
-`--dry-run` still rehearses the whole pipeline locally. **The gate is GitHub Actions (D222,
-2026-10-09):** `ci.yml` runs every step of `scripts/ci-local.sh` except perf on each pull request
-and on the push to main, its jobs are main's required checks, and `release.yml`'s preflight
-refuses a tag whose commit has no successful `ci` run on main. No laptop run is needed;
-`release.sh --run-gate` stays for a release cut from the laptop. `main` takes
-changes only through pull requests once the repository is public (`docs/runbooks/repo-settings.md`),
-so a release never pushes `main`: the changelog section and the record go in through pull requests,
-and only the tag is pushed.
+A pushed release tag starts `.github/workflows/release.yml`, which runs
+`scripts/release.sh` on GitHub-hosted runners and creates the GitHub release.
+The workflow requires a successful `ci` run on the tagged commit on `main`.
+Use pull requests for the changelog section and the release record. Push the release
+tag after the changelog pull request merges.
+
+`scripts/release.sh --dry-run` rehearses the pipeline locally.
+`release.sh --run-gate` runs the local gate when cutting a release from the laptop.
 
 What a release publishes (D87, D186, D187, L100–L104): a multi-arch image (linux/amd64,
 linux/arm64) with an SPDX SBOM and minimal provenance inside its index, pushed by digest, smoked on
@@ -54,18 +50,6 @@ architecture only `prod-deps` (sharp's and Typst's binaries), the OS stage and t
 Split across two native runners, each job compiles its own copy in parallel: a shared compile job
 before them would add its own minutes to the critical path instead of saving any.
 
-**Time and minutes.** `0.9.0` (one arm64 job, amd64 under QEMU) took 18 minutes: the build of both
-platforms 12.3 minutes, the smokes 4.9 (arm64 0.7 natively, amd64 3.9 under QEMU, each with an
-18-second pull), the rest 0.5. The split is expected to take **about 8–9 minutes cold** (a changed
-lockfile) and **about 6 warm**: preflight under a minute, then each build job about 1 minute of
-setup, 3–6 minutes of native build, a minute of pull and smoke, then publish 1–2 minutes. That is
-inferred from the 0.9.0 log (arm64's native smoke, the tag and chart timings) and not yet measured;
-the build log of 0.9.0 has no per-stage times, so the native build figure is the least certain.
-Billed minutes stay about the same (each job is rounded up to whole minutes, and amd64 now runs on
-the x64 runner, $0.006 a minute against the arm64 runner's $0.005; a Pro account includes 3,000
-minutes a month, both read from GitHub's billing docs on 2026-10-07). Re-pushing a published tag
-costs a minute or two: the build jobs stop at "already published".
-
 **The layer cache** is a registry cache per architecture in GHCR,
 `$KEPT_RELEASE_REGISTRY-cache:buildcache-amd64` and `…-arm64` (`mode=max`: every stage's
 layers, not only the final image's). Every release reads the previous one's, so an unchanged
@@ -77,20 +61,11 @@ untagged; container storage on GHCR is free today (GitHub's Packages billing doc
 2026-10-07), so they can stay, or be deleted in the package's settings. A missing or unreadable
 cache is a warning, never a failure.
 
-## Unsigned releases, until the key exists
+## Signing requirements
 
-The first release, `0.9.0`, goes out **unsigned**: no cosign key exists yet, and signing turns on
-before the repository goes public. With **neither** secret set and **no** `cosign.pub` committed,
-`release.yml` warns `unsigned release: …` and runs `release.sh` with `KEPT_RELEASE_UNSIGNED=1`.
-Everything else runs as usual (both platforms pushed by digest and smoked, the tags, the chart, the
-record); nothing is signed or verified, and the record and the GitHub release say at the top that
-the release is unsigned, with a digest check in place of `cosign verify`. `release.sh` refuses
-`KEPT_RELEASE_UNSIGNED=1` for `1.0.0` and every final release after it (a `1.0.0-rc.N` may still
-go unsigned): **1.0 must be signed**, so W1 comes first. A dry run ignores it and signs with its
-throwaway key, as always. From the laptop: `KEPT_RELEASE_UNSIGNED=1 bash scripts/release.sh 0.9.0`,
-with no `KEPT_COSIGN_KEY` or `COSIGN_PASSWORD` (M2 and M3 still apply). Once W1 is done (both
-secrets and `cosign.pub`), every run signs; half of W1 fails the preflight rather than ship
-unsigned.
+With neither signing secret and no `cosign.pub`, the workflow can produce an unsigned prerelease or a release below `1.0.0`.
+Final releases from `1.0.0` onward require signing. Partial signing configuration fails at preflight.
+A local dry run signs with a temporary key.
 
 ## Once: the maintainer's steps (W1–W4)
 
@@ -118,53 +93,19 @@ variable to the fork's image repository. For local releases use `KEPT_RELEASE_RE
 The release packages the chart with the published image and writes the explicit versioned
 `KEPT_IMAGE` into the Compose installation instructions in the release notes.
 
-**W3. The GHCR packages.** The workflow pushes with its own `GITHUB_TOKEN` (`packages: write`): no
-token to create. The first run creates `kept`, `charts/kept` and `kept-cache` (the layer cache), private and
-linked to the repository. On 2026-10-07 neither package existed (`gh api user/packages?package_type=container`).
-If one is ever created another way first, give the repository the **Write** role in that package's
-settings ("Manage Actions access"), or the push is refused. When the repository goes public, make
-both packages public (the old M4); the run then signs into the public transparency log on its own
-(`KEPT_RELEASE_TLOG=1` when the repository is public) and the release notes drop
-`--insecure-ignore-tlog`.
+**W3. The GHCR packages.** The workflow pushes with its own `GITHUB_TOKEN` (`packages: write`).
+If a package was created outside this workflow, give the repository the **Write** role in the
+package's **Manage Actions access** settings. Set package visibility for the intended audience.
+The workflow sets `KEPT_RELEASE_TLOG=1` when the repository is public.
 
-**W3b. The Home Assistant app's package, and the launch (D272).** Every release from the one
-that carries the `ha` target also pushes `${KEPT_RELEASE_REGISTRY}-ha`, by the same
-`GITHUB_TOKEN`; GHCR makes a first push private. Make it public once (the package's settings →
-Change visibility), or Home Assistant can't pull it: the Supervisor pulls without a login.
+The Home Assistant image target builds alongside the standard image. The inherited Kept add-on
+points to the upstream image. See the [Home Assistant install guide](../../apps/docs/src/content/docs/install/home-assistant.mdx)
+for that distribution.
 
-The inherited Kept add-on still uses the upstream image. A separate SheepKeep add-on launch
-requires configuring its image and repository metadata and qualifying it on Home Assistant OS.
-The upstream launch used `repository.yaml` at the repository's root: without it the Supervisor doesn't load
-the repository, so `homeassistant/kept/` can sit on `main` unlisted. It goes in with the first
-release record (step 4 of "Each release") after `kept-ha:X.Y.Z` is published, made public, and
-the Home Assistant OS sign-off passed, in the same pull request that bumps the app to X.Y.Z:
-
-```yaml
-name: Kept
-url: https://github.com/keptinventory/kept
-maintainer: Ibrahim Roshdy <22573766+ibrahimroshdy@users.noreply.github.com>
-```
-
-The same pull request removes the "Not available yet" cautions from `homeassistant/kept/DOCS.md`
-and the docs site's `install/home-assistant.md`.
-
-The app's AppArmor profile (`homeassistant/kept/apparmor.txt`) is enforced (since 1.14.3, after a
-Home Assistant OS VM run with zero denials through setup, backups, an uninstall and restore, a
-reboot, updates and photo uploads). A change that adds a feature touching files, processes or
-capabilities is checked the same way before release: `journalctl _TRANSPORT="audit" -g
-'apparmor="DENIED"'` empty for the app's profile. A denial is a missing rule: add the narrowest one
-and run again.
-
-**W4. Push `main`.** The tagged commit must be on `origin/main`, and a tag push runs the
-`release.yml` **in the tagged commit**, so the commit that adds it must be pushed before the first
-tag. Actions must stay enabled for the repository (it is, with "all actions" allowed: read
-2026-10-07).
+**W4. Tag a commit on `origin/main`.** A tag runs the `release.yml` from the tagged commit.
+Merge any workflow changes before tagging.
 
 ## Each release
-
-`main` takes no direct push (a ruleset, `docs/runbooks/repo-settings.md`): the changelog section
-goes in by a pull request, the tag goes on the merged commit, and the record follows in a second
-pull request.
 
 1. Open a pull request for the changelog section and squash-merge it. Its title must be
    `chore(release): X.Y.Z` so it stays out of the next changelog. The preflight rejects a tag
@@ -202,8 +143,8 @@ pull request.
 
    The release workflow's preflight checks it again and refuses the tag if it hasn't passed.
 
-3. Push the tag, and only the tag. It starts the release, and `docs.yml` deploys the docs site
-   from the same tag (a final release only), so the site follows the release, not `main`:
+3. Push the tag to start the release. If `SHEEPKEEP_PAGES=1`, the docs workflow deploys the
+   site from a final release tag.
 
    ```sh
    git tag -a vX.Y.Z -m "SheepKeep X.Y.Z" && git push origin vX.Y.Z
