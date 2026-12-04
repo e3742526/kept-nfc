@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { Select, SelectItem } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
+import { sep } from '@/lib/format';
 import { usePlatform } from './adapters';
 import type { Connection } from './bridge';
 import type { BrowseFilters } from './browse-filters';
@@ -252,8 +253,8 @@ export function SavedBrowseViews({
             <bdi>{active.name}</bdi>
             {modified && (
               <>
-                {' '}
-                · <Trans>Unsaved changes</Trans>
+                {sep()}
+                <Trans>Unsaved changes</Trans>
               </>
             )}
           </span>
@@ -285,7 +286,10 @@ export function SavedBrowseViews({
                       ? t`Unavailable filters`
                       : '';
                 return (
-                  <SelectItem id={view.id} textValue={hint ? `${view.name} · ${hint}` : view.name}>
+                  <SelectItem
+                    id={view.id}
+                    textValue={hint ? `${view.name}${sep()}${hint}` : view.name}
+                  >
                     <bdi>{view.name}</bdi>
                     {hint && <span className="block text-small text-ink-2">{hint}</span>}
                   </SelectItem>
