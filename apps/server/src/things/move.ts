@@ -609,14 +609,14 @@ async function moveAndAudit(
   undo?: UndoWriter,
   undoable = true,
   placement?: Placement,
-): Promise<boolean> {
+): Promise<string[]> {
   const { client, scope } = ctx;
   const ids = things.map((t) => t.id);
   await client.query('SELECT 1 FROM public.things WHERE id = ANY ($1::uuid[]) FOR UPDATE', [ids]);
   await refuseLoop(client, target, ids);
   // Read again under the lock: the "before" of each audit row is where the thing is now.
   const moving = (await movingThings(client, ids)).filter((t) => !isNoop(t, target));
-  if (moving.length === 0) return false;
+  if (moving.length === 0) return [];
   const movedIds = moving.map((t) => t.id);
 
   const applied = await applyMove(client, moving, target, placement);
@@ -736,7 +736,7 @@ async function moveAndAudit(
       true,
     );
   }
-  return true;
+  return movedIds;
 }
 
 /** How an undo writes its own audit row (things/undo.ts passes args.audit()). */
@@ -796,7 +796,7 @@ export async function moveBackForUndo(
   const things = await movingThings(client, [thingId]);
   await requireWritableSources(client, things);
   const moved = await moveAndAudit(ctx, things, target, undo, true, back.placement);
-  if (!moved) {
+  if (moved.length === 0) {
     throw new AppError('conflict', 409, "Can't undo: where it was is no longer there.");
   }
 }
@@ -804,12 +804,13 @@ export async function moveBackForUndo(
 /** POST /api/v1/things/move → {moved}. `expected` is the If-Match the client may send for a
  * one-thing move (security review #25): a stale one is 412; with several things it is a 400.
  * `opts.undoable: false` writes the move's rows without an undo window, for a caller that records
- * one undoable event of its own (the inbox's bulk "set place"). */
+ * one undoable event of its own (the inbox's bulk "set place").
+ * Scan sessions use `actualMoves` to record only changes that Undo has to reverse. */
 export async function moveThings(
   ctx: Ctx,
   body: MoveBody,
   expected: number | null = null,
-  opts: { undoable?: boolean } = {},
+  opts: { undoable?: boolean; actualMoves?: boolean } = {},
 ): Promise<MoveResult> {
   const { client } = ctx;
   let ids = [...new Set(body.thingIds.map((id) => id.toLowerCase()))];
@@ -859,8 +860,15 @@ export async function moveThings(
       things = await movingThings(client, ids);
     }
   }
-  await moveAndAudit(ctx, things, target, undefined, opts.undoable !== false, placement);
-  return { moved: ids };
+  const moved = await moveAndAudit(
+    ctx,
+    things,
+    target,
+    undefined,
+    opts.undoable !== false,
+    placement,
+  );
+  return { moved: opts.actualMoves ? moved : ids };
 }
 
 /** POST /api/v1/things/:id/empty-into → {moved}: everything directly inside `id` ("Empty Box 3

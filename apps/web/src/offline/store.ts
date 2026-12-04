@@ -46,14 +46,22 @@ export type QueueState =
 
 /** A local recovery result for a request that exceeds the sync body limit. */
 export const LOCAL_REQUEST_TOO_LARGE = 'local_request_too_large';
+export const LOCAL_SYNC_FAILED = 'local_sync_failed';
+export const SYNC_FAILURE_LIMIT = 3;
+
+export const hasRecoverableChange = (reason?: string) =>
+  reason === LOCAL_REQUEST_TOO_LARGE || reason === LOCAL_SYNC_FAILED;
+
+/** A partial-response counter lives with the queue entry and is never sent to the server. */
+export type QueueResult = SyncOpResult & { partialFailures?: number };
 
 /** A queued op, as the store keeps it: the item, its order and its state. */
 export type QueueEntry = QueueItem & {
   /** Queue order: ops are sent in this order. */
   seq: number;
   state: QueueState;
-  /** The server's answer, once there is one. */
-  result?: SyncOpResult;
+  /** The server's answer or the local retry record. */
+  result?: QueueResult;
   /** Keep a dropped parent until its pending dependents have settled. */
   noticeDismissed?: boolean;
 };
@@ -488,11 +496,12 @@ export class MemoryStore implements OfflineStore {
   // ----- helpers for tests and the mock's stand-in sync (not part of the interface) -----------
 
   /** Records the server's answer to an op, and a notice when it needs the person (D35). */
-  settle(result: SyncOpResult, state: QueueState = result.outcome): void {
+  settle(result: QueueResult, state: QueueState = result.outcome): void {
     const entry = this.queue.find((e) => e.idempotencyKey === result.idempotencyKey);
     if (!entry) return;
     entry.state = state;
     entry.result = result;
+    if (result.partialFailures !== undefined) return;
     if (filesAccepted(result)) this.blobs = this.blobs.filter((b) => b.queueSeq !== entry.seq);
     if (result.outcome === 'applied') {
       if (entry.op === 'create_thing' && result.entity?.shortCode) {

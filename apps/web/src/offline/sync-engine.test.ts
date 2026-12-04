@@ -146,10 +146,50 @@ describe('the sync engine', () => {
     expect(notice?.result).toMatchObject({ reason: 'local_request_too_large' });
     if (!notice) throw new Error('Missing recovery notice');
     await store.dismissNotice(notice.id);
-    expect(await store.oversizedNoticeItem(notice.id)).toMatchObject(refused);
+    expect(await store.recoveryNoticeItem(notice.id)).toMatchObject(refused);
     expect(await store.db.queue.where('state').equals('applied').count()).toBe(1);
     await store.dismissNotice(notice.id, true);
-    expect(await store.oversizedNoticeItem(notice.id)).toBeUndefined();
+    expect(await store.recoveryNoticeItem(notice.id)).toBeUndefined();
+  });
+
+  it('retains a repeatedly unanswered change while later independent work syncs', async () => {
+    const failed = capture({ name: 'Recover me' });
+    const dependent = capture({ name: 'Dependent', dependsOn: [failed.idempotencyKey] });
+    const following = capture({ name: 'Keep syncing' });
+    for (const item of [failed, dependent, following]) await store.enqueue(item, []);
+    const send = () =>
+      sendQueue(
+        store,
+        async ({ ops }) => {
+          if (ops[0]?.idempotencyKey === failed.idempotencyKey) return { results: [] };
+          expect(ops.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+            following.idempotencyKey,
+          ]);
+          return {
+            results: ops.map(({ clientId, idempotencyKey }) => ({
+              clientId,
+              idempotencyKey,
+              outcome: 'applied',
+            })),
+          };
+        },
+        { clientVersion: '0.1.0' },
+      );
+    await expect(send()).rejects.toMatchObject({ status: 500 });
+    await expect(send()).rejects.toMatchObject({ status: 500 });
+    await expect(send()).resolves.toBeNull();
+
+    const [notice, childNotice] = await store.notices();
+    expect(notice?.result).toMatchObject({ reason: 'local_sync_failed' });
+    expect(await store.recoveryNoticeItem(notice?.id ?? -1)).toMatchObject(failed);
+    expect(childNotice?.result).toMatchObject({ reason: 'local_sync_failed' });
+    expect(await store.recoveryNoticeItem(childNotice?.id ?? -1)).toMatchObject(dependent);
+    expect(await store.pending()).toHaveLength(0);
+    expect(await store.db.queue.where('state').equals('applied').count()).toBe(1);
+    await expect(store.retryHeldChange(notice?.id ?? -1)).resolves.toBe(true);
+    const [retry] = await store.pending();
+    expect(retry).toMatchObject(failed);
+    expect(retry?.result).toBeUndefined();
   });
 
   it('aborts a pending HTTP request on stop and can sync again when restarted', async () => {

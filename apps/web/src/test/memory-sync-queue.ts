@@ -5,6 +5,7 @@
 import type { PlatformSyncQueue } from '@/native/adapters';
 import type { SyncOpRow } from '@/native/bridge';
 import { LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
+import { LOCAL_SYNC_FAILED } from '@/offline/store';
 
 const ANSWERED = new Set(['applied', 'needs_review', 'dropped']);
 const UNSENT = new Set(['pending', 'blocked']);
@@ -51,10 +52,12 @@ export function memorySyncQueue() {
       return rowsOf(conn.id).map(copy);
     },
     async markSent(conn, seqs) {
-      await queue.setState(conn, seqs, 'sent');
       return rowsOf(conn.id)
-        .filter((row) => seqs.includes(row.seq) && row.state === 'sent')
-        .map(copy);
+        .filter((row) => seqs.includes(row.seq) && ['pending', 'sent'].includes(row.state))
+        .map((row) => {
+          row.state = 'sent';
+          return copy(row);
+        });
     },
     async setState(conn, seqs, state) {
       if (ANSWERED.has(state)) throw new Error('invalid');
@@ -64,7 +67,9 @@ export function memorySyncQueue() {
           state === 'pending' &&
           row.state === 'dropped' &&
           row.result &&
-          [LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE].includes(JSON.parse(row.result).reason);
+          [LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE, LOCAL_SYNC_FAILED].includes(
+            JSON.parse(row.result).reason,
+          );
         if (!ANSWERED.has(row.state) || localRefusal) {
           row.state = state;
           delete row.result;
@@ -72,9 +77,10 @@ export function memorySyncQueue() {
       }
     },
     async settle(conn, key, state, result) {
-      if (!ANSWERED.has(state)) throw new Error('invalid');
+      const retry = state === 'pending' && JSON.parse(result).partialFailures > 0;
+      if (!ANSWERED.has(state) && !retry) throw new Error('invalid');
       const row = rowsOf(conn.id).find((r) => r.idempotencyKey === key);
-      if (row) Object.assign(row, { state, result });
+      if (row && (!retry || row.state === 'sent')) Object.assign(row, { state, result });
     },
     async unqueue(conn, keys) {
       const rows = rowsOf(conn.id);

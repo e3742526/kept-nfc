@@ -20,7 +20,6 @@ import {
   type SnapshotPage,
   type SnapTag,
   type SnapThing,
-  type SyncOpResult,
 } from '@kept/shared';
 import Dexie, { type DexieOptions } from 'dexie';
 import {
@@ -36,20 +35,23 @@ import {
 } from './db';
 import { indexWord, matchesAll, queryWords } from './local-search';
 import { isQuotaError, StorageFullError } from './persist';
-import { LOCAL_REQUEST_TOO_LARGE, toItem } from './send-queue';
+import { toItem } from './send-queue';
 import {
   applyOptimistic,
   type CodeHit,
   codesKey,
   codeTouched,
   filesAccepted,
+  hasRecoverableChange,
   type LegacyHit,
   type LegacySource,
+  LOCAL_SYNC_FAILED,
   type LocalBlob,
   legacyCodesByThing,
   legacyKey,
   printedThings,
   type QueueEntry,
+  type QueueResult,
   type QueueState,
   reissuedHit,
   type SharedInto,
@@ -494,7 +496,15 @@ export class DexieStore implements SyncStore {
         this.pending(),
         db.queue.where('state').equals('dropped').toArray(),
       ]);
-      return { entries, droppedKeys: new Set(dropped.map((row) => row.idempotencyKey)) };
+      return {
+        entries,
+        droppedKeys: new Set(dropped.map((row) => row.idempotencyKey)),
+        heldKeys: new Set(
+          dropped
+            .filter((row) => row.result?.reason === LOCAL_SYNC_FAILED)
+            .map((row) => row.idempotencyKey),
+        ),
+      };
     });
   }
 
@@ -550,11 +560,15 @@ export class DexieStore implements SyncStore {
     await this.db.queue.update(seq, { payload, payloadVersion });
   }
 
-  async settle(result: SyncOpResult, state: QueueState = result.outcome): Promise<void> {
+  async settle(result: QueueResult, state: QueueState = result.outcome): Promise<void> {
     const db = this.db;
     await db.transaction('rw', [db.queue, db.blobs, db.notices, db.meta], async () => {
       const entry = await db.queue.where('idempotencyKey').equals(result.idempotencyKey).first();
       if (entry?.seq === undefined) return;
+      if (result.partialFailures !== undefined) {
+        await db.queue.update(entry.seq, { state, result });
+        return;
+      }
       await db.queue.update(entry.seq, { state, result, settledAt: Date.now() });
       const files = db.blobs.where('queueSeq').equals(entry.seq);
       if (filesAccepted(result)) await files.delete();
@@ -596,13 +610,26 @@ export class DexieStore implements SyncStore {
     return entry?.seq === undefined ? [] : this.blobsOf(entry.seq);
   }
 
-  async oversizedNoticeItem(id: number) {
+  async recoveryNoticeItem(id: number) {
     const { db } = this;
     return db.transaction('r', db.notices, db.queue, async () => {
       const notice = await db.notices.get(id);
-      if (notice?.result?.reason !== LOCAL_REQUEST_TOO_LARGE || !notice.idempotencyKey) return;
+      if (!notice?.idempotencyKey || !hasRecoverableChange(notice.result?.reason)) return;
       const row = await db.queue.where('idempotencyKey').equals(notice.idempotencyKey).first();
       return row && toItem(toEntry(row));
+    });
+  }
+
+  async retryHeldChange(id: number): Promise<boolean> {
+    const { db } = this;
+    return db.transaction('rw', db.notices, db.queue, async () => {
+      const notice = await db.notices.get(id);
+      if (!notice?.idempotencyKey || notice.result?.reason !== LOCAL_SYNC_FAILED) return false;
+      const row = await db.queue.where('idempotencyKey').equals(notice.idempotencyKey).first();
+      if (row?.seq === undefined || row.state !== 'dropped') return false;
+      await db.queue.update(row.seq, { state: 'pending', result: undefined, settledAt: undefined });
+      await db.notices.delete(id);
+      return true;
     });
   }
 
@@ -610,8 +637,7 @@ export class DexieStore implements SyncStore {
     const db = this.db;
     await db.transaction('rw', [db.notices, db.queue, db.blobs], async () => {
       const n = await db.notices.get(id);
-      if (!discardFiles && (n?.hasLocalFiles || n?.result?.reason === LOCAL_REQUEST_TOO_LARGE))
-        return;
+      if (!discardFiles && (n?.hasLocalFiles || hasRecoverableChange(n?.result?.reason))) return;
       await db.notices.delete(id);
       if (!n?.idempotencyKey) return;
       // The person has seen the answer: the entry leaves "needs attention".
@@ -622,7 +648,9 @@ export class DexieStore implements SyncStore {
         entry.state === 'dropped' &&
         (await db.queue
           .filter(
-            (e) => UNANSWERED.has(e.state) && (e.dependsOn ?? []).includes(entry.idempotencyKey),
+            (e) =>
+              (UNANSWERED.has(e.state) || e.result?.reason === LOCAL_SYNC_FAILED) &&
+              (e.dependsOn ?? []).includes(entry.idempotencyKey),
           )
           .first());
       await db.blobs.where('queueSeq').equals(entry.seq).delete();
@@ -655,7 +683,7 @@ export class DexieStore implements SyncStore {
       if (!dismissed.length) return;
       const dependencies = new Set<string>();
       await queue
-        .filter((e) => UNANSWERED.has(e.state))
+        .filter((e) => UNANSWERED.has(e.state) || e.result?.reason === LOCAL_SYNC_FAILED)
         .each((e) => {
           for (const key of e.dependsOn ?? []) dependencies.add(key);
         });

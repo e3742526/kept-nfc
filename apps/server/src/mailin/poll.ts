@@ -14,7 +14,7 @@ import type { SystemJobDeps } from '../jobs/system.js';
 import { renderPdf, writeData } from '../reports/render/render.js';
 import type { FileStorage } from '../storage/blob-store.js';
 import { ImageLimiter } from '../storage/derivatives.js';
-import { openMailboxConfig } from './config.js';
+import { type MailboxConfig, openMailboxConfig } from './config.js';
 import { type ReadMail, readMail } from './read.js';
 import { MAX_MESSAGE_BYTES, type MailSession, type MailSource, MailSourceError } from './source.js';
 
@@ -33,8 +33,8 @@ import { MAX_MESSAGE_BYTES, type MailSession, type MailSource, MailSourceError }
 //   (they can't see the mailbox), the mailbox turns off (`creator_left`, as D180 does for a
 //   webhook); a refused sign-in turns it off too (`auth_failed`), so a wrong password isn't tried
 //   every 10 minutes until the server locks the account. Saving the mailbox turns it back on.
-// - Every message read is recorded in mailbox_messages (the page's recent mail), and the mark
-//   moves past it, so a failure isn't retried forever; records past 90 days are removed.
+// - A completed message is recorded in mailbox_messages (the page's recent mail) together with
+//   the cursor update. A failed connection or write leaves the current UID for the next poll.
 
 export const MAIL_IN_JOB = 'mail-in';
 export const MAX_PER_POLL = 20;
@@ -119,17 +119,27 @@ async function setMailbox(
   );
 }
 
-async function record(
+type MessageResult = {
+  mail: ReadMail | null;
+  outcome: 'receipt' | 'no_receipt' | 'sender_not_allowed' | 'too_large' | 'failed';
+  purchaseId: string | null;
+};
+
+async function checkpoint(
   deps: MailInDeps,
   m: Due,
   uidValidity: number,
   uid: number,
-  mail: Pick<ReadMail, 'from' | 'subject' | 'date'> | null,
-  outcome: 'receipt' | 'no_receipt' | 'sender_not_allowed' | 'too_large' | 'failed',
-  purchaseId: string | null,
+  result: MessageResult,
 ): Promise<void> {
-  await withSystem(deps.pools.system, (_tx, c) =>
-    c.query(
+  await withSystem(deps.pools.system, async (_tx, c) => {
+    const advanced = await c.query(
+      `UPDATE public.mailboxes SET last_uid = $2
+        WHERE id = $1 AND uid_validity = $3 AND last_uid < $2`,
+      [m.id, uid, uidValidity],
+    );
+    if (!advanced.rowCount) throw new Error('mail-in: mailbox cursor changed during the poll');
+    await c.query(
       `INSERT INTO public.mailbox_messages (location_id, mailbox_id, uid_validity, uid,
                                             from_address, subject, received_at, outcome,
                                             purchase_id)
@@ -140,14 +150,39 @@ async function record(
         m.id,
         uidValidity,
         uid,
-        mail?.from ?? null,
-        mail?.subject ?? null,
-        mail?.date ?? null,
-        outcome,
-        purchaseId,
+        result.mail?.from ?? null,
+        result.mail?.subject ?? null,
+        result.mail?.date ?? null,
+        result.outcome,
+        result.purchaseId,
       ],
-    ),
-  );
+    );
+  });
+}
+
+/** A receipt keeps its identity across a retry between capture and the UID checkpoint. */
+function mailReceiptId(
+  mailbox: string,
+  config: MailboxConfig,
+  uidValidity: number,
+  uid: number,
+): string {
+  const hash = createHash('sha256')
+    .update('kept:mail-in:')
+    .update(
+      JSON.stringify([
+        mailbox,
+        config.host,
+        config.port,
+        config.username,
+        config.folder,
+        uidValidity,
+        uid,
+      ]),
+    )
+    .digest('hex');
+  const variant = ((Number.parseInt(hash[16] as string, 16) & 3) | 8).toString(16);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-${variant}${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
 /** The files one message gives its receipt, written to `dir`: its attachments, or its body. */
@@ -182,9 +217,18 @@ async function captureMail(
   deps: MailInDeps & { files: FileStorage },
   scope: Scope,
   m: Due,
+  id: string,
   mail: ReadMail,
   dir: string,
 ): Promise<string | null> {
+  const exists = await withScope(deps.pools.app, scope, async (_tx, client) => {
+    const { rowCount } = await client.query(
+      'SELECT 1 FROM public.purchases WHERE id = $1 AND location_id = $2',
+      [id, m.location_id],
+    );
+    return (rowCount ?? 0) > 0;
+  });
+  if (exists) return id;
   const parts = await receiptFiles(mail, dir);
   if (parts.length === 0) return null;
   const jobs = queueOf(deps);
@@ -207,7 +251,6 @@ async function captureMail(
     );
     fileIds.push(up.body.id);
   }
-  const id = newId();
   const result = await withScope(deps.pools.app, scope, (tx, client) =>
     capture(
       { tx, client, scope, requestId: `mail-in-${m.id}`.slice(0, 64), jobs, files: deps.files },
@@ -226,49 +269,39 @@ async function captureMail(
   return result.purchaseId ?? id;
 }
 
-/** Polls one mailbox. Never throws: a failure is the mailbox's `last_error`. */
+async function mailboxVisible(deps: MailInDeps, scope: Scope, id: string): Promise<boolean> {
+  return withScope(deps.pools.app, scope, async (_tx, c) => {
+    const { rows } = await c.query('SELECT 1 FROM public.mailboxes WHERE id = $1', [id]);
+    return rows.length > 0;
+  });
+}
+
+/** Poll one mailbox, leaving its first uncompleted UID in place on failure. */
 async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promise<PollOutcome> {
   signal.throwIfAborted();
   const out: PollOutcome = { mailbox: m.id, read: 0, receipts: 0 };
   const scope: Scope = { userId: m.created_by, mfa: false };
-  // The creator still administers the location: the mailbox is visible to them (0120).
-  const visible = await withScope(deps.pools.app, scope, async (_tx, c) => {
-    const { rows } = await c.query('SELECT 1 FROM public.mailboxes WHERE id = $1', [m.id]);
-    return rows.length > 0;
-  }).catch(() => false);
-  if (!visible) {
-    await setMailbox(deps, m.id, { off: 'creator_left', error: 'creator_left', polled: true });
-    return { ...out, error: 'creator_left' };
-  }
-  if (!deps.keyring || !deps.files) return { ...out, error: 'not_configured' };
-  const files = deps.files;
-  const sealed = await withSystem(deps.pools.system, async (_tx, c) => {
-    const { rows } = await c.query<{ config_ciphertext: Sealed }>(
-      'SELECT config_ciphertext FROM kept.mailbox_config($1)',
-      [m.id],
-    );
-    return rows[0]?.config_ciphertext ?? null;
-  });
-  if (!sealed) return { ...out, error: 'missing' };
-
-  let session: MailSession;
-  try {
-    const config = openMailboxConfig(deps.keyring, m.id, sealed);
-    session = await deps.source(config, { allowPrivate: await allowPrivateAddresses(deps.pools) });
-  } catch (e) {
-    signal.throwIfAborted();
-    const code = e instanceof MailSourceError ? e.code : 'failed';
-    if (code === 'failed') deps.log.error({ err: e, mailbox: m.id }, 'mail-in: connection failed');
-    await setMailbox(deps, m.id, {
-      error: code,
-      polled: true,
-      ...(code === 'auth_failed' ? { off: 'auth_failed' as const } : {}),
-    });
+  const disable = async (code: 'auth_failed' | 'creator_left') => {
+    await setMailbox(deps, m.id, { off: code, error: code, polled: true });
     return { ...out, error: code };
-  }
-
+  };
+  let session: MailSession | undefined;
   let dir: string | undefined;
   try {
+    // The creator still administers the location: the mailbox is visible to them (0120).
+    if (!(await mailboxVisible(deps, scope, m.id))) return await disable('creator_left');
+    if (!deps.keyring || !deps.files) return { ...out, error: 'not_configured' };
+    const files = deps.files;
+    const sealed = await withSystem(deps.pools.system, async (_tx, c) => {
+      const { rows } = await c.query<{ config_ciphertext: Sealed }>(
+        'SELECT config_ciphertext FROM kept.mailbox_config($1)',
+        [m.id],
+      );
+      return rows[0]?.config_ciphertext ?? null;
+    });
+    if (!sealed) return { ...out, error: 'missing' };
+    const config = openMailboxConfig(deps.keyring, m.id, sealed);
+    session = await deps.source(config, { allowPrivate: await allowPrivateAddresses(deps.pools) });
     signal.throwIfAborted();
     await mkdir(files.tmpDir, { recursive: true });
     dir = await mkdtemp(path.join(files.tmpDir, 'mail-in-'));
@@ -289,7 +322,7 @@ async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promi
       signal.throwIfAborted();
       out.read += 1;
       let mail: ReadMail | null = null;
-      let outcome: Parameters<typeof record>[5] = 'failed';
+      let outcome: MessageResult['outcome'] = 'no_receipt';
       let purchaseId: string | null = null;
       try {
         if (ref.size > MAX_MESSAGE_BYTES) outcome = 'too_large';
@@ -297,47 +330,53 @@ async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promi
           const raw = await session.source(ref.uid, MAX_MESSAGE_BYTES);
           if (raw && raw.length > MAX_MESSAGE_BYTES) outcome = 'too_large';
           else if (raw) {
-            mail = await readMail(raw);
-            if (
+            mail = await readMail(raw).catch(() => {
+              deps.log.error({ mailbox: m.id, uid: ref.uid }, 'mail-in: malformed message');
+              return null;
+            });
+            if (!mail) outcome = 'failed';
+            else if (
               m.allowed_senders.length > 0 &&
               !(mail.from && m.allowed_senders.includes(mail.from))
             ) {
               outcome = 'sender_not_allowed';
             } else {
               signal.throwIfAborted();
-              purchaseId = await captureMail({ ...deps, files }, scope, m, mail, dir);
+              const id = mailReceiptId(m.id, config, folder.uidValidity, ref.uid);
+              purchaseId = await captureMail({ ...deps, files }, scope, m, id, mail, dir);
               outcome = purchaseId ? 'receipt' : 'no_receipt';
-              if (purchaseId) out.receipts += 1;
             }
-          } else outcome = 'no_receipt';
+          }
         }
       } catch (e) {
         signal.throwIfAborted();
-        if (e instanceof AppError && (e.status === 403 || e.status === 404)) {
-          // The creator lost the location between the check and the capture.
-          await setMailbox(deps, m.id, {
-            off: 'creator_left',
-            error: 'creator_left',
-            polled: true,
-          });
-          return { ...out, error: 'creator_left' };
+        if (
+          e instanceof AppError &&
+          (e.status === 403 || e.status === 404) &&
+          !(await mailboxVisible(deps, scope, m.id))
+        ) {
+          return await disable('creator_left');
         }
-        deps.log.error({ err: e, mailbox: m.id, uid: ref.uid }, 'mail-in: a message failed');
+        // Only a definitively unsupported file is terminal for this message.
+        if (!(e instanceof AppError) || e.code !== 'unsupported_media_type') throw e;
+        outcome = 'failed';
+        deps.log.error({ err: e, mailbox: m.id, uid: ref.uid }, 'mail-in: unsupported attachment');
       }
       signal.throwIfAborted();
-      await record(deps, m, folder.uidValidity, ref.uid, mail, outcome, purchaseId);
-      await setMailbox(deps, m.id, { lastUid: ref.uid });
+      await checkpoint(deps, m, folder.uidValidity, ref.uid, { mail, outcome, purchaseId });
+      if (purchaseId) out.receipts += 1;
     }
     await setMailbox(deps, m.id, { error: null, polled: true });
     return out;
   } catch (e) {
     signal.throwIfAborted();
     const code = e instanceof MailSourceError ? e.code : 'failed';
+    if (code === 'auth_failed') return disable(code);
     deps.log.error({ err: e, mailbox: m.id }, 'mail-in: the poll failed');
     await setMailbox(deps, m.id, { error: code, polled: true });
     return { ...out, error: code };
   } finally {
-    await session.close().catch(() => {});
+    await session?.close().catch(() => {});
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

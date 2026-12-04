@@ -12,7 +12,8 @@
  * - A 409 `client_outdated` or `server_outdated` blocks the batch and keeps the queue.
  * - A 400 finds the op that doesn't parse by sending one at a time, and drops only that one.
  * - A 413 halves the batch or keeps the refused op with a recovery notice.
- * - A partial answer (a 500 in one op) puts the unanswered ones back to `pending`.
+ * - A partial answer puts unanswered changes back to `pending`. If the same first
+ *   unanswered change fails three times, retain it for recovery and send independent work.
  */
 import {
   type QueueItem,
@@ -23,7 +24,13 @@ import {
 } from '@kept/shared';
 import { ApiError } from '@/api/client';
 import { nextBatch } from './queue';
-import { LOCAL_REQUEST_TOO_LARGE, type QueueEntry, type SyncNotice } from './store';
+import {
+  LOCAL_REQUEST_TOO_LARGE,
+  LOCAL_SYNC_FAILED,
+  type QueueEntry,
+  SYNC_FAILURE_LIMIT,
+  type SyncNotice,
+} from './store';
 import type { SyncStore } from './sync-store';
 
 /** What sending needs from a store: a subset of `SyncStore`. */
@@ -54,6 +61,12 @@ export type SendOptions = {
 
 export const LOCAL_INVALID_REQUEST = 'local_invalid_request';
 export { LOCAL_REQUEST_TOO_LARGE } from './store';
+
+export class PartialSyncError extends ApiError {
+  constructor() {
+    super(500, 'internal', 'The server answered part of the batch.');
+  }
+}
 
 const encoder = new TextEncoder();
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
@@ -105,7 +118,7 @@ export async function sendQueue(
   opts: SendOptions,
 ): Promise<OutdatedCode | null> {
   opts.signal?.throwIfAborted();
-  const { entries, droppedKeys } = await store.sendSnapshot();
+  const { entries, droppedKeys, heldKeys } = await store.sendSnapshot();
   const needs = await store.unuploadedSeqs();
   const envelopeBytes = jsonBytes({ clientVersion: opts.clientVersion, ops: [] });
   let max: number = SYNC_LIMITS.opsPerBatch;
@@ -126,11 +139,14 @@ export async function sendQueue(
     );
     let send = batch.send;
     if (batch.parentDropped.length) {
-      await settleMany(
-        store,
-        batch.parentDropped.map((e) => localDrop(e, 'parent_dropped')),
-      );
-      for (const e of batch.parentDropped) droppedKeys.add(e.idempotencyKey);
+      const results = batch.parentDropped.map((e) => {
+        droppedKeys.add(e.idempotencyKey);
+        if (!e.dependsOn?.some((key) => heldKeys.has(key))) return localDrop(e, 'parent_dropped');
+        // Keep dependent work recoverable when the parent is still saved on this device.
+        heldKeys.add(e.idempotencyKey);
+        return localDrop(e, LOCAL_SYNC_FAILED);
+      });
+      await settleMany(store, results);
     }
     if (send.length === 0) {
       const held = entries[batch.end];
@@ -211,13 +227,27 @@ export async function sendQueue(
     start = batch.end;
     const answered = new Set(res.results.map((r) => r.idempotencyKey));
     const unanswered = send.filter((e) => !answered.has(e.idempotencyKey));
-    if (unanswered.length > 0) {
-      // The server stopped part-way (a 500 in one op): the rest go again, same keys.
-      await store.setState(
-        unanswered.map((e) => e.seq),
-        'pending',
-      );
-      throw new ApiError(500, 'internal', 'The server answered part of the batch.');
+    const [failed, ...later] = unanswered;
+    if (failed) {
+      // Only the first unanswered op ran. The remaining ops keep their keys and order.
+      if (later.length) {
+        await store.setState(
+          later.map((e) => e.seq),
+          'pending',
+        );
+      }
+      const failures = (failed.result?.partialFailures ?? 0) + 1;
+      const result = localDrop(failed, LOCAL_SYNC_FAILED);
+      if (failures < SYNC_FAILURE_LIMIT) {
+        const retry = { ...result, partialFailures: failures };
+        await store.settle(retry, 'pending');
+        throw new PartialSyncError();
+      }
+      await store.settle(result);
+      droppedKeys.add(failed.idempotencyKey);
+      heldKeys.add(failed.idempotencyKey);
+      // Revisit the unanswered suffix so children of the held change are handled locally.
+      start = entries.findIndex((entry) => entry.seq === failed.seq) + 1;
     }
   }
   return null;

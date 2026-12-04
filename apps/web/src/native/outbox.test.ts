@@ -1304,7 +1304,9 @@ describe('a replay interrupted between its steps', () => {
       [
         expect.objectContaining({
           ifMatch: 1,
-          idempotencyKey: `details:${id}`,
+          idempotencyKey: expect.stringMatching(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          ),
           body: { model: 'RX-50' },
         }),
       ],
@@ -1313,6 +1315,81 @@ describe('a replay interrupted between its steps', () => {
     expect(server.sent).toHaveLength(1);
     expect(await adapters.outbox.completions(connection)).toEqual({ [id]: 'synced' });
   });
+
+  it('refreshes a refused details precondition and syncs the rest of the capture', async () => {
+    const server = fakeServer('none');
+    const patch = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(412, 'precondition_failed', 'Changed'))
+      .mockResolvedValueOnce({});
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ rowVersion: 1, model: null })
+      .mockResolvedValueOnce({ rowVersion: 2, model: null });
+    const { adapters, completionStates } = makeInMemoryAdapters({
+      request: (async (_conn: Connection, path: string, options?: NativeRequestOptions) => {
+        if (path === capturePaths.syncOps) return server.request(_conn, path, options);
+        return options?.method === 'PATCH' ? patch(options) : read();
+      }) as PlatformAdapters['transport']['request'],
+    });
+    const tag = newId();
+    const id = await saveOnPhone(
+      connection,
+      { locationId: newId(), name: 'Radio', itemDetails: { model: 'RX-50' }, tags: [tag] },
+      [],
+      adapters,
+    );
+    expect(await syncOutbox(connection, adapters)).toBe(1);
+    expect(patch.mock.calls.map(([options]) => options.ifMatch)).toEqual([1, 2]);
+    expect(patch.mock.calls[0]?.[0].idempotencyKey).not.toBe(
+      patch.mock.calls[1]?.[0].idempotencyKey,
+    );
+    expect(server.tagged).toEqual([[tag]]);
+    expect(completionStates.get(id)).toBe('synced');
+  });
+
+  it.each(['partial batch', 'details write'])(
+    'keeps a repeated %s failure for manual retry and syncs the next capture',
+    async (failure) => {
+      const server = fakeServer('none');
+      let broken = true;
+      let first: string;
+      const { adapters, captures, completionStates } = makeInMemoryAdapters({
+        request: (async (conn: Connection, path: string, options?: NativeRequestOptions) => {
+          if (path === capturePaths.syncOps) {
+            const body = options?.body as { ops: Op[] } | undefined;
+            if (broken && failure === 'partial batch' && body?.ops[0]?.payload.id === first) {
+              return { results: [] };
+            }
+            return server.request(conn, path, options);
+          }
+          if (options?.method === 'PATCH') {
+            if (broken && failure === 'details write') {
+              throw new ApiError(500, 'internal', 'Details write failed');
+            }
+            return {};
+          }
+          return { rowVersion: 1, model: null };
+        }) as PlatformAdapters['transport']['request'],
+      });
+      const locationId = newId();
+      first = await saveOnPhone(
+        connection,
+        { locationId, name: 'Radio', itemDetails: { model: 'RX-50' } },
+        [],
+        adapters,
+      );
+      const second = await saveOnPhone(connection, { locationId, name: 'Torch' }, [], adapters);
+      await expect(syncOutbox(connection, adapters)).rejects.toMatchObject({ status: 500 });
+      await expect(syncOutbox(connection, adapters)).rejects.toMatchObject({ status: 500 });
+      expect(await syncOutbox(connection, adapters)).toBe(1);
+      expect(captures.get(first)?.failure).toBe('local_sync_failed');
+      expect(completionStates.get(second)).toBe('synced');
+      broken = false;
+      expect(await retryCapture(connection, first, adapters)).toBe(true);
+      expect(completionStates.get(first)).toBe('synced');
+    },
+  );
 
   it.each(steps)(
     'after the server finished the %s step, finishes once on the next run',

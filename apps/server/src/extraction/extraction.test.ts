@@ -368,6 +368,35 @@ describe('THING', () => {
     expect(everything).not.toContain('SN-12345');
   });
 
+  it('retries immediately when applying a successful answer rolls back', async () => {
+    const fileId = await up(louis);
+    const out = await capture(louis, { files: [{ fileId, role: 'photo' }] });
+    const { key } = await keyOf(fileId, 'thing');
+    answers[key] = { output: thingAnswer() };
+    const id = out.extraction.id;
+    const job = { id: newId(), retryCount: 0, retryLimit: 2 };
+    await own(
+      db,
+      `CREATE FUNCTION public.test_extract_write() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         RAISE EXCEPTION 'test write failure' USING ERRCODE = '40P01';
+       END $$;
+       CREATE TRIGGER test_extract_write BEFORE UPDATE ON public.things
+       FOR EACH ROW EXECUTE FUNCTION public.test_extract_write()`,
+    );
+    try {
+      await expect(run(louis, id, job)).rejects.toMatchObject({ code: '40P01' });
+      expect(await extraction(id)).toMatchObject({ status: 'queued' });
+    } finally {
+      await own(
+        db,
+        'DROP TRIGGER test_extract_write ON public.things; DROP FUNCTION public.test_extract_write()',
+      );
+    }
+    expect(await run(louis, id, { ...job, retryCount: 1 })).toMatchObject({ status: 'succeeded' });
+    expect(await extraction(id)).toMatchObject({ status: 'succeeded' });
+  });
+
   it('never replaces a typed name, drops a low-confidence field, and suggests a quantity', async () => {
     const fileId = await up(ibrahim);
     const out = await capture(ibrahim, { name: 'My drill', files: [{ fileId, role: 'photo' }] });
@@ -1439,6 +1468,45 @@ describe('re-extraction and the AI line', () => {
 });
 
 describe('the job, duplicates and the paper crop', () => {
+  it('requeues an abandoned claim once and leaves a fresh claim alone', async () => {
+    const fileId = await up(louis);
+    const old = await capture(louis, { files: [{ fileId, role: 'photo' }] });
+    const fresh = await capture(louis, { files: [{ fileId, role: 'photo' }] });
+    const id = old.extraction.id;
+    await own(db, "UPDATE public.extractions SET status = 'running' WHERE id = ANY ($1::uuid[])", [
+      [id, fresh.extraction.id],
+    ]);
+    await own(db, 'ALTER TABLE public.extractions DISABLE TRIGGER touch_row');
+    try {
+      await own(
+        db,
+        "UPDATE public.extractions SET updated_at = now() - interval '5 minutes' WHERE id = $1",
+        [id],
+      );
+    } finally {
+      await own(db, 'ALTER TABLE public.extractions ENABLE TRIGGER touch_row');
+    }
+    const sent: { name: string; data: object; userId: string }[] = [];
+    const recovery = extractionJobs({
+      pools: db.pools,
+      mailer: { send: async () => {} },
+      publicUrl: t.publicUrl,
+      log: silent,
+      sendTenant: async (client, name, data) => {
+        const { rows } = await client.query<{ user_id: string }>(
+          'SELECT kept.current_user_id() AS user_id',
+        );
+        sent.push({ name, data, userId: rows[0]?.user_id ?? '' });
+      },
+    }).find((job) => job.name === 'recover-extractions');
+    if (!recovery) throw new Error('Missing extraction recovery job');
+    await runJob(recovery, null, db.pools);
+    await runJob(recovery, null, db.pools);
+    expect(sent).toEqual([{ name: 'extract', data: { extractionId: id }, userId: louis.userId }]);
+    expect(await extraction(id)).toMatchObject({ status: 'queued' });
+    expect(await extraction(fresh.extraction.id)).toMatchObject({ status: 'running' });
+  });
+
   it('runs as a pg-boss tenant job in the sender scope, re-sending a pause through the worker', async () => {
     const fileId = await up(louis);
     const out = await capture(louis, { files: [{ fileId, role: 'photo' }] });

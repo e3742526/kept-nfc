@@ -443,6 +443,24 @@ describe('unpacking', () => {
     });
   });
 
+  it('undoes the unpacking state of a box already in its destination room', async () => {
+    const within = await start(louis, { name: 'Unpacking in place' });
+    const box = await newBox(louis, within.id, {
+      new: { prefix: 'Box', placeId: study },
+      destinationPlaceId: study,
+    });
+    const unpack = await call(t, `/api/v1/moves/${within.id}/boxes/${box.containerId}/unpack`, {
+      as: louis,
+      body: {},
+    });
+    expect(ok(unpack)).toMatchObject({ state: 'unpacked', placeId: study });
+    ok(await undo(louis, unpack.headers[HEADER] as string));
+    expect((await read(louis, within.id)).boxes[0]).toMatchObject({
+      state: 'packed',
+      placeId: study,
+    });
+  });
+
   it('finds the box a scanned container is (an open move first)', async () => {
     const box = await newBox(louis, move.id);
     const found = ok(await call(t, `/api/v1/move-boxes/${box.containerId}`, { as: talia }));

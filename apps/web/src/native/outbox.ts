@@ -26,7 +26,12 @@ import type {
 } from '@/api/inventory/types';
 import { paths } from '@/api/paths';
 import { capForUpload } from '@/camera/image';
-import { LOCAL_INVALID_REQUEST, LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
+import {
+  LOCAL_INVALID_REQUEST,
+  LOCAL_REQUEST_TOO_LARGE,
+  PartialSyncError,
+} from '@/offline/send-queue';
+import { LOCAL_SYNC_FAILED, SYNC_FAILURE_LIMIT } from '@/offline/store';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
 import type {
   Capture,
@@ -110,6 +115,7 @@ type StoredFields = DraftFields & {
   version: number;
   attemptId?: string;
   itemDetailsVersion?: number;
+  itemDetailsRequestId?: string;
   uploadIds?: Record<string, string>;
 };
 
@@ -122,6 +128,7 @@ export const ACTION_REQUIRED_FAILURES = new Set([
   'parent_dropped',
   'target_trashed',
   'target_missing',
+  'capture_already_restored',
   'not_permitted',
   'location_revoked',
   'unsupported_media_type',
@@ -135,6 +142,7 @@ export const ACTION_REQUIRED_FAILURES = new Set([
   'invalid',
   LOCAL_INVALID_REQUEST,
   LOCAL_REQUEST_TOO_LARGE,
+  LOCAL_SYNC_FAILED,
   // Older/rolled-back server that cannot accept this capture shape. Held, never
   // retried in a loop and never fixed by stripping fields such as reviewSuggestions.
   'compatibility_hold',
@@ -562,25 +570,51 @@ async function applyItemDetails(
   if (!entries.length) return;
   const path = inventoryPaths.thing(capture.id);
   let rowVersion = fields.itemDetailsVersion;
-  if (rowVersion === undefined) {
-    const current = await adapters.transport.request<ThingView>(connection, path);
-    if (entries.every(([key, value]) => current[key] === value)) return;
-    if (entries.some(([key, value]) => current[key] && current[key] !== value))
-      throw new ReplayError('precondition_failed');
-    // Retry the same versioned request if the phone loses the response after the write.
-    rowVersion = current.rowVersion;
-    await adapters.outbox.retarget(
-      connection,
-      capture.id,
-      JSON.stringify({ ...fields, itemDetailsVersion: rowVersion }),
-    );
+  let requestId = fields.itemDetailsRequestId;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (rowVersion === undefined || !requestId) {
+      const current = await adapters.transport.request<ThingView>(connection, path);
+      if (entries.every(([key, value]) => current[key] === value)) return;
+      if (entries.some(([key, value]) => current[key] && current[key] !== value))
+        throw new ReplayError('precondition_failed');
+      // Freeze both values before sending so a lost response replays exactly the same write.
+      rowVersion = current.rowVersion;
+      requestId = newId();
+      await adapters.outbox.retarget(
+        connection,
+        capture.id,
+        JSON.stringify({
+          ...fields,
+          itemDetailsVersion: rowVersion,
+          itemDetailsRequestId: requestId,
+        }),
+      );
+    }
+    try {
+      await adapters.transport.request(connection, path, {
+        method: 'PATCH',
+        ifMatch: rowVersion,
+        idempotencyKey: requestId,
+        body: Object.fromEntries(entries),
+      });
+      return;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 412) throw error;
+      // A confirmed refusal can be replaced, after checking the current details first.
+      rowVersion = undefined;
+      requestId = undefined;
+      await adapters.outbox.retarget(
+        connection,
+        capture.id,
+        JSON.stringify({
+          ...fields,
+          itemDetailsVersion: undefined,
+          itemDetailsRequestId: undefined,
+        }),
+      );
+      if (attempt === 1) throw error;
+    }
   }
-  await adapters.transport.request(connection, path, {
-    method: 'PATCH',
-    ifMatch: rowVersion,
-    idempotencyKey: `details:${capture.id}`,
-    body: Object.fromEntries(entries),
-  });
 }
 
 export async function replayCapture(
@@ -921,6 +955,24 @@ export async function syncOutbox(
       if (isAuthRefusal(error) || isRestoreEpochMismatch(error)) throw error;
       const reason = classifyFailure(error);
       if (reason === 'waiting_for_place') continue;
+      if (
+        error instanceof ApiError &&
+        error.status === 500 &&
+        !(error instanceof PartialSyncError)
+      ) {
+        const prefix = `server_retry:${reason}:`;
+        const attempts = entry.failure?.startsWith(prefix)
+          ? Number(entry.failure.slice(prefix.length)) + 1
+          : 1;
+        const held = attempts >= SYNC_FAILURE_LIMIT;
+        await adapters.outbox.failed(
+          connection,
+          entry.capture.id,
+          held ? LOCAL_SYNC_FAILED : `${prefix}${attempts}`,
+        );
+        if (held) continue;
+        throw error;
+      }
       await adapters.outbox.failed(connection, entry.capture.id, reason);
       if (error instanceof ApiError && (error.status >= 500 || error.status === 429)) {
         throw error;

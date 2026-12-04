@@ -45,16 +45,15 @@ import {
 import type pg from 'pg';
 import sharp from 'sharp';
 import { FOREVER } from '../ai/breaker.js';
-import type { CallResult, ImageInput } from '../ai/call.js';
 import { toDbTime } from '../ai/db-run.js';
-import { type Extracted, extract } from '../ai/extract.js';
+import { extract } from '../ai/extract.js';
 import type { AiDeps } from '../ai/routes.js';
 import { actorOf } from '../audit/actor.js';
 import { audited } from '../audit/audited.js';
 import { aiCaptureState, NO_PROVIDER } from '../capture/service.js';
 import { type ExtraObject, multiItemOn, splitDrafts } from '../capture/split.js';
 import type { Pools } from '../db/pools.js';
-import { type Scope, withScope } from '../db/scope.js';
+import { type Scope, withScope, withSystem } from '../db/scope.js';
 import { lockBlobKeys } from '../files/blob-locks.js';
 import { defineJob, type JobDefinition, type JobMeta } from '../jobs/boss.js';
 import { JOB_POLICIES } from '../jobs/policies.js';
@@ -124,6 +123,7 @@ const EXTRACTION_COLUMNS = `e.id, e.location_id, e.attachment_id, e.thing_id, e.
 
 type Claimed = {
   ex: ExtractionRow;
+  version: number;
   files: SourceFile[];
   texts: Map<string, string>;
   checkCtx: CheckContext;
@@ -235,13 +235,20 @@ type StatusUpdate = {
 };
 
 /** Sets the extraction's status (and what goes with it) unless a re-run superseded it. */
-async function setStatus(client: pg.ClientBase, id: string, u: StatusUpdate): Promise<boolean> {
-  const { rowCount } = await client.query(
+async function setStatus(
+  client: pg.ClientBase,
+  id: string,
+  u: StatusUpdate,
+  version?: number,
+): Promise<number | null> {
+  const { rows } = await client.query<{ row_version: number }>(
     `UPDATE public.extractions
         SET status = $2, status_reason = $3, paused_until = $4::timestamptz,
             llm_call_id = coalesce($5::uuid, llm_call_id),
             result = coalesce($6::jsonb, result), applied = coalesce($7::jsonb, applied)
-      WHERE id = $1 AND status <> 'superseded'`,
+      WHERE id = $1 AND status <> 'superseded'
+        AND ($8::int IS NULL OR (status = 'running' AND row_version = $8))
+      RETURNING row_version`,
     [
       id,
       u.status,
@@ -250,9 +257,10 @@ async function setStatus(client: pg.ClientBase, id: string, u: StatusUpdate): Pr
       u.callId ?? null,
       u.result === undefined ? null : JSON.stringify(u.result),
       u.applied === undefined ? null : JSON.stringify(u.applied),
+      version ?? null,
     ],
   );
-  return (rowCount ?? 0) > 0;
+  return rows[0]?.row_version ?? null;
 }
 
 /** The extraction, if it should run now, marked `running` and committed. */
@@ -306,7 +314,8 @@ async function claim(
       await setStatus(client, ex.id, { status: 'no_provider' });
       return { status: 'no_provider' } as const;
     }
-    await setStatus(client, ex.id, { status: 'running' });
+    const version = await setStatus(client, ex.id, { status: 'running' });
+    if (version === null) return { status: 'skipped', why: 'missing' } as const;
 
     const files = await sourcesOf(client, ex);
     const texts = new Map<string, string>();
@@ -361,6 +370,7 @@ async function claim(
     const planTurn = ex.floor_plan_id ? await planTurnOf(client, ex.floor_plan_id) : 0;
     return {
       ex,
+      version,
       files,
       texts,
       languages,
@@ -385,16 +395,22 @@ const retriesLeft = (job: JobMeta | undefined) =>
 async function fail(
   deps: ExtractionJobDeps,
   scope: Scope,
-  id: string,
+  claimed: Claimed,
   reason: string,
   retryable: boolean,
   job: JobMeta | undefined,
   callId: string | null,
 ): Promise<RunOutcome> {
   const again = retryable && retriesLeft(job);
-  await withScope(deps.pools.app, scope, (_tx, client) =>
-    setStatus(client, id, { status: again ? 'queued' : 'failed', reason, callId }),
+  const updated = await withScope(deps.pools.app, scope, (_tx, client) =>
+    setStatus(
+      client,
+      claimed.ex.id,
+      { status: again ? 'queued' : 'failed', reason, callId },
+      claimed.version,
+    ),
   );
+  if (updated === null) return { status: 'skipped', why: 'not_runnable' };
   if (again) throw new RetryExtraction(reason);
   return { status: 'failed', reason };
 }
@@ -524,6 +540,37 @@ async function runOne(
 ): Promise<RunOutcome> {
   const claimed = await claim(deps, scope, extractionId);
   if ('status' in claimed) return claimed;
+  try {
+    return await runClaimed(deps, scope, claimed, job);
+  } catch (error) {
+    if (error instanceof RetryExtraction) throw error;
+    deps.log.error({ err: error, extractionId }, 'extraction attempt failed');
+    try {
+      return await fail(deps, scope, claimed, 'internal', true, job, null);
+    } catch (resetError) {
+      if (!(resetError instanceof RetryExtraction)) {
+        deps.log.error({ err: resetError, extractionId }, 'extraction claim could not be released');
+      }
+      throw error;
+    }
+  }
+}
+
+/** Lock and verify ownership before writing anything derived from this claim. */
+async function lockClaim(client: pg.ClientBase, claimed: Claimed): Promise<boolean> {
+  const { rowCount } = await client.query(
+    "SELECT 1 FROM public.extractions WHERE id = $1 AND status = 'running' AND row_version = $2 FOR UPDATE",
+    [claimed.ex.id, claimed.version],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+async function runClaimed(
+  deps: ExtractionJobDeps,
+  scope: Scope,
+  claimed: Claimed,
+  job?: JobMeta,
+): Promise<RunOutcome> {
   const { ex } = claimed;
   const ai = deps.ai as AiDeps;
   const mode: ExtractionMode = ex.mode;
@@ -531,106 +578,107 @@ async function runOne(
   // A draft service record's invoice, read on the RECEIPT path.
   const invoice = mode === 'receipt' && ex.service_record_id !== null;
 
-  let result: CallResult<Extracted<ExtractionMode>> | { status: 'no_provider' };
-  let sent: { attachmentIds: string[]; fromDisplay: boolean[] };
   // Several things in one THING photo (D230): asked for only when the admin turned it on.
   const many = mode === 'thing' && !ex.review_only && (await multiItemOn(deps.pools));
-  let image: ImageInput | undefined;
-  try {
-    if (!deps.files) throw new Error('extraction: the worker has no file storage');
-    const storage = deps.files;
-    const parts = await partsFor(mode, claimed.files, {
-      blobs: storage.blobs,
-      textOf: async (fileId) => claimed.texts.get(fileId) ?? null,
-      ...(plan
-        ? {
-            turn: claimed.planTurn,
-            renderPdf: (fileId: string) => renderPdfForPlan(storage, ex.location_id, fileId),
-          }
-        : {}),
-    });
-    if (plan && parts.images.length === 0) {
-      // A plan is read from its image: a PDF whose first page can't be drawn won't be on a retry.
-      const pdf = claimed.files.some((f) => f.mime === 'application/pdf');
-      return await fail(deps, scope, ex.id, pdf ? 'pdf_render' : 'no_image', false, job, null);
-    }
-    if (parts.images.length === 0 && parts.documentText === undefined) {
-      // Nothing to send. A PDF whose text isn't read yet may have it on a retry.
-      const pdfWaiting = claimed.files.some((f) => f.mime === 'application/pdf');
-      return await fail(
-        deps,
-        scope,
-        ex.id,
-        pdfWaiting ? 'no_text' : 'no_image',
-        pdfWaiting,
-        job,
-        null,
-      );
-    }
-    sent = {
-      attachmentIds: parts.images.flatMap((i) => (i.attachmentId ? [i.attachmentId] : [])),
-      fromDisplay: parts.fromDisplay,
-    };
-    const promptCtx = {
-      languages: claimed.languages,
-      pages: parts.images.length,
-      ...(parts.documentText !== undefined ? { documentText: parts.documentText } : {}),
-      meter: claimed.meter,
-      ...(mode === 'thing' && !many && claimed.tags.length > 0 ? { tags: claimed.tags } : {}),
-    };
-    image = parts.images[0];
-    const prompt = invoice
-      ? serviceInvoicePrompt(promptCtx)
-      : promptFor(mode, promptCtx, many ? THING_MANY_VERSION : undefined);
-    const rt = await ai.runtime(scope);
-    result = await extract(rt, {
-      mode,
-      images: parts.images,
-      prompt,
-      locationId: ex.location_id,
-      userId: scope.userId,
-      links: { extractionId: ex.id, ...(claimed.thingId ? { thingId: claimed.thingId } : {}) },
-      requestId: (job?.id ?? `extract:${ex.id}`).slice(0, 64),
-      attempt: Math.min(20, (job?.retryCount ?? 0) + 1),
-      jobId: job?.id ?? ex.id,
-      ...(invoice ? { schema: 'service-invoice' as const } : {}),
-      ...(many ? { schema: 'thing-many' as const } : {}),
-    });
-  } catch (e) {
-    if (e instanceof RetryExtraction) throw e;
-    deps.log.error({ err: e, extractionId: ex.id }, 'extraction failed before a result');
-    // Back to `queued` for pg-boss's retry, or `failed` after the last one; then rethrow so the
-    // job's failure is recorded either way.
-    await fail(deps, scope, ex.id, 'internal', true, job, null).catch(() => {});
-    throw e;
+  if (!deps.files) throw new Error('extraction: the worker has no file storage');
+  const storage = deps.files;
+  const parts = await partsFor(mode, claimed.files, {
+    blobs: storage.blobs,
+    textOf: async (fileId) => claimed.texts.get(fileId) ?? null,
+    ...(plan
+      ? {
+          turn: claimed.planTurn,
+          renderPdf: (fileId: string) => renderPdfForPlan(storage, ex.location_id, fileId),
+        }
+      : {}),
+  });
+  if (plan && parts.images.length === 0) {
+    // A plan is read from its image: a PDF whose first page can't be drawn won't be on a retry.
+    const pdf = claimed.files.some((f) => f.mime === 'application/pdf');
+    return await fail(deps, scope, claimed, pdf ? 'pdf_render' : 'no_image', false, job, null);
   }
+  if (parts.images.length === 0 && parts.documentText === undefined) {
+    // Nothing to send. A PDF whose text isn't read yet may have it on a retry.
+    const pdfWaiting = claimed.files.some((f) => f.mime === 'application/pdf');
+    return await fail(
+      deps,
+      scope,
+      claimed,
+      pdfWaiting ? 'no_text' : 'no_image',
+      pdfWaiting,
+      job,
+      null,
+    );
+  }
+  const sent = {
+    attachmentIds: parts.images.flatMap((i) => (i.attachmentId ? [i.attachmentId] : [])),
+    fromDisplay: parts.fromDisplay,
+  };
+  const promptCtx = {
+    languages: claimed.languages,
+    pages: parts.images.length,
+    ...(parts.documentText !== undefined ? { documentText: parts.documentText } : {}),
+    meter: claimed.meter,
+    ...(mode === 'thing' && !many && claimed.tags.length > 0 ? { tags: claimed.tags } : {}),
+  };
+  const image = parts.images[0];
+  const prompt = invoice
+    ? serviceInvoicePrompt(promptCtx)
+    : promptFor(mode, promptCtx, many ? THING_MANY_VERSION : undefined);
+  const rt = await ai.runtime(scope);
+  const result = await extract(rt, {
+    mode,
+    images: parts.images,
+    prompt,
+    locationId: ex.location_id,
+    userId: scope.userId,
+    links: { extractionId: ex.id, ...(claimed.thingId ? { thingId: claimed.thingId } : {}) },
+    requestId: (job?.id ?? `extract:${ex.id}`).slice(0, 64),
+    attempt: Math.min(20, (job?.retryCount ?? 0) + 1),
+    jobId: job?.id ?? ex.id,
+    ...(invoice ? { schema: 'service-invoice' as const } : {}),
+    ...(many ? { schema: 'thing-many' as const } : {}),
+  });
 
   switch (result.status) {
     case 'no_provider':
       // The provider went between the claim and the call (removed, or its key rejected): the
       // photo waits for the next one, as a capture with none does (claim).
-      await withScope(deps.pools.app, scope, (_tx, client) =>
-        setStatus(client, ex.id, { status: 'waiting_provider', reason: NO_PROVIDER }),
-      );
-      return waitingForProvider();
+      return (await withScope(deps.pools.app, scope, (_tx, client) =>
+        setStatus(
+          client,
+          ex.id,
+          { status: 'waiting_provider', reason: NO_PROVIDER },
+          claimed.version,
+        ),
+      )) === null
+        ? { status: 'skipped', why: 'not_runnable' }
+        : waitingForProvider();
     case 'paused': {
       const status = result.kind === 'cap' ? 'paused_budget' : 'waiting_provider';
       // A manual pause or a rejected key has no end: Resume or a new key re-sends it.
       const endless = result.until.getTime() >= FOREVER.getTime();
       const paused = result;
-      await withScope(deps.pools.app, scope, async (_tx, client) => {
-        const ours = await setStatus(client, ex.id, {
-          status,
-          reason: paused.reason,
-          until: paused.until,
-          callId: paused.callId ?? null,
-        });
+      const ours = await withScope(deps.pools.app, scope, async (_tx, client) => {
+        const ours = await setStatus(
+          client,
+          ex.id,
+          {
+            status,
+            reason: paused.reason,
+            until: paused.until,
+            callId: paused.callId ?? null,
+          },
+          claimed.version,
+        );
         if (ours && !endless) await deps.sendLater(client, ex.id, paused.until);
+        return ours !== null;
       });
+      if (!ours) return { status: 'skipped', why: 'not_runnable' };
       return { status, until: result.until, reason: result.reason, resent: !endless };
     }
     case 'failed':
-      return fail(deps, scope, ex.id, result.outcome, result.retryable, job, result.callId);
+      return fail(deps, scope, claimed, result.outcome, result.retryable, job, result.callId);
     case 'ok':
       break;
   }
@@ -639,11 +687,7 @@ async function runOne(
   if (plan) {
     const img = image;
     const stored = await withScope(deps.pools.app, scope, async (_tx, client) => {
-      const { rows } = await client.query<{ status: string }>(
-        'SELECT status FROM public.extractions WHERE id = $1 FOR UPDATE',
-        [ex.id],
-      );
-      if (rows[0]?.status !== 'running' || !img || !ex.floor_plan_id) return null;
+      if (!img || !ex.floor_plan_id || !(await lockClaim(client, claimed))) return null;
       const read = await writePlanRead(client, ex.floor_plan_id, {
         answer: ok.value.value as PlanExtraction,
         image: { w: img.width, h: img.height },
@@ -669,11 +713,7 @@ async function runOne(
   if (mode === 'room') {
     const read = checkRoom(ok.value.value as RoomExtraction, claimed.checkCtx, ok.value.dropped);
     const stored = await withScope(deps.pools.app, scope, async (_tx, client) => {
-      const { rows } = await client.query<{ status: string }>(
-        'SELECT status FROM public.extractions WHERE id = $1 FOR UPDATE',
-        [ex.id],
-      );
-      if (rows[0]?.status !== 'running') return false;
+      if (!(await lockClaim(client, claimed))) return null;
       return setStatus(client, ex.id, {
         status: 'succeeded',
         callId: ok.callId,
@@ -692,12 +732,7 @@ async function runOne(
     return { status: 'read', callId: ok.callId, objects: read.objects.length };
   }
   const done = await withScope(deps.pools.app, scope, async (tx, client) => {
-    // A re-run may have superseded this attempt while the model was reading.
-    const { rows } = await client.query<{ status: string }>(
-      'SELECT status FROM public.extractions WHERE id = $1 FOR UPDATE',
-      [ex.id],
-    );
-    if (rows[0]?.status !== 'running') return null;
+    if (!(await lockClaim(client, claimed))) return null;
     const value = ok.value.value as { objects?: unknown[] };
     const objects = many && Array.isArray(value.objects) ? value.objects : null;
     const checked = check(
@@ -775,8 +810,47 @@ async function runOne(
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The `extract` job. Aggregated by jobs/capture.ts; without `deps.ai` every extraction it runs
- * ends `no_provider`. */
+/** Requeue abandoned claims and send their replacements in the same scoped transaction. */
+async function recoverExtractions(deps: SystemJobDeps): Promise<void> {
+  const { app, system } = deps.pools;
+  const sendTenant = deps.sendTenant;
+  if (!app || !sendTenant) return;
+  const claims = await withSystem(system, async (_tx, client) => {
+    const { rows } = await client.query<{
+      id: string;
+      requested_by: string;
+      row_version: number;
+      require_2fa: boolean;
+      mfa: boolean;
+    }>(
+      `SELECT c.*, c.require_2fa AND EXISTS (
+         SELECT 1 FROM pgboss.job j
+          WHERE j.name = $2 AND j.data->>'userId' = c.requested_by::text
+            AND j.data #>> '{data,extractionId}' = c.id::text
+            AND j.data->'mfa' = 'true'::jsonb
+       ) AS mfa
+       FROM kept.stale_extraction_claims($1) c`,
+      [STALE_RUNNING_SECONDS, EXTRACT_JOB],
+    );
+    return rows;
+  });
+  for (const claim of claims) {
+    if (claim.require_2fa && !claim.mfa) continue;
+    await withScope(app, { userId: claim.requested_by, mfa: claim.mfa }, async (_tx, client) => {
+      const queued = await setStatus(client, claim.id, { status: 'queued' }, claim.row_version);
+      if (queued !== null) {
+        await sendTenant(
+          client,
+          EXTRACT_JOB,
+          { extractionId: claim.id },
+          { startAfter: new Date() },
+        );
+      }
+    });
+  }
+}
+
+/** The extraction worker and its recovery schedule. */
 export function extractionJobs(deps: SystemJobDeps): JobDefinition[] {
   return [
     defineJob({
@@ -808,6 +882,13 @@ export function extractionJobs(deps: SystemJobDeps): JobDefinition[] {
         );
         deps.log.info({ extractionId, outcome: outcome.status }, 'extraction ran');
       },
+    }),
+    defineJob({
+      name: 'recover-extractions',
+      kind: 'system',
+      policy: JOB_POLICIES['recover-extractions'],
+      schedule: '* * * * *',
+      handler: () => recoverExtractions(deps),
     }),
   ];
 }

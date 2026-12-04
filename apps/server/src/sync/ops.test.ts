@@ -521,6 +521,54 @@ describe('POST /api/v1/sync/ops', () => {
     expect(await thingOf(item.payload.id)).toMatchObject({ name: 'Torch', place_id: shelf });
   });
 
+  it('recognizes a retargeted native capture already restored by another member', async () => {
+    const shelf = await place(db, home, 'Original shelf');
+    ok(await call(t, `/api/v1/places/${shelf}/trash`, { as: ibrahim, body: {} }));
+    const item = captureOp(
+      home.id,
+      { placeId: shelf },
+      { name: 'Torch', reviewSuggestions: true },
+      { payloadVersion: NATIVE_CAPTURE_PAYLOAD_VERSION },
+    );
+    const epoch = await nativeSyncEpoch(t.app.pools.auth);
+    const send = async (item: QueueItem) => {
+      const response = await call(t, '/api/v1/sync/ops', {
+        as: louis,
+        headers: { 'x-kept-native-account': louis.userId, 'x-kept-native-epoch': epoch },
+        body: { clientVersion: CLIENT_VERSION, ops: [item] },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as SyncOpsResponse).results[0];
+    };
+    const dropped = await send(item);
+    expect(dropped).toMatchObject({ outcome: 'dropped', reason: 'target_trashed' });
+    expect(ok(await act(t, ibrahim, dropped?.inboxItemId as string, 'restore', {}))).toEqual({
+      outcome: 'applied',
+    });
+    const retargeted = {
+      ...item,
+      idempotencyKey: newId(),
+      payload: { ...item.payload, target: { unplaced: true } },
+    };
+    const result = await send(retargeted);
+    expect(result).toMatchObject({ outcome: 'dropped', reason: 'capture_already_restored' });
+    expect(result?.inboxItemId).toBeUndefined();
+    expect(await send(retargeted)).toEqual(result);
+    expect(await thingOf(item.payload.id)).toMatchObject({ place_id: shelf });
+  });
+
+  it('refuses a NUL in one operation without stopping the next operation', async () => {
+    const bad = captureOp(home.id, { unplaced: true }, { name: 'A\u0000B' });
+    const good = captureOp(home.id, { unplaced: true }, { name: 'Good capture' });
+    const results = await sent(t, louis, [bad, good]);
+    expect(results).toMatchObject([
+      { outcome: 'dropped', reason: 'invalid' },
+      { outcome: 'applied' },
+    ]);
+    expect(await thingOf(bad.payload.id)).toBeUndefined();
+    expect(await thingOf(good.payload.id)).toMatchObject({ name: 'Good capture' });
+  });
+
   it('moves the live things of a move and names the one trashed meanwhile', async () => {
     const shelf = await place(db, home, 'Shelf C');
     const kept = await createThing(t, ibrahim, home, { name: 'Glue' });

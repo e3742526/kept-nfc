@@ -142,25 +142,37 @@ extension Outbox {
         else { throw OutboxError.invalid }
         try transaction {
             for seq in seqs {
-                // Only a local schema refusal may be reopened. A server answer stays frozen.
+                // Only a locally held change may be reopened. A server answer stays frozen.
                 try sql("""
                     UPDATE sync_ops SET state = ?, result = NULL
                     WHERE context = ? AND seq = CAST(? AS INTEGER)
                       AND (state NOT IN ('applied', 'needs_review', 'dropped')
                         OR (? = 'pending' AND state = 'dropped'
                           AND CASE WHEN json_valid(result)
-                            THEN json_extract(result, '$.reason') IN ('local_invalid_request', 'local_request_too_large') ELSE 0 END))
+                            THEN json_extract(result, '$.reason') IN ('local_invalid_request', 'local_request_too_large', 'local_sync_failed') ELSE 0 END))
                     """, [next.rawValue, context, String(seq), next.rawValue])
             }
         }
     }
 
-    /// Records the server's answer for the op under this key.
+    /// Records an answer, or checkpoints a partial batch's first unanswered op.
     public func settleSyncOp(context: String, idempotencyKey: String, state: String, result: String) throws {
         guard validContext(context), validKey(idempotencyKey),
-              let answer = SyncOpState(rawValue: state), SyncOpState.answered.contains(answer),
+              let answer = SyncOpState(rawValue: state),
               !result.isEmpty, result.utf8.count <= Self.syncResultLimit
         else { throw OutboxError.invalid }
+        if answer == .pending {
+            guard let record = try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
+                  record["reason"] as? String == "local_sync_failed",
+                  let failures = record["partialFailures"] as? Int, failures > 0
+            else { throw OutboxError.invalid }
+            try sql("""
+                UPDATE sync_ops SET state = 'pending', result = ?
+                WHERE context = ? AND idempotency_key = ? AND state = 'sent'
+                """, [result, context, idempotencyKey])
+            return
+        }
+        guard SyncOpState.answered.contains(answer) else { throw OutboxError.invalid }
         try sql("""
             UPDATE sync_ops SET state = ?, result = ? WHERE context = ? AND idempotency_key = ?
             """, [answer.rawValue, result, context, idempotencyKey])

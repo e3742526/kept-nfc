@@ -118,7 +118,7 @@ describe('a 401 and the next sign-in', () => {
     await store.wipeCache();
     expect(await store.meta('lockedAt')).toEqual(expect.any(Number));
     const [notice] = await store.notices();
-    expect(await store.oversizedNoticeItem(notice?.id ?? -1)).toMatchObject(item);
+    expect(await store.recoveryNoticeItem(notice?.id ?? -1)).toMatchObject(item);
     store.db.close();
     expect(await orphans(newId(), null, idb)).toEqual([
       { userId, captures: 0, photos: 0, others: 1 },

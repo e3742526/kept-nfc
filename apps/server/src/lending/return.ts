@@ -202,10 +202,11 @@ export async function returnLoan(
       await client.query(
         `INSERT INTO public.loans (id, location_id, thing_id, direction, person_id, started_at,
                                    due_on, previous_place_id, previous_container_id, lead_days,
-                                   notes, created_by, handover_id, path_at_lend, condition_out)
+                                   notes, created_by, handover_id, path_at_lend, condition_out,
+                                   split_from_thing_id)
          SELECT $2, location_id, $3, direction, person_id, started_at, due_on, previous_place_id,
                 previous_container_id, lead_days, notes, kept.current_user_id(), handover_id,
-                path_at_lend, condition_out
+                path_at_lend, condition_out, split_from_thing_id
            FROM public.loans WHERE id = $1`,
         [id, restLoan, part.newId],
       );

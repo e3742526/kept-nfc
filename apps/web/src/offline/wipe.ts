@@ -3,7 +3,7 @@
  *
  * - **A 401** (the session ended): the cached inventory goes at once (the snapshot, thumbnails,
  *   the tray, notices, shares, and answered ops, since all of it may show other people's
- *   things). Unanswered ops, locally refused oversized changes and retained files stay locked,
+ *   things). Unanswered ops, locally held changes and retained files stay locked,
  *   with recovery notices. The database
  *   file itself is never deleted on this path. Nothing opens it until someone signs in:
  *   - the same person: the store opens as before and the engine sends the queue;
@@ -14,16 +14,16 @@
  */
 import Dexie, { type DexieOptions } from 'dexie';
 import { dbName, EXTRAS_TABLES, KeptDb, type MetaKey } from './db';
-import { LOCAL_REQUEST_TOO_LARGE, type QueueEntry, UNANSWERED } from './store';
+import { hasRecoverableChange, type QueueEntry, UNANSWERED } from './store';
 
 /** Meta the kept queue still needs after a 401: whether persistence was granted (V11). */
 const META_KEPT: readonly MetaKey[] = ['persisted'];
 
-function oversizedChange(entry: Pick<QueueEntry, 'state' | 'result' | 'noticeDismissed'>) {
+function recoverableChange(entry: Pick<QueueEntry, 'state' | 'result' | 'noticeDismissed'>) {
   return (
     entry.state === 'dropped' &&
     !entry.noticeDismissed &&
-    entry.result?.reason === LOCAL_REQUEST_TOO_LARGE
+    hasRecoverableChange(entry.result?.reason)
   );
 }
 
@@ -56,12 +56,12 @@ export async function clearCache(db: KeptDb): Promise<void> {
     for (const e of answered) {
       if (e.seq === undefined) continue;
       const hasLocalFiles = (await db.blobs.where('queueSeq').equals(e.seq).count()) > 0;
-      const result = oversizedChange(e)
+      const result = recoverableChange(e)
         ? {
             clientId: e.clientId,
             idempotencyKey: e.idempotencyKey,
             outcome: 'dropped' as const,
-            reason: LOCAL_REQUEST_TOO_LARGE,
+            reason: e.result?.reason,
           }
         : undefined;
       if (hasLocalFiles || result) {
@@ -146,7 +146,7 @@ export async function orphans(
       });
       const pending = (await db.queue.toArray()).filter(
         (entry) =>
-          UNANSWERED.has(entry.state) || oversizedChange(entry) || withFiles.has(entry.seq ?? -1),
+          UNANSWERED.has(entry.state) || recoverableChange(entry) || withFiles.has(entry.seq ?? -1),
       );
       const captures = pending.filter((entry) => entry.op === 'create_thing').length;
       out.push({ userId: id, captures, photos, others: pending.length - captures });

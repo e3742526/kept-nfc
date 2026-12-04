@@ -15,7 +15,11 @@ export interface SyncStore extends OfflineStore {
   /** Every entry, answered or not, in queue order. */
   entries(): Promise<QueueEntry[]>;
   /** One ordered snapshot of unanswered ops and keys of previously dropped parents. */
-  sendSnapshot(): Promise<{ entries: QueueEntry[]; droppedKeys: Set<string> }>;
+  sendSnapshot(): Promise<{
+    entries: QueueEntry[];
+    droppedKeys: Set<string>;
+    heldKeys: Set<string>;
+  }>;
   blobsOf(seq: number): Promise<StoredBlob[]>;
   /** The queue positions that still have a file to upload. */
   unuploadedSeqs(): Promise<Set<number>>;
@@ -30,7 +34,8 @@ export interface SyncStore extends OfflineStore {
    */
   settle(result: SyncOpResult, state?: QueueState): Promise<void>;
   addNotice(notice: Omit<SyncNotice, 'id' | 'at'>): Promise<void>;
-  oversizedNoticeItem(id: number): Promise<QueueItem | undefined>;
+  recoveryNoticeItem(id: number): Promise<QueueItem | undefined>;
+  retryHeldChange(id: number): Promise<boolean>;
   /** A recovery notice with local files or an oversized change requires explicit discard. */
   noticeFiles(id: number): Promise<LocalBlob[]>;
   dismissNotice(id: number, discardFiles?: boolean): Promise<void>;

@@ -123,6 +123,7 @@ export const DROP_REASONS = [
   'not_permitted',
   'parent_dropped',
   'idempotency_mismatch',
+  'capture_already_restored',
   'invalid',
   'location_revoked',
 ] as const;

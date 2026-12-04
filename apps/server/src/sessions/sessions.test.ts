@@ -370,6 +370,10 @@ describe('pack and move', () => {
     const a = await createThing(t, ibrahim, home, { name: 'Plates', placeId: hall });
     const b = await createThing(t, ibrahim, home, { name: 'Cups', placeId: hall });
     const c = await createThing(t, ibrahim, home, { name: 'Books', placeId: hall });
+    const alreadyPacked = await createThing(t, ibrahim, home, {
+      name: 'Bowls',
+      containerId: box1.id,
+    });
     const s = session('pack', { containerId: box1.id });
     const readAt = ago(0);
     const results = await sent(
@@ -379,6 +383,7 @@ describe('pack and move', () => {
         { thingId: a.id, readAt, action: 'move', to: { containerId: box1.id } },
         { thingId: b.id, readAt, action: 'move', to: { containerId: box1.id } },
         { thingId: c.id, readAt, action: 'move', to: { containerId: box2.id } },
+        { thingId: alreadyPacked.id, readAt, action: 'move', to: { containerId: box1.id } },
       ]),
     );
     expect(results.map((r) => r.outcome)).toEqual(['applied', 'applied']);
@@ -400,6 +405,7 @@ describe('pack and move', () => {
     const res = await undo(louis, view.undo.eventId);
     expect(res.statusCode, res.body).toBe(200);
     for (const x of [a, b, c]) expect((await thingOf(x.id))?.place_id).toBe(hall);
+    expect((await thingOf(alreadyPacked.id))?.container_id).toBe(box1.id);
   });
 
   it('moves things to a place, skipping a line that would put a box inside itself', async () => {

@@ -202,7 +202,10 @@ caller:
 
 Each op is answered `applied`, `needs_review` (it goes to the inbox) or `dropped` with one of
 `DROP_REASONS`. An unexpected error stops the batch at that op; the phone sends the rest again
-with the same keys, backing off from 5 s to 5 minutes.
+with the same keys, backing off from 5 s to 5 minutes. After three partial responses stop at the
+same change, the device keeps that change for recovery and sends the independent changes behind
+it. The sync notice offers Retry or a copy of the held change and its files. A lost response
+leaves the original requests queued with their keys.
 
 ## Conflicts
 
@@ -220,7 +223,7 @@ server, first to arrive wins. Short IDs are allocated at sync; until then the ph
 ## Sign-out and a 401
 
 An explicit sign-out deletes the whole per-user database. A 401 clears the cached inventory at
-once but keeps the person's own unanswered ops and their files, locked, until someone signs in
+once but keeps the person's own unanswered or locally held changes and their files, locked, until someone signs in
 (D210). The same person resumes the queue; anyone else is told how many captures go before they
 are discarded.
 

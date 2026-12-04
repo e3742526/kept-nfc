@@ -704,8 +704,8 @@ export type UpdateHandoverInput = {
 };
 
 /**
- * PATCH /api/v1/handovers/:id (If-Match) {dueOn?, leadDays?, notes?}: the due date and the
- * due-soon lead go to its open lines too. Audited `handover.update`, undoable.
+ * PATCH /api/v1/handovers/:id (If-Match) {dueOn?, leadDays?, notes?}: propagate changed
+ * schedule fields to open lines. Audited `handover.update`, undoable.
  */
 export async function updateHandover(
   ctx: Ctx,
@@ -752,17 +752,28 @@ export async function updateHandover(
     ],
   );
   const after = await handoverRecord(client, id);
+  const dueChanged = before.due_on !== after.due_on;
+  const leadChanged = before.lead_days !== after.lead_days;
   const { rows: open } = await client.query<{
     id: string;
     due_on: string | null;
     lead_days: number;
+    next_due_on: string | null;
+    next_lead_days: number;
   }>(
-    `UPDATE public.loans o SET due_on = $2, lead_days = $3
-       FROM public.loans was
-      WHERE o.id = was.id AND o.handover_id = $1 AND o.returned_at IS NULL
-        AND (o.due_on IS DISTINCT FROM $2::date OR o.lead_days <> $3)
-     RETURNING o.id, was.due_on::text AS due_on, was.lead_days`,
-    [id, after.due_on, after.lead_days],
+    `WITH was AS (
+       SELECT id, due_on, lead_days FROM public.loans
+        WHERE handover_id = $1 AND returned_at IS NULL
+          AND (($4 AND due_on IS DISTINCT FROM $2::date) OR ($5 AND lead_days <> $3))
+        FOR UPDATE
+     )
+     UPDATE public.loans o
+        SET due_on = CASE WHEN $4 THEN $2::date ELSE o.due_on END,
+            lead_days = CASE WHEN $5 THEN $3 ELSE o.lead_days END
+       FROM was WHERE o.id = was.id
+     RETURNING o.id, was.due_on::text AS due_on, was.lead_days,
+               o.due_on::text AS next_due_on, o.lead_days AS next_lead_days`,
+    [id, after.due_on, after.lead_days, dueChanged, leadChanged],
   );
   await audited(ctx.tx, {
     locationId: before.location_id,
@@ -775,7 +786,11 @@ export async function updateHandover(
     },
     after: {
       ...handoverImage(after),
-      lines: open.map((l) => ({ loan_id: l.id, due_on: after.due_on, lead_days: after.lead_days })),
+      lines: open.map((l) => ({
+        loan_id: l.id,
+        due_on: l.next_due_on,
+        lead_days: l.next_lead_days,
+      })),
     },
     subjects: (
       await client.query<{ thing_id: string }>(
@@ -917,15 +932,25 @@ async function undoHandoverUpdate(args: UndoArgs): Promise<void> {
     'UPDATE public.handovers SET due_on = $2, lead_days = $3, notes = $4 WHERE id = $1',
     [id, b.due_on, b.lead_days, b.notes],
   );
-  const lines =
-    (beforeOf(event.diff).lines as
-      | { loan_id: string; due_on: string | null; lead_days: number }[]
-      | null) ?? [];
+  type LineImage = { loan_id: string; due_on: string | null; lead_days: number };
+  const lines = (beforeOf(event.diff).lines as LineImage[] | null) ?? [];
+  const left = new Map(
+    ((afterOf(event.diff).lines as LineImage[] | null) ?? []).map((l) => [l.loan_id, l]),
+  );
   for (const l of lines) {
+    const after = left.get(l.loan_id);
     await client.query(
-      `UPDATE public.loans SET due_on = $2, lead_days = $3
+      `UPDATE public.loans
+          SET due_on = CASE WHEN $4 THEN $2::date ELSE due_on END,
+              lead_days = CASE WHEN $5 THEN $3 ELSE lead_days END
         WHERE id = $1 AND returned_at IS NULL`,
-      [l.loan_id, l.due_on, l.lead_days],
+      [
+        l.loan_id,
+        l.due_on,
+        l.lead_days,
+        l.due_on !== after?.due_on,
+        l.lead_days !== after?.lead_days,
+      ],
     );
   }
   await args.audit({

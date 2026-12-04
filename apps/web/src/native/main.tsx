@@ -1180,6 +1180,8 @@ export function Inventory({
           return fields.boxId && !fields.review
             ? t`The destination box is missing or in Trash. Move this capture to another box or discard it.`
             : t`Could not sync this capture automatically. Retry or review it.`;
+        case 'capture_already_restored':
+          return t`This item was already restored from the Inbox. Your pending capture is still saved on this iPhone.`;
         case 'not_permitted':
         case 'location_revoked':
           return t`You no longer have write permission in that box’s location.`;

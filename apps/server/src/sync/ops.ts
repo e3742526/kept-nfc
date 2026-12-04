@@ -118,6 +118,24 @@ export type OpsOptions = {
 /** Drops that open an inbox `sync_drop` item: the world changed under the op. */
 const INBOX_DROPS = new Set<DropReason>(['target_trashed', 'target_missing']);
 
+/** JSON strings and object keys may reach Postgres text or jsonb, which cannot store NUL. */
+function containsNul(input: unknown): boolean {
+  const pending = [input];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === 'string' && value.includes('\0')) return true;
+    if (Array.isArray(value)) {
+      for (const child of value) pending.push(child);
+    } else if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        if (key.includes('\0')) return true;
+        pending.push(child);
+      }
+    }
+  }
+  return false;
+}
+
 /** A thrown error that is a domain refusal, as the drop it means; null for anything else. */
 function refusalOf(err: unknown): DropReason | null {
   if (err instanceof ScopeError) return null;
@@ -229,7 +247,8 @@ async function applyOne(
   const base = { clientId: item.clientId, idempotencyKey: item.idempotencyKey };
   const drop = (reason: DropReason): SyncOpResult => ({ ...base, outcome: 'dropped', reason });
   // A key the ledger can't hold is answered, never recorded (there is nothing to replay).
-  if (!LEDGER_KEY.test(item.idempotencyKey)) return drop('invalid');
+  if (!LEDGER_KEY.test(item.idempotencyKey) || item.clientVersion.includes('\0'))
+    return drop('invalid');
   const usesNativeVersion = usesNativePayloadVersion(item);
   const hash = requestHash(item);
   const now = opts.now();
@@ -286,12 +305,13 @@ async function applyOne(
     if (!inOpsWindow(item.clientId, now)) return record(drop('invalid'));
     // c. The parents.
     const parents = item.dependsOn ?? [];
+    if (parents.some((key) => key.includes('\0'))) return record(drop('invalid'));
     if (parents.some((k) => droppedHere.has(k)) || (await droppedBefore(client, parents))) {
       return record(drop('parent_dropped'));
     }
     // d. The payload.
     const payload = parsedPayload(item.op, item.payloadVersion, item.payload, opts.window);
-    if (!payload) return record(drop('invalid'));
+    if (!payload || containsNul(payload)) return record(drop('invalid'));
     if (!madeIds(item.op, payload).every((id) => inOpsWindow(id, now))) {
       return record(drop('invalid'));
     }

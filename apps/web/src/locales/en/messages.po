@@ -32203,6 +32203,10 @@ msgstr "This isn't here any more, or you can't see it."
 msgid "This item is currently on loan."
 msgstr "This item is currently on loan."
 
+#: src/native/main.tsx
+msgid "This item was already restored from the Inbox. Your pending capture is still saved on this iPhone."
+msgstr "This item was already restored from the Inbox. Your pending capture is still saved on this iPhone."
+
 #: src/components/things/keys.tsx
 #: src/native/key-locks.tsx
 msgid "This key isn't linked to a lock yet."

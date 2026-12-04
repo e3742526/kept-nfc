@@ -145,6 +145,23 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertNotNil(retried[2].result)
     }
 
+    func testPartialResponseCounterSurvivesMarkingTheRetrySent() throws {
+        let (store, _) = try outbox()
+        let row = try XCTUnwrap(store.enqueueSyncOps(
+            context: context, capture: capture(), ops: [("k", "{}")]
+        ).first)
+        _ = try store.markSyncOpsSent(context: context, seqs: [row.seq])
+        let retry = #"{"outcome":"dropped","reason":"local_sync_failed","partialFailures":1}"#
+        try store.settleSyncOp(context: context, idempotencyKey: "k", state: "pending", result: retry)
+        XCTAssertEqual(try store.markSyncOpsSent(context: context, seqs: [row.seq]).first?.result, retry)
+        try store.settleSyncOp(context: context, idempotencyKey: "k", state: "dropped",
+                               result: #"{"outcome":"dropped","reason":"local_sync_failed"}"#)
+        try store.setSyncOpState(context: context, seqs: [row.seq], state: "pending")
+        let reopened = try store.syncOps(context: context).first
+        XCTAssertEqual(reopened?.state, "pending")
+        XCTAssertNil(reopened?.result)
+    }
+
     func testQueueSurvivesReopeningAndFinishingACaptureRemovesItsOps() throws {
         let (store, root) = try outbox()
         let kept = capture()

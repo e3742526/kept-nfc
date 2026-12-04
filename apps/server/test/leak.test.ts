@@ -199,6 +199,7 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   'kept.mail_locale(text)': { roles: SYS, definer: true },
   'kept.new_member_notice(uuid,uuid)': { roles: SYS, definer: true },
   'kept.prune_stale_rows()': { roles: SYS, definer: true },
+  'kept.stale_extraction_claims(integer)': { roles: SYS, definer: true },
   // Account creation, step two (0007): only ever for the scope's own user.
   'kept.ensure_account(text,text,text)': { roles: BOTH, definer: true },
   // The ownership invariant's trigger: must see every membership. Nobody calls it.

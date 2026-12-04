@@ -42,6 +42,7 @@ class FakeFolder {
   messages = new Map<number, Buffer>();
   next = 1;
   failWith: MailErrorCode | null = null;
+  disconnectAt: number | null = null;
   signIns: MailboxConfig[] = [];
   add(raw: Buffer): number {
     const uid = this.next++;
@@ -57,7 +58,10 @@ class FakeFolder {
         [...this.messages.entries()]
           .filter(([uid]) => uid > after)
           .map(([uid, raw]) => ({ uid, size: raw.length })),
-      source: async (uid) => this.messages.get(uid) ?? null,
+      source: async (uid) => {
+        if (uid === this.disconnectAt) throw new MailSourceError('failed', 'disconnected');
+        return this.messages.get(uid) ?? null;
+      },
       close: async () => {},
     };
     return session;
@@ -153,7 +157,7 @@ const messages = () =>
   own<{ uid: string; outcome: string; subject: string | null; purchase_id: string | null }>(
     db,
     `SELECT uid::text, outcome, subject, purchase_id FROM public.mailbox_messages
-      WHERE location_id = $1 ORDER BY uid`,
+      WHERE location_id = $1 ORDER BY mailbox_messages.uid`,
     [home.id],
   );
 const mailboxRow = async () =>
@@ -190,6 +194,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   box.failWith = null;
+  box.disconnectAt = null;
   await own(db, 'DELETE FROM public.mailboxes');
   // Each test signs in a few times; the per-person limit is the routes' own test's.
   await db.pools.auth.query('DELETE FROM auth.sign_in_failures WHERE key = ANY ($1)', [
@@ -368,6 +373,71 @@ describe('the mail-in job', () => {
     ]);
     const [again] = await run();
     expect(again).toMatchObject({ read: 0 });
+  });
+
+  it('retries the interrupted UID and later receipts after an IMAP disconnect', async () => {
+    ok(await connect(bruce));
+    await run();
+    const jpeg = await photo();
+    for (const subject of ['First receipt', 'Second receipt', 'Third receipt']) {
+      box.add(eml({ subject, attach: [{ name: 'r.jpg', type: 'image/jpeg', bytes: jpeg }] }));
+    }
+    box.disconnectAt = box.next - 2;
+    const interruptedUid = box.disconnectAt;
+    const [interrupted] = await run();
+    expect(interrupted).toMatchObject({ receipts: 1, error: 'failed' });
+    expect(await mailboxRow()).toMatchObject({
+      last_uid: String(interruptedUid - 1),
+      last_error: 'failed',
+    });
+    expect((await messages()).map((r) => r.outcome)).toEqual(['receipt']);
+
+    box.disconnectAt = null;
+    const [resumed] = await run();
+    expect(resumed).toMatchObject({ read: 2, receipts: 2 });
+    expect(await mailboxRow()).toMatchObject({
+      last_uid: String(interruptedUid + 1),
+      last_error: null,
+    });
+    expect((await messages()).map((r) => r.outcome)).toEqual(['receipt', 'receipt', 'receipt']);
+  });
+
+  it('reuses a receipt committed before a mailbox checkpoint failed', async () => {
+    ok(await connect(bruce));
+    await run();
+    const subject = 'Receipt with an interrupted checkpoint';
+    const jpeg = await photo();
+    const uid = box.add(
+      eml({ subject, attach: [{ name: 'r.jpg', type: 'image/jpeg', bytes: jpeg }] }),
+    );
+    await own(
+      db,
+      `CREATE FUNCTION public.test_mail_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'test checkpoint failure' USING ERRCODE = '40P01';
+      END $$;
+      CREATE TRIGGER test_mail_checkpoint BEFORE INSERT ON public.mailbox_messages
+      FOR EACH ROW EXECUTE FUNCTION public.test_mail_checkpoint()`,
+    );
+    try {
+      const [interrupted] = await run();
+      expect(interrupted).toMatchObject({ error: 'failed' });
+      expect(await mailboxRow()).toMatchObject({ last_uid: String(uid - 1) });
+    } finally {
+      await own(
+        db,
+        'DROP TRIGGER test_mail_checkpoint ON public.mailbox_messages; DROP FUNCTION public.test_mail_checkpoint()',
+      );
+    }
+    const [resumed] = await run();
+    expect(resumed).toMatchObject({ read: 1, receipts: 1 });
+    const purchases = await own<{ id: string }>(
+      db,
+      'SELECT id FROM public.purchases WHERE location_id = $1 AND notes = $2',
+      [home.id, subject],
+    );
+    expect(purchases).toHaveLength(1);
+    expect(await messages()).toMatchObject([{ uid: String(uid), purchase_id: purchases[0]?.id }]);
   });
 
   it('skips a sender the mailbox doesn’t allow', async () => {

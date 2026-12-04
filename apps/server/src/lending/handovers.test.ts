@@ -346,6 +346,38 @@ describe('returning a hand-over', () => {
     );
     expect(items).toEqual([{ kind: 'due', state: 'due' }]);
   });
+
+  it('keeps an individual due date when editing notes or only the reminder lead', async () => {
+    const drill = await createThing(t, ibrahim, home, { name: 'Drill' });
+    const { handover } = await lend(ibrahim, drill.id, {
+      person: { id: murdock },
+      dueOn: addDays(today, 7),
+    });
+    const h = handover as Json;
+    const line = lineOf(h, drill.id);
+    const dueOn = addDays(today, 30);
+    const changed = await call(t, `/api/v1/loans/${line.id}`, {
+      as: louis,
+      method: 'PATCH',
+      body: { dueOn },
+      headers: { 'if-match': String(line.rowVersion) },
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+
+    let version = h.rowVersion;
+    for (const body of [{ notes: 'Workshop loan' }, { leadDays: 3 }]) {
+      const edited = await call(t, `/api/v1/handovers/${h.id}`, {
+        as: louis,
+        method: 'PATCH',
+        body,
+        headers: { 'if-match': String(version) },
+      });
+      expect(edited.statusCode, edited.body).toBe(200);
+      const updated = edited.json() as Json;
+      expect(lineOf(updated, drill.id)).toMatchObject({ dueOn });
+      version = updated.rowVersion;
+    }
+  });
 });
 
 describe('with someone: asked first', () => {

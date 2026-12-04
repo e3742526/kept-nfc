@@ -1053,56 +1053,59 @@ async function undoBoxUnpack(args: UndoArgs): Promise<void> {
   const diff = event.diff as Diff;
   const from = diff.at?.before;
   const to = diff.at?.after;
-  if (!from || !to) throw notFound();
-  // The box must still be where the unpack put it.
-  const { rows } = await client.query<Whereabouts & { deleted: boolean }>(
-    `SELECT location_id, place_id, container_id, deleted_at IS NOT NULL AS deleted
-       FROM public.things WHERE id = $1`,
-    [containerId],
-  );
-  const now = rows[0];
-  if (
-    !now ||
-    now.deleted ||
-    now.location_id !== to.location_id ||
-    now.place_id !== to.place_id ||
-    now.container_id !== to.container_id
-  ) {
-    const by = await lastChangedBy(
-      client,
-      to.location_id,
-      { type: 'thing', id: containerId },
-      event.at,
+  // The audit omits equal values: an unpack in place only changed the box's state.
+  if (diff.at && (!from || !to)) throw notFound();
+  if (from && to) {
+    // The box must still be where the unpack put it.
+    const { rows } = await client.query<Whereabouts & { deleted: boolean }>(
+      `SELECT location_id, place_id, container_id, deleted_at IS NOT NULL AS deleted
+         FROM public.things WHERE id = $1`,
+      [containerId],
     );
-    throw undoConflict(['place'], by);
-  }
-  const ctx: Ctx = {
-    tx: args.tx,
-    client: args.client,
-    scope: args.scope,
-    requestId: args.requestId,
-    jobs: args.deps.jobs,
-    files: args.deps.files,
-  };
-  // Back where it was, through the forward move's checks; its own rows are plain (the undo's
-  // row is the box's, below).
-  await moveBackForUndo(
-    ctx,
-    containerId,
-    { locationId: from.location_id, placeId: from.place_id, containerId: from.container_id },
-    {
-      locationId: event.locationId,
-      write: async (e) => {
-        await audited(args.tx, e);
+    const now = rows[0];
+    if (
+      !now ||
+      now.deleted ||
+      now.location_id !== to.location_id ||
+      now.place_id !== to.place_id ||
+      now.container_id !== to.container_id
+    ) {
+      const by = await lastChangedBy(
+        client,
+        to.location_id,
+        { type: 'thing', id: containerId },
+        event.at,
+      );
+      throw undoConflict(['place'], by);
+    }
+    const ctx: Ctx = {
+      tx: args.tx,
+      client: args.client,
+      scope: args.scope,
+      requestId: args.requestId,
+      jobs: args.deps.jobs,
+      files: args.deps.files,
+    };
+    // Back where it was, through the forward move's checks; its own rows are plain (the undo's
+    // row is the box's, below).
+    await moveBackForUndo(
+      ctx,
+      containerId,
+      { locationId: from.location_id, placeId: from.place_id, containerId: from.container_id },
+      {
+        locationId: event.locationId,
+        write: async (e) => {
+          await audited(args.tx, e);
+        },
       },
-    },
-  );
+    );
+  }
   await restoreBox(args, containerId, was);
   await args.audit({
     action: 'move_box.unpack',
     entity: { type: 'thing', id: containerId },
-    before: { box: left, at: to },
-    after: { box: was, at: from },
+    before: { box: left, ...(to ? { at: to } : {}) },
+    after: { box: was, ...(from ? { at: from } : {}) },
     rootThingId: containerId,
     subjects: [containerId],
   });

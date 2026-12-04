@@ -396,6 +396,7 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   // Migration 0080: an archive import's target, the prune-imports doors, and the end of a
   // former admin's unfinished exports and imports.
   'kept.set_import_target(uuid,uuid)': APP_ONLY,
+  'kept.stale_extraction_claims(integer)': SYSTEM_ONLY,
   'kept.stale_import_runs(timestamp with time zone,integer)': SYSTEM_ONLY,
   'kept.clear_import_run(uuid)': SYSTEM_ONLY,
   'kept.end_portability_runs_in(uuid,uuid)': OWNER_ONLY,

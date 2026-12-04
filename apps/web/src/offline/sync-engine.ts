@@ -222,8 +222,14 @@ export class SyncEngine {
     return this.store.noticeFiles(id);
   }
 
-  oversizedNoticeItem(id: number): Promise<QueueItem | undefined> {
-    return this.store.oversizedNoticeItem(id);
+  recoveryNoticeItem(id: number): Promise<QueueItem | undefined> {
+    return this.store.recoveryNoticeItem(id);
+  }
+
+  async retryHeldChange(id: number): Promise<void> {
+    if (!(await this.store.retryHeldChange(id))) return;
+    await this.refresh();
+    this.kick();
   }
 
   async dismissNotice(id: number, discardFiles = false): Promise<void> {

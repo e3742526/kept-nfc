@@ -50,6 +50,7 @@ export const JOB_POLICIES = {
   // PDF page may take 45 s to draw before its one model call (callModel stops at 80 s), so the
   // longest honest attempt fits; a hung provider is still cut off by callModel's own timeout.
   extract: { retryLimit: 2, retryDelay: 20, retryBackoff: true, expireInSeconds: 150 },
+  'recover-extractions': SCHEDULED_CLEANUP,
   // A CSV import is resumable: a failure is shown and resumed by the person, never retried
   // behind their back; 10,000 rows take a while.
   'import-csv': { retryLimit: 0, retryDelay: 0, retryBackoff: false, expireInSeconds: 7200 },

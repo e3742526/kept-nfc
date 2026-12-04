@@ -29,7 +29,13 @@ import {
   type SendStore,
   sendQueue,
 } from '@/offline/send-queue';
-import { type QueueEntry, type QueueState, UNANSWERED } from '@/offline/store';
+import {
+  LOCAL_SYNC_FAILED,
+  type QueueEntry,
+  type QueueResult,
+  type QueueState,
+  UNANSWERED,
+} from '@/offline/store';
 import type { PlatformAdapters } from './adapters';
 import type { Connection, SyncOpRow } from './bridge';
 
@@ -40,7 +46,7 @@ function toEntry(row: SyncOpRow): QueueEntry {
     ...(JSON.parse(row.item) as QueueItem),
     seq: row.seq,
     state: row.state as QueueState,
-    ...(row.result ? { result: JSON.parse(row.result) as SyncOpResult } : {}),
+    ...(row.result ? { result: JSON.parse(row.result) as QueueResult } : {}),
   };
 }
 
@@ -74,11 +80,15 @@ export class NativeSyncQueue implements SendStore {
   }
 
   async sendSnapshot() {
-    const rows = await this.rows.list(this.connection);
+    const entries = await this.entries();
+    const dropped = entries.filter((entry) => entry.state === 'dropped');
     return {
-      entries: rows.filter((row) => UNANSWERED.has(row.state as QueueState)).map(toEntry),
-      droppedKeys: new Set(
-        rows.filter((row) => row.state === 'dropped').map((row) => row.idempotencyKey),
+      entries: entries.filter((entry) => UNANSWERED.has(entry.state)),
+      droppedKeys: new Set(dropped.map((entry) => entry.idempotencyKey)),
+      heldKeys: new Set(
+        dropped
+          .filter((entry) => entry.result?.reason === LOCAL_SYNC_FAILED)
+          .map((entry) => entry.idempotencyKey),
       ),
     };
   }
@@ -107,7 +117,7 @@ export class NativeSyncQueue implements SendStore {
     }
   }
 
-  async settle(result: SyncOpResult, state: QueueState = result.outcome): Promise<void> {
+  async settle(result: QueueResult, state: QueueState = result.outcome): Promise<void> {
     await this.rows.settle(this.connection, result.idempotencyKey, state, JSON.stringify(result));
   }
 
@@ -146,7 +156,8 @@ export class NativeSyncQueue implements SendStore {
           (entry) =>
             entry.state === 'dropped' &&
             (entry.result?.reason === LOCAL_INVALID_REQUEST ||
-              entry.result?.reason === LOCAL_REQUEST_TOO_LARGE),
+              entry.result?.reason === LOCAL_REQUEST_TOO_LARGE ||
+              entry.result?.reason === LOCAL_SYNC_FAILED),
         )
         .map((entry) => entry.seq),
       'pending',

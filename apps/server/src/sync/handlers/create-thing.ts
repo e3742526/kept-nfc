@@ -19,6 +19,27 @@ export const createThing: Handler<'create_thing'> = async (
   ctx,
   { locationId, payload, takenAt },
 ) => {
+  if (payload.reviewSuggestions && payload.mode === 'thing' && !payload.attachToThingId) {
+    // A capture restored from the inbox already owns this ID. Match the caller's original
+    // inbox entry and capture batch through RLS before reporting a duplicate.
+    await ctx.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `kept.sync_capture:${payload.id.toLowerCase()}`,
+    ]);
+    const { rowCount } = await ctx.client.query(
+      `SELECT 1 FROM public.things t
+        WHERE t.id = $1 AND t.capture_batch_id = $2
+          AND EXISTS (
+            SELECT 1 FROM public.inbox_items i
+             WHERE i.kind = 'sync_drop' AND i.resolution = 'restored'
+               AND i.created_by = kept.current_user_id()
+               AND i.payload #>> '{op,op}' = 'create_thing'
+               AND lower(i.payload #>> '{op,payload,id}') = t.id::text
+               AND lower(i.payload #>> '{op,payload,batchId}') = t.capture_batch_id::text
+          )`,
+      [payload.id, payload.batchId],
+    );
+    if (rowCount) return { outcome: 'dropped', reason: 'capture_already_restored' };
+  }
   const refs = [targetRef(payload.target as { placeId?: string; containerId?: string })].filter(
     (r) => r !== null,
   );

@@ -318,6 +318,21 @@ describe('partial lends and returns', () => {
     expect((await thingView(part.id)).derivedState).toEqual(['lent']);
   });
 
+  it('merges successive partial returns into the same original', async () => {
+    const screws = await createThing(t, ibrahim, home, { name: 'Screws', quantity: 20 });
+    const { loan } = await lend(louis, screws.id, { person: { id: murdock }, quantity: '10' });
+    const first = ok(
+      await post(louis, `/api/v1/loans/${(loan as Json).id}/return`, { quantityBack: '4' }, 1),
+    );
+    expect(first.mergedInto).toMatchObject({ id: screws.id, quantity: 14 });
+    const [event] = (await eventsOf(db, home.id, (loan as Json).id as string)).filter(
+      (e) => e.action === 'loan.return',
+    );
+    const rest = event?.diff.split_rest?.after as { loan_id: string };
+    const last = ok(await post(louis, `/api/v1/loans/${rest.loan_id}/return`, {}, 1));
+    expect(last.mergedInto).toMatchObject({ id: screws.id, quantity: 20 });
+  });
+
   it('a return after the original moved stays separate', async () => {
     const shed = await place(db, home, 'Shed');
     const porch = await place(db, home, 'Porch');

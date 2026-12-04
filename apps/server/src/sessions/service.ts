@@ -514,15 +514,16 @@ export async function finishSession(
   for (const { to, ids } of moves.values()) {
     for (let i = 0; i < ids.length; i += MOVE_CHUNK) {
       const chunk = ids.slice(i, i + MOVE_CHUNK);
-      const move = (thingIds: string[]) => () =>
-        moveThings(ctx, { thingIds, to }, null, { undoable: false }).then(() => {});
-      if (await tryApply(client, move(chunk))) {
-        moved.push(...chunk);
-        continue;
-      }
+      const move = (thingIds: string[]) => async () => {
+        const result = await moveThings(ctx, { thingIds, to }, null, {
+          undoable: false,
+          actualMoves: true,
+        });
+        moved.push(...result.moved);
+      };
+      if (await tryApply(client, move(chunk))) continue;
       for (const one of chunk) {
-        if (await tryApply(client, move([one]))) moved.push(one);
-        else skipped += 1;
+        if (!(await tryApply(client, move([one])))) skipped += 1;
       }
     }
   }
@@ -752,10 +753,11 @@ type Diff = {
   split?: { after?: { originalId: string; newId: string }[] | null };
 };
 
+const samePlacement = (a: State, b: State) =>
+  a.location_id === b.location_id && a.place_id === b.place_id && a.container_id === b.container_id;
+
 const same = (a: State, b: State) =>
-  a.location_id === b.location_id &&
-  a.place_id === b.place_id &&
-  a.container_id === b.container_id &&
+  samePlacement(a, b) &&
   a.location_uncertain === b.location_uncertain &&
   Date.parse(a.last_seen_at) === Date.parse(b.last_seen_at) &&
   (a.quantity === undefined ||
@@ -806,6 +808,8 @@ async function undoScanSession(args: UndoArgs): Promise<void> {
   for (const x of ids) {
     if (!moved.has(x)) continue;
     const back = was[x] as State;
+    // Older sessions also listed items whose placement never changed.
+    if (samePlacement(back, left[x] as State)) continue;
     await moveBackForUndo(
       ctx,
       x,

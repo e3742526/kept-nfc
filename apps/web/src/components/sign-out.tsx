@@ -9,7 +9,7 @@ import { LeaveIcon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
 import { currentOffline, wipeOffline } from '@/offline/open';
-import { LOCAL_REQUEST_TOO_LARGE } from '@/offline/store';
+import { hasRecoverableChange } from '@/offline/store';
 import { TRY } from '@/try/flag';
 
 /** Unanswered changes and refused changes whose local recovery data sign-out deletes (D36). */
@@ -24,7 +24,7 @@ async function unsyncedCount(): Promise<number> {
     return (
       pending.length +
       notices.filter(
-        (notice) => notice.hasLocalFiles || notice.result?.reason === LOCAL_REQUEST_TOO_LARGE,
+        (notice) => notice.hasLocalFiles || hasRecoverableChange(notice.result?.reason),
       ).length
     );
   } catch {
