@@ -20,7 +20,7 @@
  * lands (the labels queries are refreshed, the preview left out), so a print is one dry run when
  * the builder opens and one create.
  */
-import { DEVICE_LABEL_PREFIXES, isSheet, labelStock } from '@kept/shared';
+import { DEVICE_LABEL_PREFIXES, hasQr, isSheet, type LabelStock, labelStock } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -50,7 +50,14 @@ import { perPage } from './layout';
 import { type LabelPrefix, LabelPrefixPicker } from './prefix-picker';
 import { useQrEncoder } from './qr';
 import { blankSample, StartCellPicker } from './start-cell';
-import { rememberedStock, StockPicker, useStockText } from './stock-picker';
+import {
+  DEFAULT_STOCK,
+  QrContentPicker,
+  rememberedStock,
+  StockPicker,
+  useStockText,
+} from './stock-picker';
+import { useLabelStocks } from './stocks';
 
 /** Where the builder was opened from (the `/labels` search). */
 export type BatchSource = {
@@ -131,13 +138,16 @@ export function BatchBuilder({
   const stockText = useStockText();
   const encode = useQrEncoder();
   const { measure } = useLabelMeasure();
+  const own = useLabelStocks(location.ownerAccountId);
   const [stockKey, setStockKey] = useState(rememberedStock);
-  const stock = labelStock(stockKey);
+  // The remembered stock, unless it is a sheet template this account doesn't have (deleted, or
+  // another account's): then the default.
+  const stock = own.resolve(stockKey) ?? labelStock(DEFAULT_STOCK);
   const sheet = isSheet(stock);
   const [start, setStart] = useState(1);
   const startCell = sheet ? Math.min(start, perPage(stock)) : 1;
   const [blankCount, setBlankCount] = useState(() => {
-    const first = labelStock(rememberedStock());
+    const first = own.resolve(rememberedStock()) ?? labelStock(DEFAULT_STOCK);
     return Math.min(MAX_BLANK, source.blankCount ?? (isSheet(first) ? perPage(first) : 10));
   });
   const blank = source.kind === 'blank';
@@ -156,7 +166,7 @@ export function BatchBuilder({
     ...(source.unprinted ? { unprinted: source.unprinted } : {}),
     ...(blank ? { blankCount } : {}),
     ...(series ? { series: { prefix } } : {}),
-    stock: stockKey,
+    stock: stock.key,
     startCell,
   };
   const preview = useQuery({
@@ -284,15 +294,18 @@ export function BatchBuilder({
           </Notice>
         ) : null}
         {preview.isError ? <Notice tone="danger">{errorText(preview.error)}</Notice> : null}
-        {already ? <AlreadyOnASheet batch={already} /> : null}
+        {already ? <AlreadyOnASheet batch={already} resolve={own.resolve} /> : null}
 
         <StockPicker
-          value={stockKey}
+          value={stock.key}
+          stocks={own.stocks}
+          accountId={location.ownerAccountId}
           onChange={(key) => {
             setStockKey(key);
             setStart(1);
           }}
         />
+        {hasQr(stock) ? <QrContentPicker /> : null}
 
         {tooLong.length > 0 ? <TooLong labels={tooLong} /> : null}
         {create.isError ? (
@@ -307,7 +320,7 @@ export function BatchBuilder({
             <Button
               onPress={() => create.mutate()}
               isPending={create.isPending}
-              isDisabled={count === 0 || preview.isError || preview.isPending}
+              isDisabled={count === 0 || preview.isError || preview.isPending || own.isPending}
             >
               <PrinterIcon className="size-5" />
               {plural(count, { one: 'Print # label', other: 'Print # labels' })}
@@ -379,17 +392,20 @@ export function BatchBuilder({
 }
 
 /** A batch still waiting for "Printed OK?" holds exactly these labels: open it instead. */
-function AlreadyOnASheet({ batch }: { batch: NonNullable<LabelBatchPreview['unconfirmed']> }) {
+function AlreadyOnASheet({
+  batch,
+  resolve,
+}: {
+  batch: NonNullable<LabelBatchPreview['unconfirmed']>;
+  resolve: (key: string) => LabelStock | null;
+}) {
   const { t } = useLingui();
   const fmt = useFormat();
   const stockText = useStockText();
   const when = fmt.dateTime(batch.createdAt);
-  let stock = batch.stock;
-  try {
-    stock = stockText(labelStock(batch.stock)).title;
-  } catch {
-    // A stock this build doesn't know: its key.
-  }
+  const known = resolve(batch.stock);
+  // A stock this build or account doesn't know: its key.
+  const stock = known ? stockText(known).title : batch.stock;
   const title = t`These labels are already on a sheet that isn’t confirmed printed`;
   return (
     <section aria-label={title}>

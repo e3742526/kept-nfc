@@ -9,17 +9,26 @@ import {
   formatLocale,
   isLocale,
   LOCALES,
+  langTag,
+  legacyRegionToSend,
   localeOfTag,
+  numberLocale,
+  PLACE_TREE_BESIDE_KEY,
   PLACE_TREE_DEFAULT,
   PLACE_TREE_KEY,
   PLACE_TREE_MAX,
   PLACE_TREE_MIN,
   PLACE_TREE_WIDTH_KEY,
   parsePlaceTreeWidth,
+  REGION_KEY,
+  setLocale,
+  setPlaceTreeBeside,
   setPlaceTreeCollapsed,
   setPlaceTreeWidth,
+  setRegion,
   setThemePref,
   setWidthPref,
+  storedPlaceTreeBeside,
   storedPlaceTreeCollapsed,
   storedPlaceTreeWidth,
   storedWidthPref,
@@ -35,20 +44,32 @@ afterEach(() => {
   setThemePref('system');
   setPlaceTreeWidth(PLACE_TREE_DEFAULT);
   setPlaceTreeCollapsed(false);
+  setPlaceTreeBeside('wide');
 });
 
 describe('languages', () => {
   it('has the languages, and knows a tag by its language', () => {
-    expect(LOCALES).toEqual(['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi']);
+    expect(LOCALES).toEqual(['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi', 'zh']);
     expect(isLocale('it')).toBe(true);
     expect(isLocale('vi')).toBe(true);
     expect(isLocale('uk')).toBe(true);
     expect(isLocale('es')).toBe(true);
+    expect(isLocale('zh')).toBe(true);
     expect(isLocale('pt')).toBe(false);
     expect(localeOfTag('ar-EG')).toBe('ar');
     expect(localeOfTag('fr_CA')).toBe('fr');
     expect(localeOfTag('DE-at')).toBe('de');
     expect(localeOfTag('es-ES')).toBe('es');
+    expect(localeOfTag('zh-CN')).toBe('zh');
+    expect(localeOfTag('zh-Hans-CN')).toBe('zh');
+    expect(localeOfTag('zh')).toBe('zh');
+    expect(localeOfTag('zh_SG')).toBe('zh');
+    expect(localeOfTag('zh-Hans-HK')).toBe('zh');
+    // Traditional Chinese has no catalogue: English, not Simplified.
+    expect(localeOfTag('zh-TW')).toBeNull();
+    expect(localeOfTag('zh-HK')).toBeNull();
+    expect(localeOfTag('zh-MO')).toBeNull();
+    expect(localeOfTag('zh-Hant-TW')).toBeNull();
     expect(localeOfTag('pt-BR')).toBeNull();
   });
 
@@ -66,6 +87,7 @@ describe('languages', () => {
   it('writes Spanish numbers and dates in the browser’s region; the catalogue stays es (#474)', () => {
     vi.stubGlobal('navigator', { language: 'es-MX' });
     expect(formatLocale('es', 'western')).toBe('es-MX');
+    expect(numberLocale('es', 'western')).toBe('es-MX');
     expect(new Intl.NumberFormat(formatLocale('es', 'western')).format(1234567.5)).toBe(
       '1,234,567.5',
     );
@@ -74,7 +96,7 @@ describe('languages', () => {
     vi.stubGlobal('navigator', { language: 'es-AR-u-nu-arab' });
     expect(formatLocale('es', 'western')).toBe('es-AR');
     vi.stubGlobal('navigator', { language: 'es-ES' });
-    expect(new Intl.NumberFormat(formatLocale('es', 'western')).format(1234567.5)).toBe(
+    expect(new Intl.NumberFormat(numberLocale('es', 'western')).format(1234567.5)).toBe(
       '1.234.567,5',
     );
     vi.stubGlobal('navigator', { language: 'es' });
@@ -82,9 +104,24 @@ describe('languages', () => {
     // A browser in another language: Spain's Spanish, as before.
     vi.stubGlobal('navigator', { language: 'en-US' });
     expect(formatLocale('es', 'western')).toBe('es');
-    // Only Spanish follows the browser's region; English has its own choice.
+    // #500: every language follows its browser's region until one is chosen.
     vi.stubGlobal('navigator', { language: 'fr-CA' });
-    expect(formatLocale('fr', 'western')).toBe('fr');
+    expect(formatLocale('fr', 'western')).toBe('fr-CA');
+  });
+
+  it('sends an account only the English region picked on this device before 1.14.9 (#500)', () => {
+    setRegion(null);
+    // The browser's region is for showing only: never sent.
+    vi.stubGlobal('navigator', { language: 'en-GB' });
+    expect(legacyRegionToSend(null)).toBeNull();
+    // A `gb` picked before 1.14.9 was a choice: it moves to an account without a region, once.
+    localStorage.setItem(REGION_KEY, 'gb');
+    expect(legacyRegionToSend(null)).toBe('GB');
+    expect(legacyRegionToSend('DE')).toBeNull();
+    // A region picked signed out never goes to an account.
+    localStorage.setItem(REGION_KEY, 'DE');
+    expect(legacyRegionToSend(null)).toBeNull();
+    setRegion(null);
   });
 });
 
@@ -184,6 +221,19 @@ describe('the place tree (#427)', () => {
       getItem.mockRestore();
       setItem.mockRestore();
     }
+  });
+});
+
+describe('the place tree beside the page (#505)', () => {
+  it('stores Always beside, forgets the default, and reads anything else as the default', () => {
+    expect(storedPlaceTreeBeside()).toBe('wide');
+    setPlaceTreeBeside('always');
+    expect(localStorage.getItem(PLACE_TREE_BESIDE_KEY)).toBe('always');
+    expect(storedPlaceTreeBeside()).toBe('always');
+    setPlaceTreeBeside('wide');
+    expect(localStorage.getItem(PLACE_TREE_BESIDE_KEY)).toBeNull();
+    localStorage.setItem(PLACE_TREE_BESIDE_KEY, 'sometimes');
+    expect(storedPlaceTreeBeside()).toBe('wide');
   });
 });
 

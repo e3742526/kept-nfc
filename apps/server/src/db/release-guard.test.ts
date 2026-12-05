@@ -150,6 +150,44 @@ describe('kept migrate', () => {
     ]);
   });
 
+  it('adds the Kept 1.14.11 schema to an existing SheepKeep migration history', async () => {
+    const journal = imageJournal();
+    const firstUpstream = journal.findIndex(({ tag }) => tag === '0215_kept_1_14_11');
+    expect(firstUpstream).toBeGreaterThan(0);
+    expect(journal[firstUpstream - 1]?.tag).toBe('0214_extract_recovery');
+    const beforeUpstream = await cutJournal(journal.length - firstUpstream);
+    try {
+      expect(await runMigrations(ownerUrl, { folder: beforeUpstream })).toMatchObject({
+        applied: firstUpstream,
+      });
+      const before = await owner((c) =>
+        c.query('SELECT hash, created_at FROM kept_meta.migrations ORDER BY created_at'),
+      );
+      expect(await runMigrations(ownerUrl)).toMatchObject({
+        applied: journal.length - firstUpstream,
+      });
+      const after = await owner((c) =>
+        c.query('SELECT hash, created_at FROM kept_meta.migrations ORDER BY created_at'),
+      );
+      expect(after.rows.slice(0, firstUpstream)).toEqual(before.rows);
+      const contract = await owner((c) =>
+        c.query(`
+        SELECT to_regclass('public.label_templates')::text AS templates,
+               to_regclass('public.label_print_queue')::text AS queue,
+               to_regprocedure('kept.place_template_pictures(uuid[])')::text AS pictures
+      `),
+      );
+      expect(contract.rows[0]).toEqual({
+        templates: 'label_templates',
+        queue: 'label_print_queue',
+        pictures: 'kept.place_template_pictures(uuid[])',
+      });
+      expect(await runMigrations(ownerUrl)).toMatchObject({ applied: 0 });
+    } finally {
+      await rm(beforeUpstream, { recursive: true, force: true });
+    }
+  });
+
   it('upgrades populated places and keeps their descriptions through one release rollback', async () => {
     await runMigrations(ownerUrl, {
       folder: beforePlaceDescriptions,

@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useThings, useTypes } from '@/api/inventory/queries';
 import { thingApi } from '@/api/inventory/thing-api';
 import type { LinkKind, TypeRef } from '@/api/inventory/types';
+import { useOfferUndo } from '@/components/history/undo';
 import { LinkIcon, XIcon } from '@/components/icons';
 import { EmptyState, List, Row, Section, useErrorText } from '@/components/page';
 import { usePlaceName } from '@/components/places/labels';
@@ -29,11 +30,12 @@ export function LinksSection() {
   const { t } = useLingui();
   const kinds = useLinkKindLabels();
   const errorText = useErrorText();
+  const offerUndo = useOfferUndo();
   const [adding, setAdding] = useState(false);
   const remove = async (linkId: string) => {
     try {
-      await thingApi.removeLink(linkId);
-      toast({ title: t`Link removed`, tone: 'ok' });
+      const { auditEvents } = await thingApi.removeLink(linkId);
+      offerUndo({ title: t`Link removed` }, auditEvents);
       await refresh();
     } catch (e) {
       toast({ title: t`Couldn't remove the link`, description: errorText(e), tone: 'danger' });
@@ -99,6 +101,7 @@ function AddLinkSheet({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
   const kinds = useLinkKindLabels();
   const placeName = usePlaceName();
   const errorText = useErrorText();
+  const offerUndo = useOfferUndo();
   const things = useThings({ locationId: thing.locationId, limit: 200 });
   const typeQuery = useTypes(isOpen ? location.ownerAccountId : '');
   const types = typeQuery.data?.types ?? [];
@@ -123,8 +126,8 @@ function AddLinkSheet({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
     if (!other || !canSave) return;
     setBusy(true);
     try {
-      await thingApi.addLink(thing.id, { toThingId: other, kind });
-      toast({ title: t`Linked`, tone: 'ok' });
+      const { auditEvents } = await thingApi.addLink(thing.id, { toThingId: other, kind });
+      offerUndo({ title: t`Linked` }, auditEvents);
       await refresh();
       setOther(null);
       onClose();

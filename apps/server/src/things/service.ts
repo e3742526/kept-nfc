@@ -455,9 +455,9 @@ export async function insertThing(
                                 aliases, belongs_to_person_id, purchase_line_id, manual_url,
                                 expires_on, expiry_lead_days, custom, created_via, review_state,
                                 field_status, capture_batch_id, acquired_from, capture_review_only,
-                                last_seen_at, location_uncertain)
+                                last_seen_at, location_uncertain, size)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-             $19, $20, $21, $25, $22, $23, $24, $26, $27, coalesce($28::timestamptz, now()), $29)`,
+             $19, $20, $21, $25, $22, $23, $24, $26, $27, coalesce($28::timestamptz, now()), $29, $30)`,
     [
       id,
       locationId,
@@ -488,6 +488,7 @@ export async function insertThing(
       extras.captureReviewOnly ?? false,
       extras.observedAt ?? null,
       extras.locationUncertain ?? false,
+      body.size ? JSON.stringify(body.size) : null,
     ],
   );
   if (body.tagIds?.length) await setTags(client, locationId, id, body.tagIds);
@@ -722,6 +723,8 @@ export async function writeThingUpdate(
     if (body.rackUnits !== undefined) put('rack_units', body.rackUnits);
     if (rackAt !== undefined) put('rack_at', rackAt === null ? null : JSON.stringify(rackAt));
   }
+  // #484: its real size, as one value (an outside and an inside together).
+  if (body.size !== undefined) put('size', body.size === null ? null : JSON.stringify(body.size));
   if (extras.reviewState) put('review_state', extras.reviewState);
   if (extras.fieldStatus) put('field_status', JSON.stringify(extras.fieldStatus));
   if (sets.length > 0) {
@@ -1244,6 +1247,8 @@ export async function addLink(
     rootThingId: from.id,
     subjects: [from.id, to.id],
     requestId: ctx.requestId,
+    // #631: undoable for 7 days (things/undo.ts), at every door.
+    undoableUntil: undoableUntil(),
   });
   return linkViewOf(client, ctx.files, { id: linkId, kind: body.kind, toThingId: to.id });
 }
@@ -1262,7 +1267,13 @@ export async function removeLink(ctx: Ctx, linkId: string): Promise<void> {
   const link = rows[0];
   if (!link) throw notFound();
   await requireRole(client, link.location_id, 'things.edit');
-  await client.query('DELETE FROM public.thing_links WHERE id = $1', [linkId]);
+  // The read above took no lock (kept_app has no UPDATE on links): a removal that committed in
+  // between leaves nothing here, and this one records nothing.
+  const { rowCount: removed } = await client.query(
+    'DELETE FROM public.thing_links WHERE id = $1 RETURNING id',
+    [linkId],
+  );
+  if (!removed) throw notFound();
   await audited(tx, {
     locationId: link.location_id,
     actor: actor(scope),
@@ -1273,6 +1284,7 @@ export async function removeLink(ctx: Ctx, linkId: string): Promise<void> {
     rootThingId: link.from_thing_id,
     subjects: [link.from_thing_id, link.to_thing_id],
     requestId: ctx.requestId,
+    undoableUntil: undoableUntil(),
   });
 }
 

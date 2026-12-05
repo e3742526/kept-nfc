@@ -1,9 +1,11 @@
 /** Device display preferences and a location's languages for inventory data. */
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { signOut } from '@/api/auth';
 import { INV_IDS } from '@/api/inventory/mock/fixtures';
 import { IDS } from '@/api/mock/fixtures';
 import { paths } from '@/api/paths';
+import { legacyRegionToSend } from '@/lib/prefs';
 import { findHeading, renderApp } from '@/test/app';
 import { expectLogicalOnly } from '@/test/render';
 
@@ -35,12 +37,27 @@ describe('Settings → Me → Display', () => {
   });
 
   it('writes dates the UK way, in the chosen format, and the year on a purchase (#362)', async () => {
-    const { user, router } = await renderApp('/settings');
+    const { user, router, mock } = await renderApp('/settings');
     await findHeading('Settings');
-    const region = screen.getByRole('radiogroup', { name: 'Region' });
-    expect(within(region).getByRole('radio', { name: 'United States' })).toBeChecked();
-    await user.click(within(region).getByRole('radio', { name: 'United Kingdom' }));
-    expect(localStorage.getItem('kept.region')).toBe('gb');
+    const region = screen.getByRole('combobox', { name: 'Region' });
+    expect(region).toHaveValue('Automatic (United States)');
+    await user.click(region);
+    await user.keyboard('kingdom');
+    await user.click(await screen.findByRole('option', { name: /^United Kingdom/ }));
+    expect(region).toHaveValue('United Kingdom');
+    // Kept on the account, not on this shared device.
+    expect(localStorage.getItem('kept.region')).toBeNull();
+    // #500: on the account too, so mail and PDFs follow it.
+    await waitFor(() =>
+      expect(
+        mock.calls.some(
+          (c) =>
+            c.method === 'PATCH' &&
+            c.path === paths.me &&
+            (c.body as { region?: string }).region === 'GB',
+        ),
+      ).toBe(true),
+    );
     const format = screen.getByRole('radiogroup', { name: 'Date format' });
     expect(within(format).getByRole('radio', { name: 'Default' })).toBeChecked();
     // Each choice is today's date written that way.
@@ -95,6 +112,18 @@ describe('Settings → Me → Display', () => {
     await user.click(within(width).getByRole('radio', { name: 'Centered' }));
     expect(localStorage.getItem('kept.width')).toBeNull();
     expect(document.documentElement.dataset.width).toBe('centered');
+  });
+
+  it('keeps the place tree beside the page at any width, as a choice for this device (#505)', async () => {
+    const { user } = await renderApp('/settings');
+    await findHeading('Settings');
+    const tree = screen.getByRole('radiogroup', { name: 'Place tree' });
+    expect(within(tree).getByRole('radio', { name: 'On wide screens' })).toBeChecked();
+    await user.click(within(tree).getByRole('radio', { name: 'Always beside' }));
+    expect(localStorage.getItem('kept.placeTreeBeside')).toBe('always');
+    await user.click(within(tree).getByRole('radio', { name: 'On wide screens' }));
+    expect(localStorage.getItem('kept.placeTreeBeside')).toBeNull();
+    expectLogicalOnly();
   });
 
   it('lets lists, search, activity and trash use the width; forms keep theirs', async () => {

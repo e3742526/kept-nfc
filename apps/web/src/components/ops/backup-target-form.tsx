@@ -118,7 +118,7 @@ function targetInputOf(t: BackupTargetView): Record<string, unknown> {
 function bodyOf(d: Draft, v: BackupSettingsView): unknown {
   const locked = v.target.locked && v.target.value;
   const target = locked
-    ? targetInputOf(v.target.value as BackupTargetView)
+    ? targetInputOf(locked)
     : d.kind === 'dir'
       ? { kind: 'dir', path: d.path.trim() }
       : d.kind === 's3'
@@ -172,6 +172,8 @@ export function useBackupErrorText() {
         return t`A backup is already running. Wait for it to finish.`;
       case 'backup_not_configured':
         return t`Choose where backups go and set their password first.`;
+      case 'backup_no_owner_login':
+        return t`Backups can’t run yet: Kept’s worker has no database owner login.`;
       case 'setting_locked':
         return t`The server's environment sets that, so it can't be changed here.`;
       case 'backup_password_weak':
@@ -463,7 +465,7 @@ export function BackupForm({
     save.mutate(body);
   };
 
-  const targetLocked = view.target.locked && view.target.value !== null;
+  const targetLocked = view.target.locked;
   const keepLocked = (['daily', 'weekly', 'monthly'] as const).some((k) => view.keep[k].locked);
   const preUpgrade = f.num(BACKUP_KEEP_PRE_UPGRADE);
   const lockedVars = [
@@ -503,11 +505,13 @@ export function BackupForm({
         <h2 className="eyebrow m-0">
           <Trans>Where backups go</Trans>
         </h2>
-        {targetLocked && view.target.value ? (
+        {targetLocked ? (
           <div className="grid gap-2">
-            <Fixed label={words.kind(view.target.value.kind)}>
-              <span className="ltr">{words.where(view.target.value)}</span>
-            </Fixed>
+            {view.target.value ? (
+              <Fixed label={words.kind(view.target.value.kind)}>
+                <span className="ltr">{words.where(view.target.value)}</span>
+              </Fixed>
+            ) : null}
             <Pill icon={<LockIcon />}>
               <Trans>Managed by the server operator</Trans>
             </Pill>

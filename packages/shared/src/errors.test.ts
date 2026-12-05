@@ -95,6 +95,7 @@ describe('ErrorCode', () => {
       'homebox_unreachable',
       'backup_not_configured',
       'backup_running',
+      'backup_no_owner_login',
       'backup_target_unreachable',
       'backup_password_weak',
       'home_assistant_backups',
@@ -136,7 +137,7 @@ describe('ErrorCode', () => {
   });
 
   it('gives every operations code an English sentence', () => {
-    expect(Object.keys(OPS_ERROR_MESSAGES)).toHaveLength(10);
+    expect(Object.keys(OPS_ERROR_MESSAGES)).toHaveLength(11);
     for (const [code, message] of Object.entries(OPS_ERROR_MESSAGES)) {
       expect(isErrorCode(code)).toBe(true);
       expect(message).toMatch(/^[A-Z].+\.$/);

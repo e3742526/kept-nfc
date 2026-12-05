@@ -92,6 +92,9 @@ export const things = pgTable(
     /** Where it is mounted in a rack, `{rackId, u, face, full}`: its lowest unit counted from the
      * bottom, front or rear, full depth or half. Counts only while `place_id` is that rack. */
     rackAt: jsonb('rack_at'),
+    /** Its real size (#484, packages/shared sizes.ts): `{outside?, inside?}`, each `{w, d, h}` in
+     * whole millimetres, outside as it stands, inside when it holds things. NULL: not given. */
+    size: jsonb('size'),
     lastSeenAt: tstz('last_seen_at').notNull().defaultNow(),
     locationUncertain: boolean('location_uncertain').notNull().default(false),
     locationUncertainSince: tstz('location_uncertain_since'),
@@ -197,6 +200,7 @@ export const things = pgTable(
       sql`rack_units BETWEEN 0 AND 60 AND rack_units * 2 = trunc(rack_units * 2)`,
     ),
     check('things_rack_at_chk', sql`rack_at IS NULL OR jsonb_typeof(rack_at) = 'object'`),
+    check('things_size_chk', sql`size IS NULL OR jsonb_typeof(size) = 'object'`),
     index('things_place_idx').on(t.placeId),
     index('things_container_idx').on(t.containerId),
     index('things_type_idx').on(t.typeId),

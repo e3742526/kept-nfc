@@ -11,6 +11,7 @@ import {
   settleStoredLocale,
   showLocale,
   storedDigits,
+  storedRegion,
 } from '@/lib/prefs';
 
 /**
@@ -21,7 +22,7 @@ export async function activateLocale(locale: Locale, digits: Digits = 'eastern')
   const { messages } = await import('../locales/en/messages.po');
   i18n.loadAndActivate({
     locale,
-    locales: [formatLocale(locale, digits)],
+    locales: [formatLocale(locale, digits, storedRegion() ?? undefined)],
     messages: localiseSeparators(messages, locale),
   });
 }

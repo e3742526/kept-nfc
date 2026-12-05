@@ -6,7 +6,7 @@ import { checkRoomOpen, checkRoomPhoto } from '../condition/service.js';
 import type { Pools } from '../db/pools.js';
 import { type Tx, withSystem } from '../db/scope.js';
 import { checkVersion, pageOf } from '../http/conventions.js';
-import { AppError, forbidden, invalid, notFound } from '../http/errors.js';
+import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.js';
 import { requireCan, requireMembership } from '../locations/access.js';
 import { lockTree, requireParent } from '../places/service.js';
 import type { Gate } from '../serialize/gates.js';
@@ -123,8 +123,9 @@ async function readAttachment(
   id: string,
   lock = false,
 ): Promise<AttachmentRow> {
+  // A template's picture (#432) is changed through its template, never here.
   const { rows } = await client.query<AttachmentRow>(
-    `${ATTACHMENT_SELECT} WHERE a.id = $1${lock ? ' FOR UPDATE OF a' : ''}`,
+    `${ATTACHMENT_SELECT} WHERE a.id = $1 AND a.place_template_id IS NULL${lock ? ' FOR UPDATE OF a' : ''}`,
     [id],
   );
   const row = rows[0];
@@ -206,6 +207,15 @@ export async function createAttachment(
     if (!rowCount) throw notFound();
   }
   const columns = SUBJECT_COLUMNS.map(([c]) => c);
+  // A thing's or a place's new photo goes after its others (#503, #435): once they have been
+  // put in an order (0, 1, 2…), a default 0 would land it second, next to the cover.
+  let sort = body.sort ?? 0;
+  const owner = photoOwnerOf(subject);
+  if (body.sort === undefined && owner && body.role === 'photo') {
+    // The owner's row is locked first, as a reorder locks it, so the two can't interleave.
+    await lockOwner(client, owner);
+    sort = await nextPhotoSort(client, owner);
+  }
   const { rows } = await client.query<{ id: string }>(
     `INSERT INTO public.attachments (id, location_id, file_id, url, ${columns.join(', ')}, role,
                                      sort, name, created_by, thumbnail_selected_at)
@@ -220,7 +230,7 @@ export async function createAttachment(
       body.url ?? null,
       ...columns.map((c) => subject[c]),
       body.role,
-      body.sort ?? 0,
+      sort,
       body.name ?? null,
       coverSelectedAt,
     ],
@@ -332,17 +342,18 @@ export async function updateAttachment(
   const seen = await readAttachment(client, id);
   const me = await requireMembership(client, seen.location_id);
   requireOwnOrAny(me.role, seen, userId);
-  if (seen.thing_id && (patch.selectThumbnail || patch.photoArchived !== undefined)) {
-    // Different photo rows can change the same cover. Serialize those edits on the item
-    // before locking an attachment, in the same order as an inventory move.
-    await client.query('SELECT 1 FROM public.things WHERE id = $1 FOR NO KEY UPDATE', [
-      seen.thing_id,
-    ]);
-  }
+  // A thing's photo is changed with the thing locked first, as a reorder locks it (D393): the
+  // two take their locks in one order, the thing then the photo, so they can't deadlock.
+  if (seen.thing_id) await lockThingRow(client, seen.thing_id);
   // Then locked (a FOR UPDATE a viewer's policies would answer as a 404, hence the read above)
   // while it is checked and changed: two PATCHes from one version can't both pass the If-Match
   // check and the second overwrite the first (security review #13).
   const before = await readAttachment(client, id, true);
+  // The thing locked is the one the photo was on at the read above. Moved to another (or onto a
+  // thing) while this waited for that lock, it is refused: the lock would be on the wrong thing.
+  if (before.thing_id !== seen.thing_id) {
+    throw conflict('This photo moved to another thing; reload to see where it is.');
+  }
   if (before.condition_room_id) await checkRoomOpen(client, before.condition_room_id);
   if (before.location_photo_taken_at && patch.role && patch.role !== before.role) {
     throw invalid('A location photo cannot change its attachment role.');
@@ -442,6 +453,8 @@ export async function deleteAttachment(
   }
   await refuseHiddenMoneyRole(gateOf, row.location_id, row.role);
   if (row.condition_room_id) await checkRoomOpen(client, row.condition_room_id);
+  // The thing first, as a reorder locks it (D393): removing its cover changes the thing's row.
+  if (row.thing_id) await lockThingRow(client, row.thing_id);
   const { rowCount } = await client.query('DELETE FROM public.attachments WHERE id = $1', [id]);
   if (!rowCount) throw notFound();
   await audited(tx, {
@@ -455,6 +468,163 @@ export async function deleteAttachment(
     rootThingId: row.thing_id,
     requestId,
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// A thing's or a place's photo order (#503, #435):
+// PUT /api/v1/{things|places}/:id/photo-order {order, expected?}
+// ---------------------------------------------------------------------------------------------
+
+/** Whose photos are ordered: a thing (D393) or a place (#435). The cover is the first photo. */
+export type PhotoOwner = { kind: 'thing' | 'place'; id: string };
+
+/** Each owner's table, its attachments' column and its audit action. */
+const PHOTO_OWNERS = {
+  thing: { table: 'public.things', column: 'thing_id', action: 'thing.photo_order' },
+  place: { table: 'public.places', column: 'place_id', action: 'place.photo_order' },
+} as const;
+
+/** The owner a photo attachment's subject names, if it is one whose photos have an order. */
+function photoOwnerOf(s: SubjectColumns): PhotoOwner | null {
+  if (s.thing_id) return { kind: 'thing', id: s.thing_id };
+  if (s.place_id) return { kind: 'place', id: s.place_id };
+  return null;
+}
+
+/**
+ * Locks a thing's or a place's row (FOR NO KEY UPDATE) while its photos are reordered or one is
+ * added: a reorder and an upload, or two reorders, take turns, so neither numbers the photos from
+ * a list the other is changing. 404 for one in the Trash, as adding a photo to one is.
+ */
+export async function lockOwner(client: pg.ClientBase, owner: PhotoOwner): Promise<void> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM ${PHOTO_OWNERS[owner.kind].table}
+      WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`,
+    [owner.id],
+  );
+  if (!rowCount) throw notFound();
+}
+
+/**
+ * Locks a thing's row (FOR NO KEY UPDATE) before one of its photos is changed or removed, the
+ * lock a reorder takes first. A thing in the Trash is locked too: its photos can still go. A
+ * place's photo needs none: a place has no cover column for a change to write (places/cover-sql.ts).
+ */
+export async function lockThingRow(client: pg.ClientBase, thingId: string): Promise<void> {
+  await client.query('SELECT 1 FROM public.things WHERE id = $1 FOR NO KEY UPDATE', [thingId]);
+}
+
+/**
+ * Locks a place's row (FOR NO KEY UPDATE) before photos are numbered onto it outside the photo
+ * routes (a capture's attachFiles), the lock a place's reorder takes first (D396). No trash check,
+ * as lockThingRow.
+ */
+export async function lockPlaceRow(client: pg.ClientBase, placeId: string): Promise<void> {
+  await client.query('SELECT 1 FROM public.places WHERE id = $1 FOR NO KEY UPDATE', [placeId]);
+}
+
+/** The sort the owner's next photo takes: after every photo it has (the owner locked first). */
+async function nextPhotoSort(client: pg.ClientBase, owner: PhotoOwner): Promise<number> {
+  const { rows } = await client.query<{ next: number }>(
+    `SELECT coalesce(max(sort) + 1, 0)::int AS next FROM public.attachments
+      WHERE ${PHOTO_OWNERS[owner.kind].column} = $1 AND role = 'photo'`,
+    [owner.id],
+  );
+  return rows[0]?.next ?? 0;
+}
+
+/**
+ * The photos `order` names go first, in that order, and the owner's other photos after them, as
+ * they were; the first is the cover (a thing's cover cache, 0147, follows `sort`; a place's cover
+ * is read the same way, places/cover-sql.ts). "Make cover" is this with one photo. The photos are
+ * numbered 0, 1, 2… and only the rows whose `sort` changes are written. D393 (a thing) and D396
+ * (a place): the order and the cover are the owner's, not each photo's, so they go with
+ * `things.edit` (a member reorders photos someone else added; places are edited with it too),
+ * while changing or removing one photo stays `attachments.delete-own`/`-any`. The owner's row is
+ * locked before its photos are read, so a concurrent reorder or upload waits. A photo that isn't
+ * the owner's (any more), or an `expected` order (the one the caller saw, the first photos up to
+ * all of them) that no longer starts the order, is a 409: the page reloads. The photos after it
+ * keep their order, so an owner with more photos than its page shows still reorders the ones it
+ * shows. Audited once on the owner, `thing.photo_order` or `place.photo_order`, with the order
+ * before and after; not undoable (putting them back is the undo), like `place.reorder`. Closed to
+ * personal tokens and the MCP tools (tokens/access.ts lists it nowhere; the app does it).
+ */
+export async function reorderPhotos(
+  tx: Tx,
+  client: pg.ClientBase,
+  userId: string,
+  owner: PhotoOwner,
+  body: { order: readonly string[]; expected?: readonly string[] | undefined },
+  requestId: string,
+): Promise<{ order: string[] }> {
+  const o = PHOTO_OWNERS[owner.kind];
+  const { rows: found } = await client.query<{ location_id: string }>(
+    `SELECT location_id FROM ${o.table} WHERE id = $1 AND deleted_at IS NULL`,
+    [owner.id],
+  );
+  const locationId = found[0]?.location_id;
+  if (!locationId) throw notFound();
+  const me = await requireMembership(client, locationId);
+  requireCan(me.role, 'things.edit', 'Viewers can look at photos but not change their order.');
+  await lockOwner(client, owner);
+  const { rows } = await client.query<{ id: string; sort: number; in_review: boolean }>(
+    `SELECT id, sort, in_review FROM public.attachments
+      WHERE ${o.column} = $1 AND role = 'photo'
+        AND photo_archived_at IS NULL AND location_photo_taken_at IS NULL
+      ORDER BY sort, created_at, id`,
+    [owner.id],
+  );
+  const before = rows.map((r) => r.id);
+  const wanted = body.order.map((id) => id.toLowerCase());
+  const seen = body.expected?.map((id) => id.toLowerCase());
+  // `expected` covers the start of the order: a page shows its first 50 photos, and a photo added
+  // since goes after them. Those must still be where the caller saw them.
+  const stale =
+    wanted.some((id) => !before.includes(id)) ||
+    (seen !== undefined && (seen.length > before.length || seen.some((id, n) => id !== before[n])));
+  if (stale) {
+    throw conflict(`A photo here changed since; reload the ${owner.kind} and try again.`);
+  }
+  const after = [...wanted, ...before.filter((id) => !wanted.includes(id))];
+  // A room photo still under review is never a cover (0147): it can't become the first photo.
+  // One already first (a fresh room capture's, numbered 0, 1, 2…) doesn't stop the others moving.
+  // Closing its Room card with "Keep as cover" takes it out of review first (room/review.ts).
+  if (after[0] !== before[0] && rows.find((r) => r.id === after[0])?.in_review) {
+    throw conflict(
+      'A room photo still under review can’t be the cover; close its Room card first.',
+    );
+  }
+  const sortOf = new Map(rows.map((r) => [r.id, r.sort]));
+  const changed = after.flatMap((id, n) => (sortOf.get(id) === n ? [] : [{ id, n }]));
+  if (changed.length > 0) {
+    await client.query(
+      `UPDATE public.attachments a SET sort = x.n
+         FROM unnest($1::uuid[], $2::int[]) AS x(id, n)
+        WHERE a.id = x.id`,
+      [changed.map((x) => x.id), changed.map((x) => x.n)],
+    );
+  }
+  if (after[0] && after[0] !== before[0]) {
+    // Choosing a new first photo replaces a previous explicit cover selection.
+    await client.query(
+      `UPDATE public.attachments SET thumbnail_selected_at = NULL
+        WHERE id = ANY($1::uuid[]) AND thumbnail_selected_at IS NOT NULL`,
+      [after],
+    );
+  }
+  if (after.some((id, n) => id !== before[n])) {
+    await audited(tx, {
+      locationId,
+      actor: { type: 'user', id: userId },
+      action: o.action,
+      entity: { type: owner.kind, id: owner.id },
+      before: { order: before },
+      after: { order: after },
+      ...(owner.kind === 'thing' ? { subjects: [owner.id], rootThingId: owner.id } : {}),
+      requestId,
+    });
+  }
+  return { order: after };
 }
 
 // ---------------------------------------------------------------------------------------------

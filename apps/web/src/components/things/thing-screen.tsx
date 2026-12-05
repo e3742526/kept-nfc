@@ -12,7 +12,7 @@
 import type { ModuleId, PlacementHistory } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import { useClaims, useThingLoans } from '@/api/household/queries';
 import { inventoryPaths } from '@/api/inventory/paths';
@@ -23,6 +23,7 @@ import { useMe, useRecordLocation } from '@/api/queries';
 import { HistoryTimeline } from '@/components/history/timeline';
 import { ChevronStartIcon, LinkIcon, PencilIcon } from '@/components/icons';
 import { ErrorState, LinkButton, LoadingRows, Page, Pill } from '@/components/page';
+import { usePlaceTreeBeside } from '@/components/page-aside';
 import { usePlaceTree } from '@/components/places/api';
 import { PlacesPanel, PlaceTree } from '@/components/places/tree';
 import { ShareLinkSheet } from '@/components/sharelinks/share-sheet';
@@ -44,11 +45,11 @@ import { hashHref } from '@/lib/base-path';
 import { isolate } from '@/lib/bidi';
 import { useFormat } from '@/lib/format';
 import { useLocationName } from '@/lib/labels';
-import { DOCKED, useMediaQuery } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { ActionMenu, type SheetName, useCopyLink, useRunAction } from './action-menu';
 import { ContentsSection } from './contents';
 import { makeCtx, ThingProvider, useThingCtx } from './context';
+import { ThingDropZone } from './drop-files';
 import { useThingEditor } from './edit-form';
 import { ThingHeader } from './header';
 import {
@@ -70,6 +71,8 @@ import { Overview } from './overview';
 import { PaperworkSection } from './paperwork';
 import { RetypeSheet } from './retype-sheet';
 import { SplitSheet } from './split-sheet';
+import { ThingStepper } from './stepper';
+import { useStepKeys, useThingSteps } from './steps';
 import { TrashContentsSheet } from './trash';
 import { WhereToLook } from './where-to-look';
 
@@ -144,10 +147,13 @@ export function ThingScreen({
   id,
   tab,
   sheet,
+  edit = false,
 }: {
   id: string;
   tab: ThingTab | undefined;
   sheet: SheetName | undefined;
+  /** Open with the edit form (`?edit=true`: the last thing's "Save and next", #550). */
+  edit?: boolean;
 }) {
   const { t } = useLingui();
   const thing = useThing(id);
@@ -178,7 +184,7 @@ export function ThingScreen({
     );
   return (
     <ThingProvider value={ctx}>
-      <Loaded tab={tab} sheet={sheet} />
+      <Loaded tab={tab} sheet={sheet} edit={edit} />
     </ThingProvider>
   );
 }
@@ -203,13 +209,41 @@ function tabsFor(thing: ThingView, moduleOn: (m: ModuleId) => boolean): ThingTab
   });
 }
 
-function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | undefined }) {
+function Loaded({
+  tab,
+  sheet,
+  edit,
+}: {
+  tab: ThingTab | undefined;
+  sheet: SheetName | undefined;
+  edit: boolean;
+}) {
   const { thing, location, can, moduleOn } = useThingCtx();
   const { t } = useLingui();
   const fmt = useFormat();
   const navigate = useNavigate();
   const wide = useWide();
-  const editor = useThingEditor();
+  const session = useThingEditor();
+  // #550: the things of the same place or container, for Previous and Next.
+  const steps = useThingSteps(thing);
+  const stepTo = (to: 'previous' | 'next', opts: { edit?: boolean } = {}) => {
+    const target = to === 'previous' ? steps?.previous : steps?.next;
+    if (!target) return;
+    void navigate({
+      to: '/t/$id',
+      params: { id: target.address },
+      // The open tab stays open; the list keys of a box's contents don't carry over.
+      search: { ...(tab ? { tab } : {}), ...(opts.edit ? { edit: true } : {}) } as never,
+    });
+  };
+  const editor = {
+    ...session,
+    saveAndNext:
+      steps?.next && can('things.edit')
+        ? () => void session.save(() => stepTo('next', { edit: true }))
+        : null,
+  };
+  useStepKeys(stepTo, !!steps && session.session === null);
   const copyLink = useCopyLink();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -233,7 +267,10 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
   const viewer = !can('things.edit') && !can('things.mark-seen');
 
   const setSearch = useCallback(
-    (patch: { tab?: ThingTab | undefined; sheet?: SheetName | undefined }, replace = false) =>
+    (
+      patch: { tab?: ThingTab | undefined; sheet?: SheetName | undefined; edit?: undefined },
+      replace = false,
+    ) =>
       void navigate({
         to: '.',
         search: ((prev: Record<string, unknown>) => {
@@ -253,10 +290,18 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
     if (wide && current !== editTab) setSearch({ tab: editTab });
     editor.start();
   };
+  // Arrived from the last thing's "Save and next": open the form here, once.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!edit || opened.current) return;
+    opened.current = true;
+    if (can('things.edit')) editor.start();
+    setSearch({ edit: undefined, ...(wide && current !== editTab ? { tab: editTab } : {}) }, true);
+  });
   const goVehicleTab = useCallback(
     (x: ThingTab) => {
       if (wide) setSearch({ tab: x });
-      else document.getElementById(`thing-${x}`)?.scrollIntoView({ block: 'start' });
+      else document.getElementById(`thing-${x}`)?.scrollIntoView?.({ block: 'start' });
     },
     [wide, setSearch],
   );
@@ -270,8 +315,8 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
     paperwork: moduleOn('warranties') ? t`Paperwork and warranties` : t`Paperwork`,
     value: t`Value`,
     meters: t`Meters`,
-    loans: thing.loanLine ? t`Loans · ${fmt.num(1)} open` : t`Loans`,
-    claims: openClaims ? t`Claims · ${fmt.num(openClaims)}` : t`Claims`,
+    loans: thing.loanLine ? t`Loans, ${fmt.num(1)} open` : t`Loans`,
+    claims: openClaims ? t`Claims, ${fmt.num(openClaims)}` : t`Claims`,
     links: t`Links`,
     schedules: t`Schedules`,
     history: t`History`,
@@ -350,8 +395,9 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
   const locationName = useLocationName();
   const backName = parent ? parent.name : locationName(location);
   const tree = usePlaceTree(location.id);
-  // 1.1: from 1280 px the location's places stay open beside the page, the nearest place marked.
-  const placesPanel = useMediaQuery(DOCKED);
+  // 1.1: from 1280 px the location's places stay open beside the page, the nearest place marked;
+  // narrower too, when the person chose Always beside (#505, usePlaceTreeBeside).
+  const placesPanel = usePlaceTreeBeside();
   const placeAt = [...thing.path].reverse().find((p) => p.kind === 'place');
   // A box's own page marks the box in the tree; any other thing marks its nearest place.
   const boxes = tree.data?.boxes ?? [];
@@ -416,11 +462,18 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
         />
         {/* At every width: on a phone the header's back arrow is icon-only, and this says where
             it goes (the maintainer couldn't tell how to get back to a thing's place). */}
-        <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <LinkButton size="small" variant="ghost" data-tour="thing-where" {...back}>
             <ChevronStartIcon className="size-4" />
             <Trans>Back to {isolate(backName)}</Trans>
           </LinkButton>
+          {steps ? (
+            <ThingStepper
+              steps={steps}
+              onStep={(to) => stepTo(to)}
+              isDisabled={editor.session !== null}
+            />
+          ) : null}
         </div>
         {tree.data?.places ? (
           !placesPanel ? (
@@ -510,6 +563,8 @@ function Loaded({ tab, sheet }: { tab: ThingTab | undefined; sheet: SheetName | 
             <ReturnSheet loan={openLoan} isOpen={sheet === 'return'} onClose={closeSheet} />
           </>
         ) : null}
+        {/* #504: photos and files dropped anywhere on the page, for whoever can add them. */}
+        {can('attachments.add') ? <ThingDropZone /> : null}
         {can('labels.use') ? <LabelSheet isOpen={sheet === 'label'} onClose={closeSheet} /> : null}
         {can('registries-types.manage') ? (
           <SaveAsTemplateSheet
