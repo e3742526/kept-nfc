@@ -345,12 +345,6 @@ export function HomeDashboard({
       </div>
       {cameraError && <p role="alert">{cameraError}</p>}
       <div className="kept-shortcuts">
-        <Button variant="ghost" className="kept-shortcut" isDisabled={!ready} onPress={onMissing}>
-          <span className="kept-shortcut-well" aria-hidden>
-            <MapPinOff size={18} />
-          </span>
-          <Trans>Missing items</Trans>
-        </Button>
         <Button
           variant="ghost"
           className="kept-shortcut"
@@ -383,6 +377,12 @@ export function HomeDashboard({
             <CircleQuestionMark size={18} />
           </span>
           <Trans>Lost and Found</Trans>
+        </Button>
+        <Button variant="ghost" className="kept-shortcut" isDisabled={!ready} onPress={onMissing}>
+          <span className="kept-shortcut-well" aria-hidden>
+            <MapPinOff size={18} />
+          </span>
+          <Trans>Missing items</Trans>
         </Button>
       </div>
       {drafts > 0 && (

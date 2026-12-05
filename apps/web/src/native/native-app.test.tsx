@@ -3893,7 +3893,11 @@ describe('KeptPhone mobile workflows', () => {
       file: env.events.openedRemote[0]?.file,
     });
     expect(env.events.openedRemote[1]?.variant).toBeUndefined();
-    expect(screen.getByText('This place is empty.')).toBeVisible();
+    expect(
+      await within(screen.getByRole('region', { name: 'All items' })).findByText(
+        'No matching items',
+      ),
+    ).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'QR and NFC label' }));
     await user.click(await screen.findByRole('button', { name: /Label size/ }));
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
@@ -6088,6 +6092,11 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.getByRole('button', { name: '2 Items' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '1 Places' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '0 Unplaced' })).toBeInTheDocument();
+    const lostAndFound = screen.getByRole('button', { name: 'Lost and Found' });
+    const missingItems = screen.getByRole('button', { name: 'Missing items' });
+    expect(
+      lostAndFound.compareDocumentPosition(missingItems) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // Find shows only when a target is saved; Assistant is the header button, not a tab.
     expect(screen.queryByRole('button', { name: /Continue finding/ })).not.toBeInTheDocument();
     expect(
@@ -6147,7 +6156,9 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(garage);
     const winter = await screen.findByRole('button', { name: /^Winter Box/ });
     act(() => winter.click());
-    expect(screen.getByText('Home › Garage › Winter Box')).toBeVisible();
+    const header = screen.getByRole('heading', { name: 'Winter Box' }).closest('header');
+    if (!header) throw new Error('Expected the Winter Box header');
+    expect(within(header).getByText('Home › Garage › Winter Box')).toBeVisible();
     expect(await screen.findByRole('button', { name: /^HDMI cable/ })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Pin Winter Box' }));
     await waitFor(() =>
@@ -6180,70 +6191,156 @@ describe('KeptPhone mobile workflows', () => {
     expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument();
   });
 
-  it('carries a scoped search everywhere and restores the filtered Browse results on Back', async () => {
-    const origin = 'https://kept.example.com';
-    const connection = {
-      id: `${origin}|ibrahim|epoch-1`,
-      origin,
-      account: 'ibrahim',
-      epoch: 'epoch-1',
-    };
-    const env = createFakeEnvironment({ initialConnection: connection });
-    const snapshot = await loadInventory(connection, env.adapters);
-    const garage = snapshot.places.find(({ name }) => name === 'Garage');
-    const bin = snapshot.things.find(({ id }) => id === env.boxId);
-    if (!garage || !bin) throw new Error('Expected a place and bin');
-    const kitchen = { ...garage, id: 'kitchen', name: 'Kitchen' };
-    const spoon = {
-      ...bin,
-      id: 'spoon',
-      name: 'Measuring spoon',
-      placeId: kitchen.id,
-      isContainer: false,
-      tagIds: ['utensils'],
-    };
-    await env.adapters.outbox.saveCache(
-      connection,
-      JSON.stringify({
-        ...snapshot,
-        places: [...snapshot.places, kitchen],
-        things: [...snapshot.things, spoon],
-        tags: [{ id: 'utensils', accountId: 'acc-1', name: 'Utensils', colour: null }],
-      }),
-    );
-    env.setOnline(false);
-    const user = userEvent.setup();
-    env.renderApp();
-    const tab = within(await screen.findByRole('navigation')).getByRole('button', {
-      name: 'Browse',
-    });
-    await waitFor(() => expect(tab).toBeEnabled());
-    await user.click(tab);
-    await user.click(await screen.findByRole('button', { name: /^Garage/ }));
-    const local = screen.getByRole('textbox', { name: 'Search in Garage' });
-    await user.type(local, 'spoon');
-    expect(await screen.findByText('No matching items')).toBeVisible();
+  it.each(['online', 'offline'] as const)(
+    'shows all items in a Browse place subtree and narrows it as you drill down while %s',
+    async (network) => {
+      const connection = {
+        id: 'https://kept.example.com|ibrahim|epoch-1',
+        origin: 'https://kept.example.com',
+        account: 'ibrahim',
+        epoch: 'epoch-1',
+      };
+      const env = createFakeEnvironment({ initialConnection: connection });
+      const garage = env.rooms[0];
+      const bin = env.serverThings.get(env.boxId);
+      if (!garage || !bin) throw new Error('Expected Garage and a container');
+      const overhead = { ...garage, id: 'overhead', parentId: garage.id, name: 'Garage Overhead' };
+      const shelf = { ...garage, id: 'shelf', parentId: overhead.id, name: 'Upper shelf' };
+      const single = {
+        ...garage,
+        id: 'single',
+        parentId: garage.id,
+        name: 'Garage Single Section',
+      };
+      const kitchen = { ...garage, id: 'kitchen', name: 'Kitchen' };
+      env.rooms.push(overhead, shelf, single, kitchen);
+      const item = (id: string, name: string, places: typeof env.rooms, container?: string) => ({
+        ...bin,
+        id,
+        name,
+        shortCode: null,
+        isContainer: false,
+        placeId: container ? null : places.at(-1)?.id,
+        containerId: container ?? null,
+        path: [
+          ...places.map(({ id, name }) => ({ id, name })),
+          ...(container ? [{ id: container, name: 'Winter Box' }] : []),
+        ],
+      });
+      const clamp = item('clamp', 'Bar clamp', [garage]);
+      const ladder = item('ladder', 'Folding ladder', [garage, overhead, shelf]);
+      const gloves = item('gloves', 'Work gloves', [garage, single]);
+      const cable = item('cable', 'HDMI cable', [garage], env.boxId);
+      const spoon = item('spoon', 'Measuring spoon', [kitchen]);
+      const items = [clamp, ladder, gloves, cable, spoon];
+      if (network === 'offline') {
+        for (const item of items) env.serverThings.set(item.id, item);
+        const snapshot = await loadInventory(connection, env.adapters);
+        await env.adapters.outbox.saveCache(connection, JSON.stringify(snapshot));
+        env.setOnline(false);
+      }
+      const request = env.adapters.transport.request;
+      env.adapters.transport.request = async <T,>(
+        conn: Connection,
+        path: string,
+        options?: NativeRequestOptions,
+      ) => {
+        const url = new URL(path, conn.origin);
+        const room = url.searchParams.get('roomId');
+        const box = url.searchParams.get('binId');
+        if (url.pathname === inventoryPaths.things && (room || box)) {
+          expect(url.searchParams.get('nested')).toBe('1');
+          expect(url.searchParams.get('locationId')).toBe(garage.locationId);
+          const search = url.searchParams.get('q')?.toLowerCase() ?? '';
+          const matches = [bin, ...items].filter(
+            (row) =>
+              (row.path as { id: string }[]).some(({ id }) => id === (room ?? box)) &&
+              String(row.name).toLowerCase().includes(search),
+          );
+          if (room === garage.id && !search) {
+            return {
+              items: url.searchParams.has('cursor') ? matches.slice(3) : matches.slice(0, 3),
+              next_cursor: url.searchParams.has('cursor') ? null : 'next-page',
+              total: matches.length,
+            } as T;
+          }
+          return { items: matches, next_cursor: null, total: matches.length } as T;
+        }
+        const place = env.rooms.find(({ id }) => url.pathname === inventoryPaths.placeContents(id));
+        if (place) {
+          return {
+            places: env.rooms.filter(({ parentId }) => parentId === place.id),
+            things: {
+              items: [bin, ...items].filter(({ placeId }) => placeId === place.id),
+              next_cursor: null,
+            },
+          } as T;
+        }
+        return request<T>(conn, path, options);
+      };
+      env.adapters.visualSearch = {
+        status: vi.fn(),
+        upload: vi.fn(),
+        search: vi.fn(),
+        cancel: vi.fn(),
+        thumbnail: vi.fn(),
+      };
 
-    await user.click(screen.getByRole('button', { name: 'Search everywhere' }));
-    const global = await screen.findByRole('textbox', { name: 'Search' });
-    expect(global).toHaveValue('spoon');
-    await user.click(screen.getByRole('button', { name: 'Filters' }));
-    await user.click(screen.getByRole('button', { name: /Categories$/ }));
-    await user.click(screen.getByRole('option', { name: 'Utensils' }));
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Filters' }));
-    const result = await screen.findByRole('button', { name: /^Measuring spoon/ });
-    expect(result).toHaveTextContent('Home › Kitchen');
-    await user.click(result);
-    expect(await screen.findByRole('heading', { name: 'Measuring spoon' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(result).toHaveFocus();
-    expect(global).toHaveValue('spoon');
-    await user.click(screen.getByRole('button', { name: 'Remove filter: Utensils' }));
-    expect(screen.queryByRole('group', { name: 'Applied filters' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(local).toHaveValue('spoon');
-  });
+      const user = userEvent.setup();
+      env.renderApp();
+      const nav = await screen.findByRole('navigation', { name: 'Main' });
+      const browse = within(nav).getByRole('button', { name: 'Browse' });
+      await waitFor(() => expect(browse).toBeEnabled());
+      await user.click(browse);
+      await user.click(await screen.findByRole('button', { name: /^Garage/ }));
+      const local = await screen.findByRole('textbox', { name: 'Search in Garage' });
+      expect(screen.queryByRole('button', { name: 'Search everywhere' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Photo search/ })).not.toBeInTheDocument();
+      expect(browse).toHaveAttribute('aria-current', 'page');
+      const allItems = screen.getByRole('region', { name: 'All items' });
+      const child = screen.getByRole('button', { name: 'Garage Overhead' });
+      expect(
+        child.compareDocumentPosition(allItems) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        await within(allItems).findByRole('button', { name: /^Folding ladder/ }),
+      ).toHaveTextContent('Garage Overhead › Upper shelf');
+      if (network === 'online') {
+        const history = await screen.findByRole('button', { name: 'View history' });
+        expect(
+          history.compareDocumentPosition(allItems) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        await user.click(within(allItems).getByRole('button', { name: 'Load more' }));
+      }
+      expect(await within(allItems).findByRole('button', { name: /^Work gloves/ })).toBeVisible();
+      expect(within(allItems).getByRole('button', { name: /^Bar clamp/ })).toBeVisible();
+      expect(within(allItems).getByRole('button', { name: /^HDMI cable/ })).toBeVisible();
+      expect(
+        within(allItems).queryByRole('button', { name: /^Winter Box/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(allItems).queryByRole('button', { name: /^Measuring spoon/ }),
+      ).not.toBeInTheDocument();
+
+      await user.click(child);
+      const overheadItems = screen.getByRole('region', { name: 'All items' });
+      expect(
+        await within(overheadItems).findByRole('button', { name: /^Folding ladder/ }),
+      ).toBeVisible();
+      expect(
+        within(overheadItems).queryByRole('button', { name: /^Work gloves/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(overheadItems).queryByRole('button', { name: /^Bar clamp/ }),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(child).toHaveFocus();
+      await user.type(local, 'spoon');
+      expect(await within(allItems).findByText('No matching items')).toBeVisible();
+      await user.click(within(nav).getByRole('button', { name: 'Home' }));
+      expect(await screen.findByRole('searchbox', { name: 'Search inventory' })).toBeVisible();
+    },
+  );
 
   it('saves, opens and edits personal Browse views with the current results and row version', async () => {
     const origin = 'https://kept.example.com';

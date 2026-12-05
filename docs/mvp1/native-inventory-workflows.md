@@ -26,6 +26,8 @@ When a lookup changes who pays, the turn keeps the requested model if the new pa
 
 Open **Places** from Home to browse by inventory location. Expand a room, spot or box to see what is inside. The search matches names, breadcrumbs and descriptions. Direct counts show items immediately inside the record. All-level counts include items under its descendants.
 
+From the **Browse** tab, open a place or container and scroll to **All items** to see items stored there and inside its sub-locations and containers. Open a child to narrow the list to that branch. **Search in** filters the current branch, and the bottom tab bar keeps **Home** within reach.
+
 Use **Create place** at the top of a location or **Add sub-location** on a place. Only the name is required. Top-level places default to Room and children default to Spot. **Move** changes the parent within the same inventory location. Trash offers to move the contents or trash them with the place.
 
 **Add here** starts a capture with the current place selected. The destination picker drills down one level at a time and keeps the selected path visible. You can stop at a room, a shelf or a box wherever the operation permits it. The picker remembers successful destinations for the connected account. Use Unplaced for items that belong to the inventory location without a more specific place.

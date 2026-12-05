@@ -310,6 +310,7 @@ export function RecordScreen({
   visible = true,
   inventoryRevision,
   openedFromUpc = false,
+  inBrowse = false,
   browsePins,
   onSearchEverywhere,
   onPhotoSearch,
@@ -334,6 +335,7 @@ export function RecordScreen({
   visible?: boolean;
   inventoryRevision?: number;
   openedFromUpc?: boolean;
+  inBrowse?: boolean;
   browsePins?: ReturnType<typeof useBrowsePins>;
   onSearchEverywhere?: (query: string) => void;
   onPhotoSearch?: (intent: VisualSearchIntent) => void;
@@ -592,6 +594,7 @@ export function RecordScreen({
     online && canEdit && !pendingPlace && (thing || place) && !place?.isUnplaced;
 
   const browsable = !!box || target.kind === 'place';
+  const browseContents = inBrowse && browsable;
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh thumbnails after record mutations.
   useEffect(() => {
     if (!online || !browsable || pendingPlace) return;
@@ -965,6 +968,29 @@ export function RecordScreen({
     attachments.length > 0 ||
     locationPhotos.length > 0 ||
     (online && Boolean(thing || place));
+  const contentsResults = cache && (
+    <Browse
+      embedded
+      itemsOnly={browseContents && !scopedQuery}
+      connection={connection}
+      cache={cache}
+      online={online && !pendingPlace}
+      inventoryRevision={inventoryRevision}
+      locationId={target.locationId}
+      filters={{
+        ...browseDefaults,
+        q: contentsQuery,
+        sort: 'name',
+        rooms: target.kind === 'place' ? [target.id] : [],
+        bins: target.kind === 'thing' ? [target.id] : [],
+      }}
+      cachedPage={contentsPage}
+      onCachedPage={setContentsPage}
+      onOpen={onOpen}
+      onAuthError={(reason) => authErrorRef.current?.(reason)}
+      onInventoryChanged={onInventoryChanged}
+    />
+  );
   const renderPlaceChild = (child: (typeof childPlaces)[number]) => (
     <li key={child.id}>
       <Button
@@ -1181,7 +1207,7 @@ export function RecordScreen({
           )}
           {showContents && browsable && (
             <section className="grid gap-3" aria-label={t`Contents`}>
-              {cache && onSearchEverywhere && (
+              {cache && (browseContents || onSearchEverywhere) && (
                 <>
                   <BrowseSearchField
                     label={t`Search in ${name}`}
@@ -1191,25 +1217,27 @@ export function RecordScreen({
                       setContentsPage(1);
                     }}
                   />
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" onPress={() => onSearchEverywhere(contentsQuery)}>
-                      <Trans>Search everywhere</Trans>
-                    </Button>
-                    {onPhotoSearch && currentLocation && (
-                      <PhotoSearchActions
-                        online={online}
-                        locationName={currentLocation.name}
-                        compact
-                        onOpen={(mode) =>
-                          onPhotoSearch({
-                            mode,
-                            text: contentsQuery,
-                            locationId: target.locationId,
-                          })
-                        }
-                      />
-                    )}
-                  </div>
+                  {!browseContents && onSearchEverywhere && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" onPress={() => onSearchEverywhere(contentsQuery)}>
+                        <Trans>Search everywhere</Trans>
+                      </Button>
+                      {onPhotoSearch && currentLocation && (
+                        <PhotoSearchActions
+                          online={online}
+                          locationName={currentLocation.name}
+                          compact
+                          onOpen={(mode) =>
+                            onPhotoSearch({
+                              mode,
+                              text: contentsQuery,
+                              locationId: target.locationId,
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
                 </>
               )}
               {scopedQuery && cache ? (
@@ -1222,26 +1250,7 @@ export function RecordScreen({
                       <ul className="grid gap-2">{matchedPlaces.map(renderPlaceChild)}</ul>
                     </div>
                   )}
-                  <Browse
-                    embedded
-                    connection={connection}
-                    cache={cache}
-                    online={online}
-                    inventoryRevision={inventoryRevision}
-                    locationId={target.locationId}
-                    filters={{
-                      ...browseDefaults,
-                      q: contentsQuery,
-                      sort: 'name',
-                      rooms: target.kind === 'place' ? [target.id] : [],
-                      bins: target.kind === 'thing' ? [target.id] : [],
-                    }}
-                    cachedPage={contentsPage}
-                    onCachedPage={setContentsPage}
-                    onOpen={onOpen}
-                    onAuthError={(reason) => authErrorRef.current?.(reason)}
-                    onInventoryChanged={onInventoryChanged}
-                  />
+                  {!browseContents && contentsResults}
                 </>
               ) : (
                 <>
@@ -1250,7 +1259,7 @@ export function RecordScreen({
                       <Trans>Loading contents…</Trans>
                     </p>
                   )}
-                  {incompleteContents && (
+                  {!browseContents && incompleteContents && (
                     <p role="status" className="m-0 text-small text-ink-2">
                       <Trans>Some items are missing from this device.</Trans>
                     </p>
@@ -1260,7 +1269,8 @@ export function RecordScreen({
                       <Trans>Could not refresh contents. Showing cached inventory.</Trans>
                     </p>
                   )}
-                  {!loadingContents &&
+                  {!browseContents &&
+                    !loadingContents &&
                     !incompleteContents &&
                     !contentsFailed &&
                     childPlaces.length === 0 &&
@@ -1283,7 +1293,7 @@ export function RecordScreen({
                       </ul>
                     </div>
                   )}
-                  {shownChildren.some(({ isContainer }) => !isContainer) && (
+                  {!browseContents && shownChildren.some(({ isContainer }) => !isContainer) && (
                     <div className="grid gap-2">
                       <h3 className="kept-card-title">
                         <Trans>Items stored here</Trans>
@@ -2124,6 +2134,14 @@ export function RecordScreen({
                 onAuthError={onAuthError}
               />
             )}
+          {showContents && browseContents && contentsResults && (
+            <section className="grid gap-2" aria-label={t`All items`}>
+              <h3 className="kept-card-title">
+                <Trans>All items</Trans>
+              </h3>
+              {contentsResults}
+            </section>
+          )}
           {choosingCover && (
             <Modal isOpen onOpenChange={(open) => !open && setChoosingCover(false)}>
               <Dialog title={t`Change cover photo`}>

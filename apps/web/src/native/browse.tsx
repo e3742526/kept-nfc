@@ -1,7 +1,15 @@
 import { builtinType, type SnapThing } from '@kept/shared';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { CornerDownLeft, Layers, ListChecks, MessageSquare, Package, Plus } from 'lucide-react';
-import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { isApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { Brand, Page, SavedView, ThingRow } from '@/api/inventory/types';
@@ -175,6 +183,7 @@ export function Browse({
   onAddToBox,
   onPhotoSearch,
   embedded = false,
+  itemsOnly = false,
   savedViews = false,
   locationId,
   onAssistant,
@@ -198,6 +207,7 @@ export function Browse({
   onAddToBox?: (destination: Destination) => void;
   onPhotoSearch?: (mode: VisualSearchIntent['mode']) => void;
   embedded?: boolean;
+  itemsOnly?: boolean;
   savedViews?: boolean;
   locationId?: string;
   onAssistant?: () => void;
@@ -209,6 +219,7 @@ export function Browse({
 }) {
   const { t } = useLingui();
   const typeName = useTypeName();
+  const listId = useId();
   const { transport } = usePlatform();
   const errorText = useErrorText();
   const [page, setPage] = useState<BrowsePage>();
@@ -400,9 +411,12 @@ export function Browse({
   const cachedMatches = useMemo(
     () =>
       useCache && !needsOnlineFilter && !resultsBlocked
-        ? cachedBrowse(cache, f).filter((row) => !locationId || row.locationId === locationId)
+        ? cachedBrowse(cache, f).filter(
+            (row) =>
+              (!locationId || row.locationId === locationId) && (!itemsOnly || !row.isContainer),
+          )
         : [],
-    [cache, f, locationId, needsOnlineFilter, resultsBlocked, useCache],
+    [cache, f, itemsOnly, locationId, needsOnlineFilter, resultsBlocked, useCache],
   );
   const pages = Math.max(1, Math.ceil(cachedMatches.length / PAGE_SIZE));
   const currentPage = Math.min(cachedPage, pages);
@@ -449,7 +463,11 @@ export function Browse({
     : useCache
       ? cachedRows
       : (page?.items
-          .filter((thing) => cache.locations.some(({ id }) => id === thing.locationId))
+          .filter(
+            (thing) =>
+              cache.locations.some(({ id }) => id === thing.locationId) &&
+              (!itemsOnly || (!thing.isContainer && !thing.derivedState.includes('draft'))),
+          )
           .map((thing) => ({
             id: thing.id,
             typeId: thing.type?.id,
@@ -477,8 +495,11 @@ export function Browse({
     return counts;
   }, [cache.things, cache.truncated, f.mode]);
   const cachedThings = directContents && thingsById(cache.things);
+  // The server's unfiltered total includes containers and drafts. Count visible items once
+  // we've read the last page, even if a page in the middle had no displayable rows.
+  const liveCount = itemsOnly ? (page && !page.next_cursor ? rows.length : undefined) : page?.total;
   const count =
-    needsOnlineFilter || resultsBlocked ? undefined : useCache ? cachedMatches.length : page?.total;
+    needsOnlineFilter || resultsBlocked ? undefined : useCache ? cachedMatches.length : liveCount;
   const navigateCachedPage = (nextPage: number) => {
     onCachedPage(nextPage);
     resultsStatus.current?.focus();
@@ -980,6 +1001,11 @@ export function Browse({
           <Trans>Needs a connection</Trans>
         </p>
       )}
+      {itemsOnly && !useCache && !page && (
+        <p role="status" className="m-0 text-small">
+          <Trans>Loading contents…</Trans>
+        </p>
+      )}
       {count !== undefined && (
         <p ref={resultsStatus} role="status" tabIndex={-1} className="m-0 text-small text-ink-2">
           {t`Matches`} {count}
@@ -1010,6 +1036,7 @@ export function Browse({
             const selectable =
               online && writable(row.locationId) && (checked || selected.length < SELECTION_MAX);
             const name = row.name ?? t`Untitled`;
+            const pathId = `${listId}-path-${row.id}`;
             const boxType = cache.types.find(
               (type) =>
                 type.id === row.typeId && builtinType(type.builtinKey ?? '')?.parent === 'box_bin',
@@ -1035,7 +1062,7 @@ export function Browse({
                       })}
                     </span>
                   )}
-                  <span id={`path-${row.id}`} className="text-small">
+                  <span id={pathId} className="text-small">
                     <bdi>{row.path}</bdi>
                   </span>
                   {row.tags.length > 0 && (
@@ -1074,7 +1101,7 @@ export function Browse({
                         className={`size-5 shrink-0 ${f.grid ? 'absolute end-3 top-3 z-10' : ''}`}
                         type="checkbox"
                         aria-label={t`Select ${name}`}
-                        aria-describedby={`path-${row.id}`}
+                        aria-describedby={pathId}
                         checked={checked}
                         disabled={!selectable}
                         onChange={() =>

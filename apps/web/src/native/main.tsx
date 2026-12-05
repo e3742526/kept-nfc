@@ -993,7 +993,13 @@ export function Inventory({
     backStack.current = [];
     setScreen((current) => (current === screen ? next : current));
   };
-  const showTabs = screen.kind !== 'record' && screen.kind !== 'find' && screen.kind !== 'enroll';
+  const screenTrail = [...backStack.current, screen];
+  const browseIndex = screenTrail.findIndex(({ kind }) => kind === 'browse');
+  const browsingRecord = screen.kind === 'record' && browseIndex >= 0;
+  const showTabs =
+    (screen.kind !== 'record' || browsingRecord) &&
+    screen.kind !== 'find' &&
+    screen.kind !== 'enroll';
   const visualScreen =
     screen.kind === 'visualSearch'
       ? screen
@@ -2239,8 +2245,8 @@ export function Inventory({
           onAuthError={onSignOut}
         />
       )}
-      {[...backStack.current, screen].map(
-        (record) =>
+      {screenTrail.map(
+        (record, index) =>
           record.kind === 'record' && (
             <BrowseNavigationFrame
               key={navigationKey(record)}
@@ -2262,6 +2268,7 @@ export function Inventory({
                 visible={record === screen}
                 inventoryRevision={inventoryRevision}
                 openedFromUpc={record.openedFromUpc}
+                inBrowse={browseIndex >= 0 && index > browseIndex}
                 pending={pending}
                 syncing={working}
                 online={online}
@@ -2897,13 +2904,15 @@ export function Inventory({
       {showTabs && (
         <TabBar
           tab={
-            screen.kind === 'assistant'
-              ? undefined
-              : screen.kind === 'capture' ||
-                  (screen.kind === 'new' && !screen.backToBrowse) ||
-                  screen.kind === 'photoReview'
-                ? 'home'
-                : tabFor(backStack.current[0] ?? screen)
+            browsingRecord
+              ? 'search'
+              : screen.kind === 'assistant'
+                ? undefined
+                : screen.kind === 'capture' ||
+                    (screen.kind === 'new' && !screen.backToBrowse) ||
+                    screen.kind === 'photoReview'
+                  ? 'home'
+                  : tabFor(screenTrail[0] ?? screen)
           }
           canSearch={!!cache}
           pendingCount={pending.length}
