@@ -61,6 +61,11 @@ export const capturePaths = {
   labelReplace: `${V1}/labels/replace`,
   labelTags: `${V1}/labels/tags`,
   labelAddress: `${V1}/labels/address`,
+  accountLabelTemplates: (accountId: string) => `${V1}/accounts/${seg(accountId)}/label-templates`,
+  labelTemplate: (id: string) => `${V1}/label-templates/${seg(id)}`,
+  accountPrinterProfiles: (accountId: string) =>
+    `${V1}/accounts/${seg(accountId)}/printer-profiles`,
+  printerProfile: (id: string) => `${V1}/printer-profiles/${seg(id)}`,
   codeClaim: (code: string) => `${V1}/codes/${seg(code)}/claim`,
 
   // ----- scan, barcodes, box checks -----------
@@ -154,6 +159,10 @@ export const CAPTURE_METHODS: Record<keyof typeof capturePaths, readonly Method[
   labelReplace: ['POST'],
   labelTags: ['POST'],
   labelAddress: ['GET'],
+  accountLabelTemplates: ['GET', 'POST'],
+  labelTemplate: ['PATCH', 'DELETE'],
+  accountPrinterProfiles: ['GET', 'POST'],
+  printerProfile: ['PATCH', 'DELETE'],
   codeClaim: ['POST'],
   scanResolve: ['POST'],
   scanResolveBatch: ['POST'],

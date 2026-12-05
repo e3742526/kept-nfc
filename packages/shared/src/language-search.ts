@@ -70,9 +70,14 @@ export function languageSearch<T extends SearchableLanguage>(
   const english = displayNames('en');
   const local = interfaceLanguage === 'en' ? english : displayNames(interfaceLanguage);
   return languages.map((language) => {
-    const translated = [displayName(language.id, english), displayName(language.id, local)].filter(
-      (name) => name !== null,
-    );
+    const tags = language.id === 'zh' ? ['zh', 'zh-Hans'] : [language.id];
+    const translated = tags
+      .flatMap((tag) => [
+        displayName(tag, english),
+        displayName(tag, displayNames(language.id)),
+        displayName(tag, local),
+      ])
+      .filter((name): name is string => name !== null);
     const given = translated.length > 0 ? translated : [language.id];
     const folded = [language.name, ...given].map(fold);
     const stems = folded.map(stripPrefixes);

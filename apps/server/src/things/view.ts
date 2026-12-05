@@ -6,6 +6,7 @@ import {
   type LinkKind,
   LOAN_DIRECTIONS,
   type LoanDirection,
+  type Size,
 } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -26,6 +27,8 @@ import { labelPrintedSql, shownCodeSql } from '../labels/printed-sql.js';
 import { type Estimate, EstimateSchema, estimatesOf } from '../meters/estimate.js';
 import { currentValueOf } from '../money/valuations.js';
 import { type CurrentValue, CurrentValueSchema } from '../money/view.js';
+import { SizeSchema, sizeForView } from '../places/sizes.js';
+import { brandLogoVersion, logoFieldsOf } from '../registries/view.js';
 import { derivedStatesOf, householdStateSql, isContainerSql, pathSql } from '../search/query.js';
 import { thumbKeysOf, thumbUrlOf } from '../search/service.js';
 import {
@@ -264,8 +267,11 @@ export type ThingPurchase = {
   receipts: AttachmentView[];
 };
 
+/** A thing's brand: with its logo's flag and version (#556), so its page can draw the logo. */
+export type ThingBrand = { id: string; name: string; hasLogo: boolean; logoVersion: string | null };
+
 export type ThingView = ThingRow & {
-  brand: { id: string; name: string } | null;
+  brand: ThingBrand | null;
   model: string | null;
   serial: string | null;
   barcode: string | null;
@@ -331,6 +337,8 @@ export type ThingView = ThingRow & {
    * its position there (null: not in a rack). */
   rackUnits: number | null;
   rack: ThingRack | null;
+  /** #484: its real size as given (outside, and inside when it holds things), or null. */
+  size: Size | null;
   rowVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -341,6 +349,7 @@ type DetailRecord = RowRecord & {
   container_id: string | null;
   brand_id: string | null;
   brand_name: string | null;
+  brand_logo: string | null;
   model: string | null;
   serial: string | null;
   barcode: string | null;
@@ -367,6 +376,7 @@ type DetailRecord = RowRecord & {
   purchase_line_id: string | null;
   rack_units: number | null;
   rack_at: unknown;
+  size: unknown;
   row_version: number;
   created_at: Date;
   updated_at: Date;
@@ -386,7 +396,8 @@ export async function viewOf(
 ): Promise<ThingView> {
   const { rows } = await client.query<DetailRecord>(
     `SELECT ${rowColumns()},
-            t.place_id, t.container_id, t.brand_id, b.name AS brand_name, t.model, t.serial,
+            t.place_id, t.container_id, t.brand_id, b.name AS brand_name,
+            ${brandLogoVersion('b.id', 'brand_logo')}, t.model, t.serial,
             t.barcode, t.colour, t.condition, t.notes, t.aliases,
             EXISTS (SELECT 1 FROM public.short_ids s
               WHERE s.thing_id = t.id AND s.location_id = t.location_id AND s.state = 'assigned'
@@ -397,7 +408,7 @@ export async function viewOf(
             t.ended_currency::text AS ended_currency, t.ended_to, t.ended_notes,
             t.acquired_from, t.provenance_notes, t.field_status, t.custom, t.archived_custom,
             t.purchase_line_id, t.rack_units::float8 AS rack_units, t.rack_at,
-            t.row_version, t.created_at, t.updated_at,
+            t.size, t.row_version, t.created_at, t.updated_at,
             (SELECT count(*)::int FROM public.things c
               WHERE c.container_id = t.id AND c.deleted_at IS NULL) AS contents_count,
             (SELECT count(*)::int FROM public.attachments a
@@ -467,7 +478,10 @@ export async function viewOf(
   const archivedDefs = moneyAwareDefs(fields, r.archived_custom, true);
   return {
     ...row,
-    brand: r.brand_id && r.brand_name ? { id: r.brand_id, name: r.brand_name } : null,
+    brand:
+      r.brand_id && r.brand_name
+        ? { id: r.brand_id, name: r.brand_name, ...logoFieldsOf(r.brand_logo) }
+        : null,
     model: r.model,
     serial: r.serial,
     barcode: r.barcode,
@@ -510,6 +524,7 @@ export async function viewOf(
     loanLine,
     rackUnits: r.rack_units,
     rack,
+    size: sizeForView(r.size),
     rowVersion: r.row_version,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
@@ -819,7 +834,15 @@ async function photosOf(
       ORDER BY a.thumbnail_selected_at DESC NULLS LAST, a.sort, a.created_at, a.id LIMIT 50`,
     [thingId],
   );
-  return attachmentViews(client, files, rows);
+  // #435: a room photo still under review is marked, so the app never offers it as the cover.
+  const { rows: inReview } = await client.query<{ id: string }>(
+    `SELECT id FROM public.attachments WHERE thing_id = $1 AND role = 'photo' AND in_review`,
+    [thingId],
+  );
+  const reviewed = new Set(inReview.map((r) => r.id));
+  return (await attachmentViews(client, files, rows)).map((a) =>
+    reviewed.has(a.id) ? { ...a, inReview: true as const } : a,
+  );
 }
 
 async function metersOf(client: pg.ClientBase, thingId: string): Promise<ThingView['meters']> {
@@ -976,6 +999,8 @@ const AttachmentSchema = z.object({
   name: z.string().nullable().optional(),
   /** A purchase's receipt that is also the thing's own file (#348). */
   alsoInPaperwork: z.literal(true).optional(),
+  /** #435: a box's room photo still under review (only its reviewers see it): never the cover. */
+  inReview: z.literal(true).optional(),
   createdBy: z.object({ displayName: z.string() }),
   photoRotation: z.number().optional(),
   rowVersion: z.number(),
@@ -1003,7 +1028,16 @@ export const LinkSchema = z.object({
   thing: ThingRowSchema,
 });
 export const ThingViewSchema = ThingRowSchema.extend({
-  brand: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  brand: z
+    .object({
+      id: z.uuid(),
+      name: z.string(),
+      /** Whether the brand has a logo (`GET /brands/:id/logo`), and its version for the image's
+       * address (#556); read as the brand is, under the caller's row-level security. */
+      hasLogo: z.boolean(),
+      logoVersion: z.string().nullable(),
+    })
+    .nullable(),
   model: z.string().nullable(),
   serial: z.string().nullable(),
   barcode: z.string().nullable(),
@@ -1092,6 +1126,7 @@ export const ThingViewSchema = ThingRowSchema.extend({
     .nullable(),
   rackUnits: z.number().nullable(),
   rack: ThingRackSchema.nullable(),
+  size: SizeSchema.nullable(),
   rowVersion: z.number(),
   createdAt: Iso,
   updatedAt: Iso,

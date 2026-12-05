@@ -16,6 +16,7 @@ import {
   useTurn,
 } from '@/api/assistant/queries';
 import type { AskBody, Proposal, ThreadMessage, TurnView } from '@/api/assistant/types';
+import { regionalLocale } from '@/lib/prefs';
 import { assistantPhotoBase64 } from './inputs';
 import { showThread } from './store';
 
@@ -71,7 +72,7 @@ export function useConversation(threadId: string | null) {
       const r = await assistantApi.ask(id, {
         text,
         context,
-        locale: i18n.locale,
+        locale: regionalLocale(i18n.locale),
         ...(model ? { model } : {}),
         ...(encoded ? { photo: encoded } : {}),
       });

@@ -13,6 +13,13 @@ export type OtherLang = Exclude<Lang, 'en' | 'ar'>;
 
 export const MODEL_NAMES: Record<MapModelKey, string> = {
   sofa: 'Sofa',
+  corner_sofa: 'Corner sofa',
+  aquarium: 'Aquarium',
+  guitar: 'Guitar',
+  kitchen_island: 'Kitchen island',
+  oven: 'Oven',
+  stick_vacuum: 'Stick vacuum',
+  wall_guitar: 'Wall guitar',
   armchair: 'Armchair',
   coffee_table: 'Coffee table',
   tv_stand: 'TV stand',

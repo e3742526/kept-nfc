@@ -1,24 +1,28 @@
 /**
- * Numbers and dates in the person's language and digits (D143). Short IDs, codes,
+ * Numbers and dates in the person's language, region (#500) and digits (D143). Short IDs, codes,
  * usernames and URLs are never passed through here: they stay as printed, Western and LTR.
  */
+import type { RegionTags } from '@kept/shared';
 import { i18n, type Messages } from '@lingui/core';
 import { useMemo } from 'react';
-import { type DateFormatPref, formatLocale, usePrefs } from './prefs';
+import { type DateFormatPref, formatLocale, numberLocale, usePrefs } from './prefs';
 
 /**
  * The separator between the parts of a line ("Warranties, 2", "Samsung TV, Home"): a comma, and in
- * Arabic the Arabic comma, as the designs' own Arabic uses it ("مثقاب بوش، ١٨ فولت"). Never the
+ * Arabic the Arabic comma, as the designs' own Arabic uses it ("مثقاب بوش، ١٨ فولت"), and in Chinese
+ * the fullwidth comma, which carries its own space. Never the
  * middle dot (#459): the owner's rule, and in Arabic "·" beside an Eastern digit reads as the zero
  * "٠" ("· ٢" as ٢٠; UI step-4 review L1). The comma binds to the part before it, so a wrapped line
  * never starts with it.
  */
 export function separatorFor(locale: string): string {
-  return locale.startsWith('ar') ? '، ' : ', ';
+  if (locale.startsWith('ar')) return '، ';
+  if (locale.startsWith('zh')) return '，';
+  return ', ';
 }
 
 /** The separator in the language being read (Lingui's active locale): for a line built in JSX or
- * a string. A translated message gets it from its catalogue (`localiseSeparators`). */
+ * a string. A translated message writes its own language's comma (#633). */
 export const sep = (): string => separatorFor(i18n.locale ?? 'en');
 
 /**
@@ -79,14 +83,14 @@ const unbroken = (s: string) => s.replace(/ /g, '\u00a0');
  * 2026-10-29 in the language's digits. In Arabic it is held left to right (LRI … PDI), so a
  * right-to-left line can't turn it round.
  */
-function isoDate(tag: string): (d: Date) => string {
+function isoDate(tag: string, arabic: boolean = tag.startsWith('ar')): (d: Date) => string {
   const f = new Intl.DateTimeFormat(tag, { year: 'numeric', month: '2-digit', day: '2-digit' });
   return (d) => {
     const parts = f.formatToParts(d);
     const part = (type: Intl.DateTimeFormatPartTypes) =>
       parts.find((p) => p.type === type)?.value ?? '';
     const out = `${part('year')}-${part('month')}-${part('day')}`;
-    return tag.startsWith('ar') ? `\u2066${out}\u2069` : out;
+    return arabic ? `\u2066${out}\u2069` : out;
   };
 }
 
@@ -109,14 +113,21 @@ export function conjunctionList(locale: string, items: readonly string[]): strin
 
 const MAX_FORMATTERS = 16;
 
-export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'): Formatter {
-  // Date formatters capture the local time zone when they are created.
+/**
+ * A formatter for `tags`: words (month names, weekdays, "3 days ago") in `words`, numbers and
+ * all-digit dates in `numbers` (#500: English for Germany writes "10 Nov" and 10.11.2026). One
+ * tag is both.
+ */
+export function makeFormatter(
+  tags: string | RegionTags,
+  dateFormat: DateFormatPref = 'auto',
+): Formatter {
+  const { words: tag, numbers } = typeof tags === 'string' ? { words: tags, numbers: tags } : tags;
   const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const key = `${tag}|${dateFormat}|${zone}`;
+  const key = `${tag}|${numbers}|${dateFormat}|${zone}`;
   const cached = formatters.get(key);
   if (cached) return cached;
-
-  const nf = new Intl.NumberFormat(tag);
+  const nf = new Intl.NumberFormat(numbers);
   const sameYear = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' });
   const otherYear = new Intl.DateTimeFormat(tag, {
     day: 'numeric',
@@ -136,13 +147,17 @@ export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'):
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  const numeric = new Intl.DateTimeFormat(tag, {
+  const numeric = new Intl.DateTimeFormat(numbers, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   });
-  const iso = isoDate(tag);
-  const time = new Intl.DateTimeFormat(tag, {
+  // A region written right to left (Egypt) marks its all-digit dates for it: a reader of a
+  // left-to-right language gets them without the marks (#500).
+  const arabic = tag.startsWith('ar');
+  const plain = (out: string) => (arabic ? out : out.replace(/[\u200e\u200f\u061c]/g, ''));
+  const iso = isoDate(numbers, arabic);
+  const time = new Intl.DateTimeFormat(numbers, {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -155,7 +170,7 @@ export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'):
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  const dtNumeric = new Intl.DateTimeFormat(tag, {
+  const dtNumeric = new Intl.DateTimeFormat(numbers, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -168,7 +183,7 @@ export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'):
   /** A date in the chosen format; `year` keeps the year in the language's own short form. */
   const formatDay = (d: Date, year: boolean): string => {
     if (dateFormat === 'iso') return iso(d);
-    if (dateFormat === 'numeric') return numeric.format(d);
+    if (dateFormat === 'numeric') return plain(numeric.format(d));
     const withYear =
       year || dateFormat === 'medium' || d.getFullYear() !== new Date().getFullYear();
     // "Deleted Sep / 27" wrapped at 375 (the phone pass): the line breaks around a date.
@@ -183,7 +198,7 @@ export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'):
     dateTime: (value) => {
       const d = toDate(value);
       if (dateFormat === 'iso') return `${iso(d)} ${time.format(d)}`;
-      if (dateFormat === 'numeric') return dtNumeric.format(d);
+      if (dateFormat === 'numeric') return plain(dtNumeric.format(d));
       if (dateFormat === 'medium') return dtYear.format(d);
       return dt.format(d);
     },
@@ -205,11 +220,12 @@ export function makeFormatter(tag: string, dateFormat: DateFormatPref = 'auto'):
   return formatter;
 }
 
-/** "412 KB" (or "316 B") in the reader's language and digits. */
+/** "412 KB" (or "316 B") in the reader's language and digits: unit words are the language's,
+ * so the words tag (#500). */
 export function useBytes(): (n: number) => string {
-  const { locale, digits } = usePrefs();
+  const { locale, digits, region } = usePrefs();
   return useMemo(() => {
-    const tag = formatLocale(locale, digits);
+    const tag = formatLocale(locale, digits, region);
     const bytes = new Intl.NumberFormat(tag, { style: 'unit', unit: 'byte', unitDisplay: 'short' });
     const kilobytes = new Intl.NumberFormat(tag, {
       style: 'unit',
@@ -218,13 +234,20 @@ export function useBytes(): (n: number) => string {
       maximumFractionDigits: 0,
     });
     return (n: number) => (n < 1024 ? bytes.format(n) : kilobytes.format(n / 1024));
-  }, [locale, digits]);
+  }, [locale, digits, region]);
 }
 
 export function useFormat(): Formatter {
   const { locale, digits, region, dateFormat } = usePrefs();
   return useMemo(
-    () => makeFormatter(formatLocale(locale, digits, region), dateFormat),
+    () =>
+      makeFormatter(
+        {
+          words: formatLocale(locale, digits, region),
+          numbers: numberLocale(locale, digits, region),
+        },
+        dateFormat,
+      ),
     [locale, digits, region, dateFormat],
   );
 }

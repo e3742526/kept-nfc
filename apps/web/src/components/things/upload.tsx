@@ -196,43 +196,33 @@ export function nameOfFile(file: Pick<File, 'name'>): string | undefined {
   return base ? base.slice(0, 200) : undefined;
 }
 
-/**
- * A button that picks files and uploads each one, with a progress bar while it runs. HEIC gets
- * an informational toast ("Preview unavailable"), never an error.
- *
- * With `cameraLabel`, a second button beside it opens the camera (`capture=environment`): a phone's
- * photo picker (Android's, since Chrome 14) offers no camera of its own, so picking alone would
- * leave the person only the album.
- */
-export function UploadButton({
-  locationId,
-  subject,
-  attachAs,
-  label,
-  cameraLabel,
-  accept,
-  variant = 'secondary',
-  nameFromFile = false,
-  onUploaded,
-}: {
+/** Where a batch of files goes: the subject, the role, and whether each keeps its own name. */
+export type UploadTarget = {
   locationId: string;
   subject: AttachmentSubject;
   /** The attachment's role (photo, receipt, manual, …). */
   attachAs: AttachmentRole;
-  label: string;
-  /** A "Take a photo" button too, opening the back camera; the picker then shows the album. */
-  cameraLabel?: string;
-  accept?: string[];
-  variant?: ButtonVariant;
   /** #183, #348: the file keeps its own name ("Insurance 2026"), renamed any time. */
   nameFromFile?: boolean;
   onUploaded?: (a: AttachmentView) => void | Promise<void>;
-}) {
+};
+
+/**
+ * Upload files one at a time, with the progress of the one on its way. HEIC gets an informational
+ * toast ("Preview unavailable"), never an error; a file that doesn't go says why. Add a photo,
+ * Add a file and a drop onto the thing's page (#504) share it, so they behave the same. `run`
+ * answers how many were added.
+ */
+export function useUploader() {
   const { t } = useLingui();
   const errorText = useUploadErrorText();
   const [progress, setProgress] = useState<number | null>(null);
-  const run = async (files: FileList | null) => {
-    for (const file of Array.from(files ?? [])) {
+  const run = async (
+    files: readonly File[],
+    { locationId, subject, attachAs, nameFromFile = false, onUploaded }: UploadTarget,
+  ): Promise<number> => {
+    let added = 0;
+    for (const file of files) {
       try {
         setProgress(0);
         const name = nameFromFile ? nameOfFile(file) : undefined;
@@ -244,6 +234,7 @@ export function UploadButton({
           onProgress: setProgress,
           ...(name ? { name } : {}),
         });
+        added += 1;
         await onUploaded?.(a);
         if (isHeic(file.type) || a.file?.derivativeState === 'unavailable')
           toast({
@@ -260,59 +251,78 @@ export function UploadButton({
         setProgress(null);
       }
     }
+    return added;
   };
-  const picker = (icon: ReactNode) => (
-    <FileTrigger
-      {...(accept ? { acceptedFileTypes: accept } : {})}
-      allowsMultiple
-      onSelect={(files) => void run(files)}
+  return { progress, run };
+}
+
+/** "Uploading…" with a bar, while a file is on its way. */
+export function UploadProgress({ progress }: { progress: number }) {
+  const { t } = useLingui();
+  return (
+    <ProgressBar
+      aria-label={t`Uploading`}
+      value={Math.round(progress * 100)}
+      className="grid gap-1"
     >
-      <Button variant={variant} size="small" isPending={progress !== null}>
-        {icon}
-        {label}
-      </Button>
-    </FileTrigger>
+      {({ percentage }) => (
+        <>
+          <span className="text-small text-ink-3">
+            <Trans>Uploading…</Trans>
+          </span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-sunken">
+            <span
+              className="block h-full bg-amber transition-[width]"
+              style={{ width: `${percentage ?? 0}%` }}
+            />
+          </span>
+        </>
+      )}
+    </ProgressBar>
   );
+}
+
+/** A button that picks files and uploads each one, with a progress bar while it runs. */
+export function UploadButton({
+  label,
+  accept,
+  cameraLabel,
+  variant = 'secondary',
+  ...target
+}: UploadTarget & {
+  label: string;
+  accept?: string[];
+  cameraLabel?: string;
+  variant?: ButtonVariant;
+}) {
+  const { progress, run } = useUploader();
   return (
     <div className="grid gap-1.5">
-      {cameraLabel ? (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
+        {cameraLabel ? (
           <FileTrigger
             {...(accept ? { acceptedFileTypes: accept } : {})}
             defaultCamera="environment"
-            onSelect={(files) => void run(files)}
+            onSelect={(files) => void run(Array.from(files ?? []), target)}
           >
             <Button variant={variant} size="small" isPending={progress !== null}>
               <CameraIcon className="size-4" />
               {cameraLabel}
             </Button>
           </FileTrigger>
-          {picker(<GalleryIcon className="size-4" />)}
-        </div>
-      ) : (
-        picker(<CameraIcon className="size-4" />)
-      )}
-      {progress !== null ? (
-        <ProgressBar
-          aria-label={t`Uploading`}
-          value={Math.round(progress * 100)}
-          className="grid gap-1"
+        ) : null}
+        <FileTrigger
+          {...(accept ? { acceptedFileTypes: accept } : {})}
+          allowsMultiple
+          onSelect={(files) => void run(Array.from(files ?? []), target)}
         >
-          {({ percentage }) => (
-            <>
-              <span className="text-small text-ink-3">
-                <Trans>Uploading…</Trans>
-              </span>
-              <span className="h-1.5 overflow-hidden rounded-full bg-sunken">
-                <span
-                  className="block h-full bg-amber transition-[width]"
-                  style={{ width: `${percentage ?? 0}%` }}
-                />
-              </span>
-            </>
-          )}
-        </ProgressBar>
-      ) : null}
+          <Button variant={variant} size="small" isPending={progress !== null}>
+            {cameraLabel ? <GalleryIcon className="size-4" /> : <CameraIcon className="size-4" />}
+            {label}
+          </Button>
+        </FileTrigger>
+      </div>
+      {progress !== null ? <UploadProgress progress={progress} /> : null}
     </div>
   );
 }

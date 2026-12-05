@@ -5,6 +5,9 @@ SheepKeep is a modified work based on [Kept](https://github.com/keptinventory/ke
 [Kept contributors](https://github.com/keptinventory/kept/graphs/contributors).
 The fork descends from [Kept revision `52a19f0`](https://github.com/keptinventory/kept/commit/52a19f0c9060f6db3f6250a6b46d7cd9032aae66).
 Upstream changes through [Kept revision `c0a205bf`](https://github.com/keptinventory/kept/commit/c0a205bf195a626b910b9cc03aa5f933ad29d13b) were merged on November 25, 2026.
+On December 5, 2026, SheepKeep merged [Kept 1.14.11 through `f43f2e12`](https://github.com/keptinventory/kept/commit/f43f2e12aafdc1a5ac2d3248ef2ec54d6f284772).
+The sync retains the English-only interface and docs, operator-managed backup targets, and the fork’s packaging and iPhone workflows.
+The seven upstream migrations after the common history are applied by SheepKeep migration `0215_kept_1_14_11`, after the existing SheepKeep migrations.
 The fork's changes began on November 22, 2026 and include the iPhone client, NFC and QR workflows,
 capture and recovery changes, inventory provenance, visual retrieval, and security fixes.
 The SheepKeep rebrand and v2 identity integration are dated November 23, 2026.

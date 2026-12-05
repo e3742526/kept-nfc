@@ -52,7 +52,9 @@ function HelpPage() {
       <Section title={<Trans>Get started</Trans>}>
         <List>
           <ChecklistRow />
-          {WHATS_NEW ? <WhatsNewRow version={WHATS_NEW.version} /> : null}
+          {WHATS_NEW ? (
+            <WhatsNewRow version={WHATS_NEW.version} fixesOnly={WHATS_NEW.fixesOnly} />
+          ) : null}
         </List>
       </Section>
 
@@ -340,8 +342,11 @@ function ChapterRow({
   );
 }
 
-/** What's new in SheepKeep: this version's highlights again, the card shown after an update. */
-function WhatsNewRow({ version }: { version: string }) {
+/**
+ * What's new in SheepKeep: this version's card again, the one shown after an update (its highlights, or
+ * fixes only).
+ */
+function WhatsNewRow({ version, fixesOnly }: { version: string; fixesOnly: boolean }) {
   return (
     <li>
       <Row
@@ -352,9 +357,16 @@ function WhatsNewRow({ version }: { version: string }) {
         }
         title={<Trans>What's new in SheepKeep</Trans>}
         subtitle={
-          <Trans>
-            Version <span className="ltr tabular-nums">{version}</span>: its highlights.
-          </Trans>
+          fixesOnly ? (
+            <Trans>
+              Version <span className="ltr tabular-nums">{version}</span>: fixes and small
+              improvements.
+            </Trans>
+          ) : (
+            <Trans>
+              Version <span className="ltr tabular-nums">{version}</span>: its highlights.
+            </Trans>
+          )
         }
         trailing={
           <Button size="small" variant="secondary" onPress={() => whatsNew.open()}>

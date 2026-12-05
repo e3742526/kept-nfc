@@ -294,12 +294,12 @@ export function InboxList({ local }: { local?: LocalQueue | null }) {
             options={[
               {
                 id: 'mine',
-                label: counts ? <Trans>Mine · {fmt.num(counts.mine)}</Trans> : <Trans>Mine</Trans>,
+                label: counts ? <Trans>Mine, {fmt.num(counts.mine)}</Trans> : <Trans>Mine</Trans>,
               },
               {
                 id: 'everyone',
                 label: counts ? (
-                  <Trans>Everyone's · {fmt.num(counts.everyone)}</Trans>
+                  <Trans>Everyone's, {fmt.num(counts.everyone)}</Trans>
                 ) : (
                   <Trans>Everyone's</Trans>
                 ),
@@ -660,7 +660,7 @@ function useRowStatus() {
       case 'failed':
         return t`Couldn't read the photo`;
     }
-    return item.thing?.name ? t`Name accepted by AI · ready` : t`Needs a name`;
+    return item.thing?.name ? t`Name accepted by AI, ready` : t`Needs a name`;
   };
 }
 
@@ -708,7 +708,7 @@ function useGroupOf() {
             {who ? <bdi>{who}</bdi> : null}
             {who ? sep() : null}
             <Trans>
-              {when} · {count} captured · <bdi>{where}</bdi>
+              {when}, {count} captured, <bdi>{where}</bdi>
             </Trans>
           </span>
           {nameable.length > 1 ? (
@@ -783,9 +783,9 @@ function LocalDrafts({ local }: { local: LocalQueue }) {
   }, [local]);
   if (drafts.length === 0) return null;
   return (
-    <section aria-label={t`On this phone · waiting to sync`} className="grid gap-2">
+    <section aria-label={t`On this phone, waiting to sync`} className="grid gap-2">
       <h2 className="eyebrow m-0">
-        <Trans>On this phone · waiting to sync</Trans>
+        <Trans>On this phone, waiting to sync</Trans>
       </h2>
       <ul className="m-0 grid list-none overflow-hidden rounded-[10px] border border-line bg-surface p-0">
         {drafts.map((e) => {
@@ -801,7 +801,7 @@ function LocalDrafts({ local }: { local: LocalQueue }) {
                   {name ? <bdi>{name}</bdi> : <Trans>Unnamed thing</Trans>}
                 </span>
                 <span className="text-small text-ink-3">
-                  <Trans>On this phone · waiting to sync</Trans>
+                  <Trans>On this phone, waiting to sync</Trans>
                 </span>
               </span>
             </li>

@@ -45,6 +45,15 @@ describe('Settings: Units', () => {
     await waitFor(() => expect(mock.state.me.profile.units).toBe('metric'));
     expectLogicalOnly();
   });
+
+  it('offers measurement units in English for a legacy German profile', async () => {
+    const state = scenario('metric');
+    state.me.profile.locale = 'de';
+    await renderApp('/settings', { state });
+    const units = await screen.findByRole('radiogroup', { name: 'Units' });
+    expect(within(units).getByRole('radio', { name: 'Metric' })).toBeChecked();
+    expect(within(units).getByRole('radio', { name: 'Imperial' })).toBeEnabled();
+  });
 });
 
 describe('room sizes in either setting', () => {

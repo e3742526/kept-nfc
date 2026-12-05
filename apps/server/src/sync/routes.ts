@@ -4,6 +4,9 @@ import {
   LIFECYCLES,
   LOAN_DIRECTIONS,
   MODULE_IDS,
+  RACK_FACES,
+  RACK_MOUNTS,
+  RACK_NUMBERINGS,
   ROLES,
   SYNC_LIMITS,
 } from '@kept/shared';
@@ -102,6 +105,16 @@ const SnapshotResponse = z.object({
         sort: z.number().int(),
         createdAt: z.string().optional(),
         childOrder: z.enum(CHILD_ORDERS).optional(),
+        // #484: a rack's layout, for its elevation offline. Absent for any other place.
+        rack: z
+          .object({
+            kind: z.literal('rack'),
+            units: z.number().int(),
+            width: z.union([z.literal(19), z.literal(10)]),
+            numbering: z.enum(RACK_NUMBERINGS),
+            mount: z.enum(RACK_MOUNTS),
+          })
+          .optional(),
         deleted: z.boolean(),
       }),
     ),
@@ -149,6 +162,16 @@ const SnapshotResponse = z.object({
             dueOn: z.string().nullable(),
             since: Iso.optional(),
             withName: z.string().nullable().optional(),
+          })
+          .optional(),
+        // #484: gear's height in units and where it is mounted. Absent means none.
+        rackUnits: z.number().optional(),
+        rackAt: z
+          .object({
+            rackId: Uuid,
+            u: z.number(),
+            face: z.enum(RACK_FACES),
+            full: z.boolean(),
           })
           .optional(),
         deleted: z.boolean(),

@@ -149,6 +149,8 @@ const HOUSEHOLD_ROUTES = [
   '/src/routes/_app/counts.box.$id.tsx?tsr-split=component',
   // 1.x (#209): a tag's page reads the server; its chips and filter work offline elsewhere.
   '/src/routes/_app/tags.$id.tsx?tsr-split=component',
+  // #389: the printer test page reads the account's sheets and printers.
+  '/src/routes/_print/label-test.tsx?tsr-split=component',
   // 1.5 (D233): a share link's public page needs the server; its error screen stays precached.
   '/src/routes/s.$token.tsx?tsr-split=component',
   // Settings, admin, imports and history need a connection, so they come on demand
@@ -170,6 +172,8 @@ const HOUSEHOLD_ROUTES = [
     'settings.account',
     'settings.account.index',
     'settings.account.brands',
+    // #389: the account's sheet templates and printers.
+    'settings.account.labels',
     'settings.account.people',
     'settings.account.place-kinds',
     'settings.account.tags',
@@ -280,6 +284,9 @@ const ON_DEMAND_ENTRIES = [
   // #307: a move's contents sheets and "Printed OK?" after them (moving/sheets.tsx opens it); it
   // reads and writes the server only.
   '/src/components/moving/contents-sheets.tsx',
+  // #503: a thing's Edit photos, the cover, the order and Remove (things/photo-edit-lazy.tsx); it
+  // writes the server only.
+  '/src/components/things/photo-edit.tsx',
   '/papaparse/papaparse.min.js',
   '/src/components/import/parse-config.ts',
 ];
@@ -288,6 +295,17 @@ const ON_DEMAND_ENTRIES = [
  * on demand too. scripts/check-bundle.mjs fails the build if a precached chunk imports one.
  */
 const HOUSEHOLD_SHARED = [
+  // The bundler can move these modules out of their on-demand entries into shared chunks.
+  '/papaparse/papaparse.min.js',
+  '/src/components/places/rack.tsx',
+  '/src/components/ai/caps.tsx',
+  '/src/components/purchase-lists/api.ts',
+  '/src/components/purchase-lists/forms.tsx',
+  '/packages/shared/src/purchase-lists.ts',
+  '/src/components/sharelinks/shared-view.tsx',
+  '/src/components/ops/ops-words.ts',
+  '/src/components/ops/kit-download.tsx',
+  '/src/components/ops/home-assistant-backups.tsx',
   // Thermal rendering and its local print store are shared by the on-demand queue and editor.
   '/src/components/labels/thermal/document.ts',
   '/src/components/labels/thermal/jobs.ts',
@@ -469,6 +487,8 @@ export default defineConfig(({ command }) => ({
           // (Ukrainian). cyrillic-ext holds no Ukrainian letter, and the ₴ it holds also comes in
           // latin-ext, which is declared later and so is what's used.
           'assets/ibm-plex-*-{cyrillic-ext,greek}-*.woff2',
+          // Plex Sans covers Latin offline. Fetch the Arabic face's extra Latin subsets when used.
+          'assets/ibm-plex-sans-arabic-{latin,latin-ext}-*.woff2',
         ],
       }),
   ],

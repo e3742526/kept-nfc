@@ -47,6 +47,7 @@ After acknowledging the recovery kit, an instance admin can set the backup passw
 **No password, no backup:** Kept never writes an unencrypted backup. Lose the password and the
 backup is unreadable, which is why it is in the recovery kit.
 
+Admin → Backups displays when the worker cannot run backups because it lacks the owner login.
 The backup runs in the worker as the database owner, so the worker needs `KEPT_OWNER_DATABASE_URL`
 as well. With Compose, `compose.yaml` already passes every `KEPT_BACKUP_*` variable from `.env`
 to Kept and to `migrate` (which takes a snapshot before an upgrade); a `compose.override.yaml`

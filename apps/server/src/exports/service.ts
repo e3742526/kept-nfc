@@ -5,6 +5,7 @@ import {
   newId,
   PASSPHRASE_KDF,
   PASSPHRASE_MIN,
+  profileRegion,
 } from '@kept/shared';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -48,8 +49,8 @@ export const ExportOptionsBody = z
     aiCalls: z.boolean(),
     readable: z.boolean(),
     pdf: z.boolean(),
-    // The web's languages; the readable copy is English or Arabic (readable/labels.ts).
-    locale: z.enum(['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi']),
+    // The web's languages; the readable copy follows them (readable/labels.ts).
+    locale: z.enum(['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi', 'zh']),
     digits: z.enum(['western', 'eastern']),
   })
   .partial()
@@ -141,6 +142,12 @@ export const optionsOf = (stored: Partial<ExportOptions> | null | undefined): Ex
   ...(stored ?? {}),
 });
 
+/** A run's options as its view shows them: what a request may send, without the server's region. */
+const shownOptions = (stored: Partial<ExportOptions> | null | undefined) => {
+  const { region: _region, ...shown } = optionsOf(stored);
+  return shown;
+};
+
 // ---------------------------------------------------------------------------------------------
 // POST /api/v1/exports
 // ---------------------------------------------------------------------------------------------
@@ -224,16 +231,21 @@ export async function createExport(
   if (kind === 'location') {
     requireCan(me.role, 'location.export-import', 'Only owners and admins can export a location.');
   }
-  const { rows: profile } = await client.query<{ locale: string; digits: 'western' | 'eastern' }>(
-    'SELECT locale, digits FROM public.user_profiles WHERE user_id = kept.current_user_id()',
+  const { rows: profile } = await client.query<{
+    locale: string;
+    digits: 'western' | 'eastern';
+    region: string | null;
+  }>(
+    'SELECT locale, digits, region FROM public.user_profiles WHERE user_id = kept.current_user_id()',
   );
-  const locale = (['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi'] as const).find(
+  const locale = (['ar', 'de', 'en', 'es', 'fr', 'it', 'uk', 'vi', 'zh'] as const).find(
     (l) => l === (profile[0]?.locale ?? '').slice(0, 2),
   );
   const options: ExportOptions = optionsOf({
     ...(locale ? { locale } : {}),
     ...(profile[0]?.digits ? { digits: profile[0].digits } : {}),
     ...body.options,
+    region: profileRegion(profile[0]?.region, profile[0]?.locale),
   });
 
   const id = (body.id ?? newId()).toLowerCase();
@@ -364,7 +376,7 @@ function viewOf(run: RunRow): ExportRunView {
     status,
     progress: { done: run.progress_done, total: run.progress_total },
     includesSecrets: run.include_secrets,
-    options: optionsOf(run.options),
+    options: shownOptions(run.options),
     createdAt: run.created_at.toISOString(),
   };
   if (run.finished_at) view.finishedAt = run.finished_at.toISOString();

@@ -7580,7 +7580,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByRole('heading', { name: 'Winter Box' })).toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Extension lead' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Extension lead/ })).toBeVisible();
   });
 
   it('guides a manual add without photos or NFC and makes its QR label available after sync', async () => {
@@ -7609,7 +7609,7 @@ describe('KeptPhone mobile workflows', () => {
     expect(env.events.reservedLabelKeys).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(await screen.findByRole('button', { name: 'Spare charger' }));
+    await user.click(await screen.findByRole('button', { name: /^Spare charger/ }));
     await user.click(await screen.findByRole('button', { name: 'QR and NFC label' }));
     expect(await screen.findByRole('button', { name: 'Share QR label PDF' })).toBeVisible();
   });

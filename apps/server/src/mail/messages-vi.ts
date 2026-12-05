@@ -108,6 +108,15 @@ const VI_SECURITY: Record<SecurityEvent, (ctx: MessageContext) => Message> = {
     footnote:
       'Chọn một mật khẩu mới, và thiết lập lại xác thực hai yếu tố nếu bạn dùng, trong cài đặt tài khoản của bạn.',
   }),
+  'email-confirmed-in-session': () => ({
+    subject: 'Địa chỉ email của bạn đã được xác nhận',
+    paragraphs: [
+      'Bạn đã mở một liên kết đăng nhập gửi đến hộp thư này trong một trình duyệt đã đăng nhập sẵn vào tài khoản Kept của bạn, xác nhận rằng địa chỉ email tài khoản là của bạn.',
+      'Vì liên kết được mở ở đó, mật khẩu, các khóa truy cập, cài đặt xác thực hai yếu tố và các thiết bị đã đăng nhập của tài khoản vẫn được giữ nguyên.',
+    ],
+    footnote:
+      'Nếu bạn không thiết lập mật khẩu, khóa truy cập hay thiết bị của tài khoản này, hãy đặt lại mật khẩu ngay từ trang đăng nhập và kiểm tra Cài đặt → Đăng nhập và bảo mật.',
+  }),
 };
 
 const VI_ADMIN: Record<AdminAction, (locationName: string) => Message> = {
@@ -191,10 +200,10 @@ function viCapOf(c: AiCapFacts): string {
         : 'hạn mức trên khóa AI của máy chủ này';
   }
 }
-const viUsed = (c: AiCapFacts) =>
+const viUsed = (c: AiCapFacts, region?: string | null) =>
   c.unit === 'money'
     ? `${c.currency} ${c.used} trên ${c.currency} ${c.limit}`
-    : `${tokens('vi', c.used)} trên ${tokens('vi', c.limit)} token`;
+    : `${tokens('vi', c.used, region)} trên ${tokens('vi', c.limit, region)} token`;
 
 function viCap(level: 80 | 100, c: AiCapFacts, ctx: MessageContext, footnote: string): Message {
   const cap = viCapOf(c);
@@ -202,7 +211,7 @@ function viCap(level: 80 | 100, c: AiCapFacts, ctx: MessageContext, footnote: st
     return {
       subject: `SheepKeep: đã dùng 80% ${cap} trong tháng này`,
       paragraphs: [
-        `${capitalise(cap)}: đã dùng ${viUsed(c)} trong tháng này.`,
+        `${capitalise(cap)}: đã dùng ${viUsed(c, ctx.region)} trong tháng này.`,
         'Khi đạt giới hạn, AI tạm dừng đến ngày 1 tháng sau. Ảnh chụp vẫn được lưu, và ảnh sẽ được đọc khi AI tiếp tục.',
       ],
       action: { label: 'Mở cài đặt AI', url: aiPage(ctx, c.scope) },
@@ -212,7 +221,7 @@ function viCap(level: 80 | 100, c: AiCapFacts, ctx: MessageContext, footnote: st
   return {
     subject: `SheepKeep: AI tạm dừng đến ${day(c.pausedUntil)}`,
     paragraphs: [
-      `${capitalise(cap)} đã đạt mức: ${viUsed(c)} trong tháng này.`,
+      `${capitalise(cap)} đã đạt mức: ${viUsed(c, ctx.region)} trong tháng này.`,
       `AI tạm dừng đến ${day(c.pausedUntil)}. Ảnh chụp vẫn được lưu, và ảnh sẽ được đọc khi AI tiếp tục. Để tiếp tục sớm hơn, hãy tăng hoặc bỏ giới hạn.`,
     ],
     action: { label: 'Tiếp tục ngay', url: aiPage(ctx, c.scope) },
@@ -263,8 +272,8 @@ export const VI: CoreTable = {
     ],
     footnote: 'Nếu bạn không thực hiện thay đổi này, hãy liên hệ với người quản lý SheepKeep này.',
   }),
-  'account-deletion': (m) => {
-    const day = mailDay('vi', m.purgeAfter, m.timezone);
+  'account-deletion': (m, ctx) => {
+    const day = mailDay('vi', m.purgeAfter, m.timezone, ctx.region);
     return {
       subject: `Tài khoản SheepKeep của bạn sẽ bị xóa vào ngày ${day}`,
       paragraphs: [
@@ -316,8 +325,8 @@ export const VI: CoreTable = {
     footnote: 'Nếu đó không phải bạn, bạn không cần làm gì.',
   }),
   'security-notice': (m, ctx) => VI_SECURITY[m.event](ctx),
-  'backup-code-used': (m) => {
-    const when = mailTime('vi', m.at, m.timeZone);
+  'backup-code-used': (m, ctx) => {
+    const when = mailTime('vi', m.at, m.timeZone, ctx.region);
     const device = deviceName(m, (browser, os) => `${browser} trên ${os}`);
     return {
       subject: 'Một mã sao lưu đã được dùng để đăng nhập vào tài khoản SheepKeep của bạn',
