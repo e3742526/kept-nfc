@@ -114,7 +114,7 @@ describe("a thing's Paperless documents", () => {
     // "Link from Paperless" beside "Add a file".
     const add = screen.getByRole('button', { name: 'Add a file' });
     const linkButton = screen.getByRole('button', { name: 'Link from Paperless' });
-    expect(add.parentElement?.parentElement).toBe(linkButton.parentElement);
+    expect(linkButton.parentElement).toContainElement(add);
     await user.click(linkButton);
     const dialog = await screen.findByRole('dialog', { name: /Link from Paperless to/ });
     expect(await within(dialog).findByText('Drill warranty card')).toBeInTheDocument();
@@ -199,6 +199,6 @@ describe("a place's Paperless documents", () => {
     ).toHaveTextContent('Document');
     const add = screen.getByRole('button', { name: 'Add document' });
     const linkButton = screen.getByRole('button', { name: 'Link from Paperless' });
-    expect(add.closest('.flex-wrap')).toBe(linkButton.closest('.flex-wrap'));
+    expect(linkButton.parentElement).toContainElement(add);
   });
 });

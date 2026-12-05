@@ -67,7 +67,7 @@ describe('the camera session', () => {
     const r = await openCamera({ secure: true, media: { getUserMedia } }, { deviceId: 'b2' });
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: false,
-      video: { deviceId: { exact: 'b2' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+      video: { deviceId: { exact: 'b2' }, width: { ideal: 2048 }, height: { ideal: 1152 } },
     });
     expect(r).toMatchObject({ ok: true, deviceId: 'b2', fellBack: false });
   });
@@ -81,7 +81,7 @@ describe('the camera session', () => {
     expect(r).toMatchObject({ ok: true, deviceId: 'b0', fellBack: true });
     expect(getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
-      video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } },
+      video: { facingMode: 'environment', width: { ideal: 2048 }, height: { ideal: 1152 } },
     });
 
     const denied = vi.fn().mockRejectedValue(new DOMException('no', 'NotAllowedError'));

@@ -283,7 +283,7 @@ describe('the confirmation card', () => {
     const s = await sheet();
     await within(s).findByText('Confirm 1 change');
     const card = within(s)
-      .getAllByRole('group', { name: 'Changes for you to confirm, drawn by Kept' })
+      .getAllByRole('group', { name: 'Changes for you to confirm, drawn by SheepKeep' })
       .find((r) => within(r).queryByText('Confirm 1 change')) as HTMLElement;
     await user.click(within(card).getByRole('button', { name: 'Confirm 1' }));
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -434,9 +434,8 @@ describe('the confirmation card', () => {
     });
     const all = within(card).getByRole('combobox', { name: 'Put all in…' });
     await waitFor(() => expect(all).toBeEnabled());
-    await user.type(all, 'Shel');
-    await screen.findByRole('option', { name: /Shelves/ });
-    await user.keyboard('{ArrowDown}{Enter}');
+    await user.click(all);
+    await user.click(await screen.findByRole('option', { name: /Shelves/ }));
     await waitFor(() =>
       expect(within(card).getAllByText('Shelves').length).toBeGreaterThanOrEqual(2),
     );

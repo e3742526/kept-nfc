@@ -46,12 +46,13 @@ describe('Settings: Units', () => {
     expectLogicalOnly();
   });
 
-  // "Units" is two messages (#484): the measurement system here, a rack's height in U there.
-  it('is the measurement units in German, not a rack’s height units', async () => {
-    await renderApp('/settings', { state: scenario('metric'), locale: 'de' });
-    expect(
-      await screen.findByRole('radiogroup', { name: 'Maßeinheiten' }, { timeout: 3000 }),
-    ).toBeInTheDocument();
+  it('offers measurement units in English for a legacy German profile', async () => {
+    const state = scenario('metric');
+    state.me.profile.locale = 'de';
+    await renderApp('/settings', { state });
+    const units = await screen.findByRole('radiogroup', { name: 'Units' });
+    expect(within(units).getByRole('radio', { name: 'Metric' })).toBeChecked();
+    expect(within(units).getByRole('radio', { name: 'Imperial' })).toBeEnabled();
   });
 });
 

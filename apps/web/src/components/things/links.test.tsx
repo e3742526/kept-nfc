@@ -1,4 +1,5 @@
 import { I18nProvider } from '@lingui/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -28,6 +29,7 @@ vi.mock('@/api/inventory/queries', async (importOriginal) => ({
 }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
+  useNavigate: () => vi.fn(),
 }));
 
 beforeAll(async () => {
@@ -37,9 +39,11 @@ beforeAll(async () => {
 describe('LinksSection', () => {
   it('lists a link of a kind this version does not know as related', () => {
     render(
-      <I18nProvider i18n={i18n}>
-        <LinksSection />
-      </I18nProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <LinksSection />
+        </I18nProvider>
+      </QueryClientProvider>,
     );
     expect(screen.getByText('Gun cabinet')).toBeInTheDocument();
     expect(screen.getByText('Related to')).toBeInTheDocument();

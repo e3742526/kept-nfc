@@ -15,7 +15,7 @@ describe('a shortcut opened signed out', () => {
       const state = signedOutScenario();
       state.me.user.twoFactorEnabled = false;
       const { user, router } = await renderApp(path, { state });
-      await findHeading('Sign in to Kept');
+      await findHeading('Sign in to SheepKeep');
       expect(router.state.location.search).toMatchObject({ next: path });
       await user.type(screen.getByLabelText('Email or username'), 'peter');
       await user.type(screen.getByLabelText('Password'), 'correct horse battery');

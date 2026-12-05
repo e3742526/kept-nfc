@@ -196,14 +196,14 @@ describe('choosing the back camera (#516)', () => {
     // With nothing chosen yet, the browser's own back camera, as before.
     expect(getUserMedia).toHaveBeenNthCalledWith(1, {
       audio: false,
-      video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } },
+      video: { facingMode: 'environment', width: { ideal: 2048 }, height: { ideal: 1152 } },
     });
 
     await user.click(await screen.findByRole('button', { name: 'Switch camera' }));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     expect(getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
-      video: { deviceId: { exact: 'b2' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+      video: { deviceId: { exact: 'b2' }, width: { ideal: 2048 }, height: { ideal: 1152 } },
     });
     expect(stops[0]).toHaveBeenCalled();
     await waitFor(() =>
