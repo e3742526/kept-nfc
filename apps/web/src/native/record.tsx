@@ -1277,7 +1277,7 @@ export function RecordScreen({
                       <h3 className="kept-card-title">
                         <Trans>Places and containers</Trans>
                       </h3>
-                      <ul className="grid gap-2">
+                      <ul className="kept-place-children grid gap-2">
                         {childPlaces.map(renderPlaceChild)}
                         {shownChildren.filter(({ isContainer }) => isContainer).map(renderChild)}
                       </ul>

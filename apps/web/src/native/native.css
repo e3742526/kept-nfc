@@ -257,6 +257,10 @@
     background-color 120ms ease;
 }
 
+.kept-phone .kept-place-children .kept-phone-row {
+  padding-block: 0.25rem;
+}
+
 .kept-phone .kept-phone-row[data-pressed] {
   transform: scale(0.985);
 }
