@@ -1,5 +1,5 @@
 /**
- * What's new in Kept for a release with no Highlights (fixes only): every update says something.
+ * What's new in SheepKeep for a release with no Highlights (fixes only): every update says something.
  * A short card, "Updated to" the version, "Fixes and small improvements" and the notes link, plus
  * the releases the person missed, if any. The rules hold: once per version per person, never on a
  * brand-new account, and Help shows it again.
@@ -48,19 +48,19 @@ afterEach(() => {
   hintSlot.release('whats_new');
 });
 
-const card = () => screen.queryByRole('dialog', { name: "What's new in Kept" });
+const card = () => screen.queryByRole('dialog', { name: "What's new in SheepKeep" });
 
 describe("What's new for a release without highlights", () => {
   it('shows a short card: the version, fixes and small improvements, the notes; Got it records it', async () => {
     const { user, mock } = await renderApp('/', { state: cameFrom('9.4.2') });
-    const dialog = await screen.findByRole('dialog', { name: "What's new in Kept" });
+    const dialog = await screen.findByRole('dialog', { name: "What's new in SheepKeep" });
     expect(dialog).toHaveTextContent('Updated to 9.4.3');
     expect(dialog).toHaveTextContent('from 9.4.2');
     expect(dialog).toHaveTextContent('Fixes and small improvements');
     expect(within(dialog).queryByRole('region', { name: 'Highlights' })).toBeNull();
     expect(within(dialog).getByRole('link', { name: /Full release notes/ })).toHaveAttribute(
       'href',
-      'https://github.com/keptinventory/kept/releases/tag/v9.4.3',
+      'https://github.com/e3742526/kept-nfc/releases/tag/v9.4.3',
     );
     // Came from the release just before: nothing missed.
     expect(within(dialog).queryByRole('button', { name: /^Also since/ })).toBeNull();
@@ -74,7 +74,7 @@ describe("What's new for a release without highlights", () => {
 
   it('with the releases missed since the person’s last one', async () => {
     const { user } = await renderApp('/', { state: cameFrom('9.4.0') });
-    const dialog = await screen.findByRole('dialog', { name: "What's new in Kept" });
+    const dialog = await screen.findByRole('dialog', { name: "What's new in SheepKeep" });
     const fold = within(dialog).getByRole('button', { name: 'Also since 9.4.0: 9.4.1, 9.4.2' });
     await user.click(fold);
     const missed = within(dialog).getByRole('region', { name: 'Also since 9.4.0: 9.4.1, 9.4.2' });
@@ -100,7 +100,7 @@ describe("What's new for a release without highlights", () => {
       'Version 9.4.3: fixes and small improvements.',
     );
     await user.click(screen.getByRole('button', { name: "What's new" }));
-    const dialog = await screen.findByRole('dialog', { name: "What's new in Kept" });
+    const dialog = await screen.findByRole('dialog', { name: "What's new in SheepKeep" });
     expect(dialog).toHaveTextContent('Updated to 9.4.3');
     expect(dialog).toHaveTextContent('Fixes and small improvements');
   });

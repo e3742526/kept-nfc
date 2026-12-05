@@ -295,6 +295,17 @@ const ON_DEMAND_ENTRIES = [
  * on demand too. scripts/check-bundle.mjs fails the build if a precached chunk imports one.
  */
 const HOUSEHOLD_SHARED = [
+  // The bundler can move these modules out of their on-demand entries into shared chunks.
+  '/papaparse/papaparse.min.js',
+  '/src/components/places/rack.tsx',
+  '/src/components/ai/caps.tsx',
+  '/src/components/purchase-lists/api.ts',
+  '/src/components/purchase-lists/forms.tsx',
+  '/packages/shared/src/purchase-lists.ts',
+  '/src/components/sharelinks/shared-view.tsx',
+  '/src/components/ops/ops-words.ts',
+  '/src/components/ops/kit-download.tsx',
+  '/src/components/ops/home-assistant-backups.tsx',
   // Thermal rendering and its local print store are shared by the on-demand queue and editor.
   '/src/components/labels/thermal/document.ts',
   '/src/components/labels/thermal/jobs.ts',
@@ -476,6 +487,8 @@ export default defineConfig(({ command }) => ({
           // (Ukrainian). cyrillic-ext holds no Ukrainian letter, and the ₴ it holds also comes in
           // latin-ext, which is declared later and so is what's used.
           'assets/ibm-plex-*-{cyrillic-ext,greek}-*.woff2',
+          // Plex Sans covers Latin offline. Fetch the Arabic face's extra Latin subsets when used.
+          'assets/ibm-plex-sans-arabic-{latin,latin-ext}-*.woff2',
         ],
       }),
   ],

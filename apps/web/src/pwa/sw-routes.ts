@@ -44,8 +44,10 @@ export function isHouseholdChunk(pathname: string): boolean {
 
 /** Optional IBM Plex subsets outside the offline font set. */
 export function isOptionalFont(pathname: string): boolean {
-  return /^\/assets\/ibm-plex-[^/]+-(?:cyrillic-ext|greek)-[^/]+\.woff2$/.test(
-    withoutIngressPrefix(pathname),
+  const path = withoutIngressPrefix(pathname);
+  return (
+    /^\/assets\/ibm-plex-[^/]+-(?:cyrillic-ext|greek)-[^/]+\.woff2$/.test(path) ||
+    /^\/assets\/ibm-plex-sans-arabic-latin-(?:ext-)?[^/]+\.woff2$/.test(path)
   );
 }
 
