@@ -212,7 +212,7 @@ describe('drawLabel', () => {
     const { ctx, texts } = raster(width, height);
     const l = label({ path: undefined });
     drawLabel(ctx, stock, l, qrMatrix(encode, l.url), 'Contents');
-    expect(texts[0]?.text).toBe('7KQ\u20114MZ');
+    expect(texts[0]?.text).toBe('GEN\u20117KQ4\u20118671');
     expect(texts.map((t) => t.text)).not.toContain('CONTENTS');
     expect(
       texts
@@ -228,7 +228,7 @@ describe('drawLabel', () => {
     const { ctx, texts } = raster(width, height);
     const l = label({ name: 'زينة رمضان', path: 'الجراج › الرف أ' });
     drawLabel(ctx, stock, l, qrMatrix(encode, l.url));
-    expect(texts[0]).toMatchObject({ text: '7KQ‑4MZ', direction: 'ltr', align: 'left' });
+    expect(texts[0]).toMatchObject({ text: 'GEN‑7KQ4‑8671', direction: 'ltr', align: 'left' });
     const name = texts.find((t) => t.text === 'زينة رمضان');
     expect(name).toMatchObject({ direction: 'rtl', align: 'right' });
     expect(name?.x).toBeGreaterThan(texts[0]?.x ?? 0);
@@ -239,7 +239,7 @@ describe('drawLabel', () => {
     const { width, height } = labelPixelSize(stock);
     const { ctx, texts } = raster(width, height);
     drawLabel(ctx, stock, label(), qrMatrix(encode, label().url));
-    expect(texts.map((t) => t.text)).toEqual(['7KQ‑4MZ']);
+    expect(texts.map((t) => t.text)).toEqual(['GEN‑7KQ4‑8671']);
   });
 });
 
@@ -250,10 +250,16 @@ describe('tape', () => {
     const { ctx, image, texts } = raster(width, height);
     drawLabel(ctx, stock, label({ name: 'Spare keys' }), qrMatrix(encode, label().url));
     expect(image.data.some((v, i) => i % 4 === 0 && v === 0)).toBe(false);
-    expect(texts.map((t) => t.text)).toEqual(['7KQ‑4MZ', 'Spare keys']);
+    expect(texts[0]?.text).toBe('GEN‑7KQ4‑8671');
+    expect(
+      texts
+        .slice(1)
+        .map((t) => t.text)
+        .join(' '),
+    ).toBe('Spare keys');
     const [code, name] = texts as [Text, Text];
-    expect(Number(/(\d+)px/.exec(code.font)?.[1])).toBeGreaterThanOrEqual(60);
-    expect(name.x).toBeGreaterThan(code.x + 7 * 0.6 * Number(/(\d+)px/.exec(code.font)?.[1]));
+    expect(Number(/(\d+)px/.exec(code.font)?.[1])).toBeGreaterThanOrEqual(45);
+    expect(name.x).toBeGreaterThan(code.x + 13 * 0.6 * Number(/(\d+)px/.exec(code.font)?.[1]));
   });
 
   it("the phone's scanner reads a narrow tape label back by its printed code", () => {
@@ -261,11 +267,20 @@ describe('tape', () => {
     // fallback face (Plex Mono has none), drawn here as Plex Mono's hyphen.
     const mono = loadMono();
     const sans = loadSans();
-    for (const key of ['tape_9', 'tape_12'] as const) {
+    for (const [key, alias, expected] of [
+      ['tape_9', undefined, 'GEN-K7D2-8765'],
+      ['tape_12', undefined, 'GEN-K7D2-8765'],
+      ['tape_12', 'TMP-ATOZ-1234', 'TMP-ATOZ-1234'],
+    ] as const) {
       const stock = labelStock(key);
       const { width, height } = labelPixelSize(stock);
       const { ctx, texts } = raster(width, height);
-      drawLabel(ctx, stock, label({ code: 'K7D2QX', name: 'Spare keys' }), []);
+      drawLabel(
+        ctx,
+        stock,
+        label({ code: 'K7D2QX', name: 'Spare keys', ...(alias ? { alias } : {}) }),
+        [],
+      );
       // The label as a photo would hold it: on a table, with room around it.
       const margin = 60;
       const ink = plane(width + 2 * margin, height + 2 * margin);
@@ -274,7 +289,7 @@ describe('tape', () => {
         const face = t.font.includes('Mono') ? mono : sans;
         // `top` baseline: the em box's top; Plex's ascender is 1.025 em.
         drawText(ink, face, {
-          text: t.text.replace('\u2011', '-'),
+          text: t.text.replaceAll('\u2011', '-'),
           size,
           letterSpacing: Number.parseFloat(t.letterSpacing) / size,
           x: t.x + margin,
@@ -285,7 +300,7 @@ describe('tape', () => {
       for (let i = 0; i < data.length; i++)
         data[i] = 235 - 215 * Math.min(1, ink.data[i] as number);
       const read = readPrintedCode({ width: ink.width, height: ink.height, data });
-      expect(read).toMatchObject({ code: 'K7D2QX', sure: true });
+      expect(read).toMatchObject({ code: expected, sure: true });
     }
   });
 });
@@ -298,7 +313,7 @@ describe('the code is set 0.06 em apart, as on the HTML label', () => {
     const { width, height } = labelPixelSize(stock);
     const { ctx, texts } = raster(width, height);
     drawLabel(ctx, stock, label(), qrMatrix(encode, label().url));
-    const code = texts.find((t) => t.text === '7KQ‑4MZ') as Text;
+    const code = texts.find((t) => t.text === 'GEN‑7KQ4‑8671') as Text;
     expect(Number.parseFloat(code.letterSpacing)).toBeCloseTo(sizeOf(code) * 0.06, 5);
     // Nothing else is spaced out.
     for (const t of texts.filter((x) => x !== code)) expect(t.letterSpacing).toBe('0px');
@@ -309,13 +324,18 @@ describe('the code is set 0.06 em apart, as on the HTML label', () => {
     const { width, height } = labelPixelSize(stock);
     const { ctx, texts } = raster(width, height, { letterSpacing: false });
     drawLabel(ctx, stock, label({ name: 'Spare keys' }), []);
-    const chars = texts.slice(0, 7);
-    expect(chars.map((t) => t.text).join('')).toBe('7KQ‑4MZ');
+    const chars = texts.slice(0, 13);
+    expect(chars.map((t) => t.text).join('')).toBe('GEN‑7KQ4‑8671');
     const size = sizeOf(chars[0] as Text);
     // The stand-in measures 0.55 em a character.
     for (let i = 1; i < chars.length; i++)
       expect((chars[i] as Text).x - (chars[i - 1] as Text).x).toBeCloseTo(size * (0.55 + 0.06), 5);
-    expect(texts[7]?.text).toBe('Spare keys');
+    expect(
+      texts
+        .slice(13)
+        .map((t) => t.text)
+        .join(' '),
+    ).toBe('Spare keys');
   });
 });
 

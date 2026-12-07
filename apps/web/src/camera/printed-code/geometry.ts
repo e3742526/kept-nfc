@@ -18,9 +18,8 @@ export const CELL_BOTTOM_EM = 0.12;
 export const COLS = 12;
 export const ROWS = 18;
 
-/** The characters a template exists for: the short-ID alphabet (no I, L, O or U), in its order
- * (a test holds it to @kept/shared's `ALPHABET`). */
-export const GLYPH_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** Numbered stickers use base36. Short-ID reads limit the matches to their own alphabet. */
+export const GLYPH_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /** Where sample (col, row) sits, in em from the slot's centre on the baseline (y down). */
 export function sampleAt(col: number, row: number): { u: number; v: number } {

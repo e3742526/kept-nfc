@@ -1,3 +1,4 @@
+import { stickerIdentifier } from '@kept/shared';
 import type { ReportLocale } from '../labels.js';
 import { dirOf, intlLocaleOf, numberingOf, numbersLocaleOf, sepOf } from '../locale.js';
 import { PDF_WORDS } from '../words/index.js';
@@ -91,7 +92,7 @@ export function buildMoveView(
       contentsTitle: w.contents(nf.format(b.lines.length + b.moreLines)),
       empty: w.empty,
       qr: ctx.withQr.has(b.containerId) ? `/qr/${b.containerId}.svg` : '',
-      code: b.shortCode ?? '',
+      code: stickerIdentifier(b.labelAlias ?? b.shortCode ?? ''),
       lines: b.lines.map((l) => ({
         name: l.name,
         quantity: nf.format(Number(l.quantity)),

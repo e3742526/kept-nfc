@@ -7,7 +7,7 @@ For printer profiles, roll layouts, offline thermal batches and calibration, see
 
 ## How it fits together
 
-- **The physical label is a short ID.** `short_ids` (D45, D112, D120) is the tag registry: six
+- **The registry uses a short ID.** `short_ids` (D45, D112, D120) is the tag registry: six
   Crockford characters, unique across the instance, never deleted or reissued; `blank`,
   `assigned` or `retired`; one target at a time, any number of codes per thing or place
   (`is_primary`). Claiming, moving, retiring and reprinting work on it, and the audit log keeps
@@ -25,9 +25,12 @@ For printer profiles, roll layouts, offline thermal batches and calibration, see
 - **Resolution.** `POST /api/v1/scan/resolve` answers an alias as its short ID: `open`, or `claim`
   with the short ID to claim. An alias someone can't see is the same `not_in_your_kept` as any
   other miss. Resolution runs under row-level security; a label is not a credential.
-- **Printing.** A label whose code has an alias prints the alias and its link, so a replacement
-  label (a reprint of the batch, or of the thing it was claimed for) is the same label. The QR is
-  vector, error correction M, a four-module quiet zone, its version chosen by the encoder.
+- **Printing.** Every sticker displays `PPP-XXXX-NNNN`. Blank sheets default to a `GEN` series.
+  A sticker with an issued alias keeps its prefix and number when reprinted. A sticker that
+  only has a short ID displays a predictable `GEN` identifier, such as `GEN-FAS5-8029` for
+  `FAS50X`. Typing either identifier opens the same label. Generated identifiers use the
+  reserved `GEN` sequences 8000–9023. Existing QR links and NFC tags still resolve. The QR
+  uses error correction M and a four-module quiet zone.
 - **Write-in sheet.** `letter_20_2x2in` is the OL330 layout: 2-inch squares, 4 × 5 on Letter,
   ¼-inch margins, ⅛ inch between rows and none between columns, measured from a sheet laid out for
   that stock. Each label prints the code and the QR across the top and four grey lines to write
@@ -74,9 +77,9 @@ None of these has been run yet; they need an iPhone, signing and the label host 
   its thing is merged into another and retires when its target is purged. The registry has the
   states and the audit trail; routes to move a label to another thing or place, or retire a lost
   one, are not written yet.
-- **Offline scan of numbered labels.** The phone's snapshot carries no series, so offline an
-  already printed numbered label is checked again online. Thermal batch creation supports offline
-  manifests and later registration through the thermal printing screen.
+- **Offline scan of guarded labels.** A derived `GEN` identifier and an unguarded series alias
+  can resolve from the phone's snapshot. Guarded QR references are checked online. Thermal
+  batch creation supports offline manifests and later registration through the thermal printing screen.
 - **NFC hardware registry.** Tags are written through Core NFC's NDEF session, which doesn't give
   the chip's UID or type. Recording the UID and chip (NTAG213/215/216) needs an ISO 14443 tag
   session and a table of its own; until then a tag is identified by what it holds, which is enough

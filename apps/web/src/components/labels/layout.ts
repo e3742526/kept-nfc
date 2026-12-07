@@ -17,7 +17,7 @@ import {
   type LabelCell,
   type LabelStock,
   PRINTED_CODE_HYPHEN,
-  printedCode,
+  stickerIdentifier,
 } from '@kept/shared';
 import type { LabelCellContent } from '@/api/capture/types';
 
@@ -123,16 +123,11 @@ export type CellMetrics = {
 };
 
 /**
- * What a label prints as its code: a numbered label's alias, else the short ID's printed form,
- * both with non-breaking hyphens so they never wrap.
+ * Use non-breaking hyphens so the sticker's identifier stays on one line.
  */
 export function shownCode(label: Pick<LabelCellContent, 'code' | 'alias'>): string {
-  return label.alias ? label.alias.replaceAll('-', PRINTED_CODE_HYPHEN) : printedCode(label.code);
+  return stickerIdentifier(label.alias ?? label.code).replaceAll('-', PRINTED_CODE_HYPHEN);
 }
-
-/** How many characters the printed code is: a short ID's 7, a numbered label's 13. */
-export const codeChars = (label: { alias?: string }): number =>
-  label.alias ? label.alias.length : 7;
 
 /** The smallest name and place a label sets, in mm (about 6.2 pt and 5.7 pt): still readable. */
 export const NAME_MIN = 2.2;
@@ -154,15 +149,15 @@ const floor2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100;
 
 /**
  * The parts of one label, scaled from the designs' 40 × 30 mm label (D134: QR, the code large in
- * mono, the name, the place). The code never wraps: it shrinks to fit the text column. The name
- * starts at about a tenth of the label's height (never larger than four fifths of the code), the
- * place at four fifths of the name; fit.ts steps both down when a long one needs it.
+ * mono, the name, the place). The code shrinks to fit on one line. The name starts at about a
+ * tenth of the label's height and the place at four fifths of the name. fit.ts steps both down
+ * when a long one needs it.
  */
-export function cellMetrics(stock: LabelStock, codeChars = 7): CellMetrics {
+export function cellMetrics(stock: LabelStock, codeChars = 13): CellMetrics {
   if (isTape(stock)) return tapeMetrics(stock, codeChars);
   if (isStacked(stock)) return stackedMetrics(stock, codeChars);
   if (isRuled(stock)) return ruledMetrics(stock, codeChars);
-  if (stock.content === 'code') return codeOnlyMetrics(stock);
+  if (stock.content === 'code') return codeOnlyMetrics(stock, codeChars);
   const { w, h } = stock.cell;
   const pad = Math.max(1.5, h * 0.06);
   // Allow 0.4 mm per module for a 37-module label link, including its quiet zone.
@@ -170,7 +165,7 @@ export function cellMetrics(stock: LabelStock, codeChars = 7): CellMetrics {
   const text = Math.max(0, w - qr - 3 * pad);
   const compact = stock.content === 'compact';
   const code = Math.min(h * (compact ? 0.16 : 0.13), text / codeEm(codeChars));
-  const name = floor2(Math.max(NAME_MIN, Math.min(h * 0.095, code * 0.8)));
+  const name = floor2(Math.max(NAME_MIN, Math.min(h * 0.095, (text / CODE_EM) * 0.8)));
   return {
     pad,
     qr,
@@ -291,7 +286,8 @@ function tapeMetrics(stock: LabelStock, codeChars: number): CellMetrics {
       room: h - 2 * pad,
     };
   }
-  const code = band * 0.62 * Math.min(1, CODE_EM / codeEm(codeChars));
+  // Leave at least a quarter of the printable width for the name.
+  const code = Math.min(band * 0.62, ((w - 3 * pad) * 0.75) / codeEm(codeChars));
   const codeColumn = code * codeEm(codeChars);
   const text = Math.max(0, w - codeColumn - 3 * pad);
   const name = floor2(Math.max(NAME_MIN, Math.min(band * 0.4, code * 0.6)));
@@ -312,15 +308,15 @@ function tapeMetrics(stock: LabelStock, codeChars: number): CellMetrics {
 }
 
 /**
- * A label too small for a QR to scan (#389: a 10 mm high cell): the short ID alone, as large as
+ * A label too small for a QR to scan (#389: a 10 mm high cell): the identifier alone, as large as
  * the cell allows, in a column of its own like narrow tape's, so the HTML label and the PNG draw
  * it the same way. No name and no place.
  */
-function codeOnlyMetrics(stock: LabelStock): CellMetrics {
+function codeOnlyMetrics(stock: LabelStock, codeChars: number): CellMetrics {
   const { w, h } = stock.cell;
   const pad = Math.max(0.8, Math.min(w, h) * 0.1);
   const codeColumn = Math.max(0, w - 3 * pad);
-  const code = Math.min((h - 2 * pad) * 0.75, codeColumn / CODE_EM);
+  const code = Math.min((h - 2 * pad) * 0.75, codeColumn / codeEm(codeChars));
   return {
     pad,
     qr: 0,

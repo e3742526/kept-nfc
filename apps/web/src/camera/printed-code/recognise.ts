@@ -1,24 +1,21 @@
 /**
- * Reading a printed short code (#303) from a camera frame, on the phone, with no QR: the code is
- * always set the same way (IBM Plex Mono 600, three characters, a hyphen, three, from the
- * 32-character alphabet), so a small purpose-built reader does what a general OCR engine would,
- * in a few kilobytes:
+ * Read a printed ID from a camera frame when no QR is available (#303). Stickers use IBM Plex
+ * Mono 600 in either the short-ID or numbered format.
  *
  * 1. **Binarise** against the local light (a mean and spread over a window, from integral images),
  *    once for dark ink and once for light ink on dark tape.
  * 2. **Components:** each blob of ink, 8-connected, with its box.
- * 3. **Lines:** six glyph-sized blobs of one height at one pitch, with a hyphen in a one-glyph gap
- *    after the third and no glyph of that height just before or after: the printed code's shape,
- *    which ordinary words, barcodes and smaller text beside the code don't have.
+ * 3. **Lines:** glyph-sized blobs of one height at one pitch, with hyphens in the expected
+ *    gaps and no glyph of that height just before or after the ID.
  * 4. **Glyphs:** each slot is sampled along the line (so a turned label reads), in the cell the
- *    templates were drawn in, at a few scales and shifts, and compared with the 32 templates by
+ *    templates were drawn in, at a few scales and shifts, and compared with the glyph templates by
  *    normalised cross-correlation, which ignores brightness and contrast.
  * 5. **Sure or not:** every glyph must match well, and clearly better than its next-best
  *    character. A read that isn't sure still comes back, marked so: the scanner asks the person.
  *
  * Pure functions on a grey image, so it runs and is tested anywhere (no canvas, no DOM).
  */
-import { SHORT_CODE } from '@kept/shared';
+import { ALPHABET, isDeviceLabel, SHORT_CODE } from '@kept/shared';
 import { CAP_EM, COLS, GLYPH_CHARS, ROWS, sampleAt } from './geometry';
 import { likeness, normalise, templates } from './templates';
 
@@ -233,72 +230,77 @@ function nextRight(a: Blob, glyphs: readonly Blob[], lo: number, hi: number): Bl
   return best;
 }
 
-/**
- * Every run of blobs shaped like a printed code, each as its six glyphs in reading order: one
- * height (a fifth less, or a third more for Q's tail), one pitch (0.6–1.25 of the height, each
- * within a fifth of the others), a gap of about two pitches after the third with a hyphen in it
- * and no glyph, and no glyph of that height within one and a half pitches before the first or
- * after the last.
- */
+const shortSlots = [0, 1, 2, 4, 5, 6];
+const numberedSlots = [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 12];
+
+/** Runs of evenly spaced glyphs, with a real hyphen in each expected gap. */
 export function findCodeLines(blobs: readonly Blob[]): Blob[][] {
   const glyphs = blobs.filter(glyphLike);
   const dashes = blobs.filter(dashLike);
   const lines: Blob[][] = [];
-  for (const first of glyphs) {
-    const run: Blob[] = [first];
-    let ok = true;
-    for (let k = 1; k < 6 && ok; k++) {
-      const prev = run[k - 1] as Blob;
-      const next =
-        k === 3 ? nextRight(prev, glyphs, 1.35, 2.6) : nextRight(prev, glyphs, 0.6, 1.25);
-      if (next) run.push(next);
-      else ok = false;
-    }
-    if (!ok) continue;
-    const [g0, , g2, g3, , g5] = run as [Blob, Blob, Blob, Blob, Blob, Blob];
-    // One height (Q's tail makes it about a third taller).
-    const h = median(run.map(bh));
-    if (run.some((b) => bh(b) < 0.8 * h || bh(b) > 1.38 * h)) continue;
-    // One pitch, and the hyphen's gap about two of them.
-    const gaps = run
-      .slice(1)
-      .map((b, i) => Math.hypot(cx(b) - cx(run[i] as Blob), cy(b) - cy(run[i] as Blob)));
-    const p = median([gaps[0], gaps[1], gaps[3], gaps[4]] as number[]);
-    if (p < 0.6 * h || p > 1.25 * h) continue;
-    if ([0, 1, 3, 4].some((i) => Math.abs((gaps[i] as number) - p) > 0.2 * p)) continue;
-    const mid = gaps[2] as number;
-    if (mid < 1.7 * p || mid > 2.4 * p) continue;
-    // The direction of the line; nothing of the code's height just before or after it.
-    const ux = (cx(g5) - cx(g0)) / (6 * p);
-    const uy = (cy(g5) - cy(g0)) / (6 * p);
-    const along = (b: Blob, from: Blob) => (cx(b) - cx(from)) * ux + (cy(b) - cy(from)) * uy;
-    const across = (b: Blob, from: Blob) =>
-      Math.abs(-(cx(b) - cx(from)) * uy + (cy(b) - cy(from)) * ux);
-    const span = along(g3, g2);
-    const crowded = glyphs.some(
-      (b) =>
-        !run.includes(b) &&
-        alike(b, g0, 0.7) &&
-        across(b, g0) < 0.5 * h &&
-        ((along(b, g0) < 0 && along(b, g0) > -1.6 * p) ||
-          (along(b, g5) > 0 && along(b, g5) < 1.6 * p) ||
-          (along(b, g2) > 0.3 * span && along(b, g2) < 0.7 * span)),
-    );
-    if (crowded) continue;
-    // The hyphen: a short bar between the third and fourth glyphs, near the middle of their height.
-    const hyphen = dashes.some((d) => {
-      const t = along(d, g2) / span;
-      return (
-        t > 0.3 &&
-        t < 0.7 &&
-        across(d, g2) < 0.3 * h &&
-        bh(d) <= 0.35 * h &&
-        bw(d) >= 0.15 * h &&
-        bw(d) <= 0.9 * h
+  for (const slots of [numberedSlots, shortSlots]) {
+    const strides = slots.slice(1).map((slot, i) => slot - (slots[i] as number));
+    for (const first of glyphs) {
+      const run: Blob[] = [first];
+      for (const stride of strides) {
+        const prev = run[run.length - 1] as Blob;
+        const next =
+          stride === 2 ? nextRight(prev, glyphs, 1.35, 2.6) : nextRight(prev, glyphs, 0.6, 1.25);
+        if (!next) break;
+        run.push(next);
+      }
+      if (run.length !== slots.length) continue;
+      const h = median(run.map(bh));
+      if (run.some((b) => bh(b) < 0.8 * h || bh(b) > 1.38 * h)) continue;
+
+      const gaps = run
+        .slice(1)
+        .map((b, i) => Math.hypot(cx(b) - cx(run[i] as Blob), cy(b) - cy(run[i] as Blob)));
+      const p = median(gaps.filter((_, i) => strides[i] === 1));
+      if (p < 0.6 * h || p > 1.25 * h) continue;
+      if (
+        gaps.some((gap, i) =>
+          strides[i] === 1 ? Math.abs(gap - p) > 0.2 * p : gap < 1.7 * p || gap > 2.4 * p,
+        )
+      )
+        continue;
+
+      const last = run[run.length - 1] as Blob;
+      const width = (slots[slots.length - 1] as number) * p;
+      const ux = (cx(last) - cx(first)) / width;
+      const uy = (cy(last) - cy(first)) / width;
+      const along = (b: Blob, from: Blob) => (cx(b) - cx(from)) * ux + (cy(b) - cy(from)) * uy;
+      const across = (b: Blob, from: Blob) =>
+        Math.abs(-(cx(b) - cx(from)) * uy + (cy(b) - cy(from)) * ux);
+      const between = (b: Blob, left: Blob, right: Blob) => {
+        const t = along(b, left) / along(right, left);
+        return t > 0.3 && t < 0.7;
+      };
+      const separators = strides.flatMap((stride, i) =>
+        stride === 2 ? [[run[i] as Blob, run[i + 1] as Blob] as const] : [],
       );
-    });
-    if (!hyphen) continue;
-    if (!lines.some((l) => l[0] === first)) lines.push(run);
+      const crowded = glyphs.some(
+        (b) =>
+          !run.includes(b) &&
+          alike(b, first, 0.7) &&
+          across(b, first) < 0.5 * h &&
+          ((along(b, first) < 0 && along(b, first) > -1.6 * p) ||
+            (along(b, last) > 0 && along(b, last) < 1.6 * p) ||
+            separators.some(([left, right]) => between(b, left, right))),
+      );
+      if (crowded) continue;
+      const hyphens = separators.every(([left, right]) =>
+        dashes.some(
+          (d) =>
+            between(d, left, right) &&
+            across(d, left) < 0.3 * h &&
+            bh(d) <= 0.35 * h &&
+            bw(d) >= 0.15 * h &&
+            bw(d) <= 0.9 * h,
+        ),
+      );
+      if (hyphens && !lines.some((line) => line[0] === first)) lines.push(run);
+    }
   }
   return lines;
 }
@@ -375,6 +377,7 @@ function readGlyph(
   uy: number,
   em: number,
   polarity: Polarity,
+  alphabet: string,
 ): GlyphMatch {
   const best = new Map<string, number>();
   const per = COLS * ROWS;
@@ -406,10 +409,11 @@ function readGlyph(
         const v = normalise(cell);
         const all = templates();
         for (let t = 0; t < all.length; t++) {
+          const ch = GLYPH_CHARS[t] as string;
+          if (!alphabet.includes(ch)) continue;
           const tpl = all[t] as Float32Array;
           let score = 0;
           for (let i = 0; i < per; i++) score += (v[i] as number) * (tpl[i] as number);
-          const ch = GLYPH_CHARS[t] as string;
           if (score > (best.get(ch) ?? -2)) best.set(ch, score);
         }
       }
@@ -432,19 +436,21 @@ function readGlyph(
   return { char, score: top, margin: lead(char, top, next, second) };
 }
 
-/** The code the characters spell, if they are six of the alphabet; else null. */
+/** The code the characters spell, if they form a short ID or a numbered sticker. */
 export function codeOf(chars: readonly string[]): string | null {
   const code = chars.join('');
+  if (chars.length === 11) {
+    const alias = `${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}`;
+    return isDeviceLabel(alias) ? alias : null;
+  }
   return chars.length === 6 && SHORT_CODE.test(code) ? code : null;
 }
 
-const SLOTS = [0, 1, 2, 4, 5, 6] as const;
-
 /** One found line, read glyph by glyph. */
 function readLine(g: Gray, line: readonly Blob[], polarity: Polarity): PrintedRead | null {
-  // The slots' centres on a straight line: least squares over slot numbers 0, 1, 2, 4, 5, 6.
-  const n = 6;
-  const ks: readonly number[] = SLOTS;
+  // Fit the slot centres on a straight line, leaving one gap per hyphen.
+  const n = line.length;
+  const ks = n === shortSlots.length ? shortSlots : numberedSlots;
   const mk = ks.reduce((a, k) => a + k, 0) / n;
   const xs = line.map(cx);
   const ys = line.map(cy);
@@ -475,7 +481,15 @@ function readLine(g: Gray, line: readonly Blob[], polarity: Polarity): PrintedRe
     // The centre line runs through the middle of the capitals; the baseline is half a cap below.
     const mid = { x: mx + (k - mk) * px, y: my + (k - mk) * py };
     const base = { x: mid.x - uy * (cap / 2), y: mid.y + ux * (cap / 2) };
-    return readGlyph(g, base, ux, uy, em, polarity);
+    const alphabet =
+      ks === shortSlots
+        ? ALPHABET
+        : k < 3
+          ? GLYPH_CHARS.slice(10)
+          : k > 8
+            ? GLYPH_CHARS.slice(0, 10)
+            : GLYPH_CHARS;
+    return readGlyph(g, base, ux, uy, em, polarity, alphabet);
   });
   const code = codeOf(glyphs.map((m) => m.char));
   if (!code) return null;

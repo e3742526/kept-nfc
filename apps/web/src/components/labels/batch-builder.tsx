@@ -20,7 +20,7 @@
  * lands (the labels queries are refreshed, the preview left out), so a print is one dry run when
  * the builder opens and one create.
  */
-import { DEVICE_LABEL_PREFIXES, hasQr, isSheet, type LabelStock, labelStock } from '@kept/shared';
+import { hasQr, isSheet, type LabelStock, labelStock } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -151,10 +151,7 @@ export function BatchBuilder({
     return Math.min(MAX_BLANK, source.blankCount ?? (isSheet(first) ? perPage(first) : 10));
   });
   const blank = source.kind === 'blank';
-  // A blank sheet's labels: short IDs, or a numbered series (`BIN-A09Z-0001`, labels/series.ts).
-  const [numbering, setNumbering] = useState<'codes' | 'series'>('codes');
-  const [prefix, setPrefix] = useState<LabelPrefix>(DEVICE_LABEL_PREFIXES[0]);
-  const series = blank && numbering === 'series';
+  const [prefix, setPrefix] = useState<LabelPrefix>('GEN');
   const summary = useLabelSummary(location.id);
   const unclaimed = summary.data?.blankUnclaimed ?? 0;
 
@@ -164,8 +161,7 @@ export function BatchBuilder({
     ...(source.thingIds ? { thingIds: source.thingIds } : {}),
     ...(source.placeIds ? { placeIds: source.placeIds } : {}),
     ...(source.unprinted ? { unprinted: source.unprinted } : {}),
-    ...(blank ? { blankCount } : {}),
-    ...(series ? { series: { prefix } } : {}),
+    ...(blank ? { blankCount, series: { prefix } } : {}),
     stock: stock.key,
     startCell,
   };
@@ -209,7 +205,7 @@ export function BatchBuilder({
   const tooLong = useMemo(() => labelsTooLong(stock, labels, measure), [stock, labels, measure]);
   const already = preview.data?.unconfirmed ?? null;
   const first = labels[0];
-  const sample = series ? seriesSample(prefix) : blankSample();
+  const sample = seriesSample(prefix);
   const { title: stockTitle } = stockText(stock);
   const countText = fmt.num(count);
   const pendingText = plural(pending, {
@@ -245,12 +241,7 @@ export function BatchBuilder({
           />
         ) : null}
         {blank ? (
-          <SeriesChoice
-            numbering={numbering}
-            onNumbering={setNumbering}
-            prefix={prefix}
-            onPrefix={setPrefix}
-          />
+          <LabelPrefixPicker label={t`Purpose`} value={prefix} change={setPrefix} />
         ) : (
           <section className="grid gap-2">
             <h2 className="eyebrow m-0">
@@ -355,6 +346,7 @@ export function BatchBuilder({
             value={startCell}
             onChange={setStart}
             labels={labels}
+            sample={sample}
             count={count}
             encode={encode}
             measure={measure}
@@ -483,43 +475,6 @@ function seriesSample(prefix: string): LabelCellContent {
   const base = blankSample();
   const alias = `${prefix}-0000-0001`;
   return { ...base, alias, url: base.url.replace(/\/l\/[^/]+$/, `/l/${alias}`) };
-}
-
-/** A blank sheet's codes: short IDs, or a numbered series with the purpose it is printed for. */
-function SeriesChoice({
-  numbering,
-  onNumbering,
-  prefix,
-  onPrefix,
-}: {
-  numbering: 'codes' | 'series';
-  onNumbering: (n: 'codes' | 'series') => void;
-  prefix: LabelPrefix;
-  onPrefix: (p: LabelPrefix) => void;
-}) {
-  const { t } = useLingui();
-  const example = isolate(`${prefix}-A09Z-0001`);
-  return (
-    <section className="grid gap-4">
-      <Segmented<'codes' | 'series'>
-        label={t`Label codes`}
-        value={numbering}
-        onChange={onNumbering}
-        options={[
-          { id: 'codes', label: t`Short IDs` },
-          { id: 'series', label: t`Numbered` },
-        ]}
-        description={
-          numbering === 'series'
-            ? t`Each label reads like ${example}: the purpose you pick, a new series and its number. A label can still be claimed for anything.`
-            : t`Each label gets its own six-character ID.`
-        }
-      />
-      {numbering === 'series' ? (
-        <LabelPrefixPicker label={t`Purpose`} value={prefix} change={onPrefix} />
-      ) : null}
-    </section>
-  );
 }
 
 /** "How many blank labels": a stepper, never an OS number picker. */

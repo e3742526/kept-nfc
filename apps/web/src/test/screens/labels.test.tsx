@@ -139,30 +139,31 @@ describe('the batch builder', () => {
     const cell = first.closest('[data-slot="preview-cell"]') as HTMLElement;
     expect(cell.querySelector('[data-slot="label-qr"] path')).not.toBeNull();
     expect(within(cell).getByText('HDMI cable, 2 m')).toBeInTheDocument();
-    expect(within(cell).getByText('7KQ‑4MZ')).toBeInTheDocument();
+    expect(within(cell).getByText('GEN‑7KQ4‑8671')).toBeInTheDocument();
     expect(cell.querySelector('[data-slot="label-place"]')).not.toBeNull();
     expect(
-      screen.getByText('Each label: QR code, name, where it is and short ID'),
+      screen.getByText('Each label: QR code, name, where it is and label ID'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: /A4 sheet, 65 labels/ }));
     const compact = screen.getByRole('radio', { name: 'Label 1, row 1, column 1: 7KQ4MZ' });
     const small = compact.closest('[data-slot="preview-cell"]') as HTMLElement;
     expect(small.querySelector('[data-slot="label-qr"] path')).not.toBeNull();
-    expect(within(small).getByText('7KQ‑4MZ')).toBeInTheDocument();
+    expect(within(small).getByText('GEN‑7KQ4‑8671')).toBeInTheDocument();
     expect(small.querySelector('[data-slot="label-name"]')).toBeNull();
-    expect(screen.getByText('Each label: QR code and short ID')).toBeInTheDocument();
+    expect(screen.getByText('Each label: QR code and label ID')).toBeInTheDocument();
   });
 
   it('offers named purposes and uses the selected prefix on a numbered sheet', async () => {
     const { user } = await renderApp(`/labels?loc=${IDS.home}&blank=24`);
-    await user.click(await screen.findByRole('radio', { name: 'Numbered' }));
-    const purpose = screen.getByRole('button', { name: /Purpose$/ });
-    expect(purpose).toHaveTextContent('BIN — Bin');
+    const purpose = await screen.findByRole('button', { name: /Purpose$/ });
+    expect(purpose).toHaveTextContent('GEN — General');
     await user.click(purpose);
     await user.click(await screen.findByRole('option', { name: 'DRW — Drawer' }));
     expect(purpose).toHaveTextContent('DRW — Drawer');
-    expect(screen.getByText(/Each label reads like.*DRW-A09Z-0001/)).toBeInTheDocument();
+    expect(screen.getAllByText('DRW‑0000‑0001')).not.toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Print 24 labels' }));
+    expect((await screen.findAllByText(/^DRW‑[A-Z0-9]{4}‑0001$/)).length).toBeGreaterThan(0);
   });
 
   it('a roll has no start cell, and a blank sheet counts its labels', async () => {
@@ -183,12 +184,12 @@ describe('label-maker tape', () => {
     await user.click(await screen.findByRole('radio', { name: /12 mm tape/ }));
     expect(
       screen.getByRole('radio', { name: /12 mm tape/ }).closest('label')?.textContent,
-    ).toContain('Label maker, short ID large, and the name');
+    ).toContain('Label maker, large label ID and name');
     expect(screen.queryByRole('radio', { name: /^Label 1,/ })).toBeNull();
     expect(screen.getByText('Label preview')).toBeInTheDocument();
     const label = document.querySelector('div[data-slot="label"]') as HTMLElement;
     expect(label.querySelector('[data-slot="label-qr"]')).toBeNull();
-    expect(within(label).getByText('7KQ‑4MZ')).toBeInTheDocument();
+    expect(within(label).getByText('GEN‑7KQ4‑8671')).toBeInTheDocument();
     // The name, wrapped over as many lines as it needs beside the code.
     const name = label.querySelector('[data-slot="label-name"]');
     expect([...(name?.children ?? [])].map((l) => l.textContent).join(' ')).toBe('HDMI cable, 2 m');
@@ -204,7 +205,7 @@ describe('label-maker tape', () => {
     await user.click(await screen.findByRole('radio', { name: /24 mm tape/ }));
     expect(
       screen.getByRole('radio', { name: /24 mm tape/ }).closest('label')?.textContent,
-    ).toContain('Label maker, QR code, short ID and name');
+    ).toContain('Label maker, QR code, label ID and name');
     const label = document.querySelector('div[data-slot="label"]') as HTMLElement;
     await waitFor(() => expect(label.querySelector('[data-slot="label-qr"] path')).not.toBeNull());
   });
@@ -496,7 +497,7 @@ describe('the print view', () => {
     const sheet = await screen.findByRole('region', { name: 'Sheet ١ of ١' });
     const name = within(sheet).getByText('كابل HDMI');
     expect(name.closest('p')).toHaveAttribute('dir', 'auto');
-    const code = within(sheet).getByText('AR7‑HDM');
+    const code = within(sheet).getByText('GEN‑AR7H‑8436');
     expect(code.tagName).toBe('BDI');
     expect(code).toHaveAttribute('dir', 'ltr');
     // The paper is laid out left to right like the maker's sheet, whatever the page's direction.
@@ -529,8 +530,9 @@ describe('the print view', () => {
     const sheet = await screen.findByRole('region', { name: 'Sheet 1 of 1' });
     expect(sheet.style.inlineSize).toBe('50mm');
     expect(sheet.style.blockSize).toBe('11.9mm');
-    expect(within(sheet).getByText('AR7‑HDM')).toBeInTheDocument();
-    expect(within(sheet).getByText('كابل HDMI')).toBeInTheDocument();
+    expect(within(sheet).getByText('GEN‑AR7H‑8436')).toBeInTheDocument();
+    const name = sheet.querySelector('[data-slot="label-name"]');
+    expect([...(name?.children ?? [])].map((line) => line.textContent).join(' ')).toBe('كابل HDMI');
     expect(sheet.querySelector('[data-slot="label-qr"]')).toBeNull();
     expect(screen.getByText('12 mm tape')).toBeInTheDocument();
     expect(
@@ -543,7 +545,7 @@ describe('the print view', () => {
     state.capture.labelBatches.unshift(batch({ stock: 'a4_65_38x21', startCell: 3 }));
     await renderApp('/labels/01926f00-0000-7000-8000-000000100099', { state });
     const sheet = await screen.findByRole('region', { name: 'Sheet 1 of 1' });
-    expect(within(sheet).getByText('AR7‑HDM')).toBeInTheDocument();
+    expect(within(sheet).getByText('GEN‑AR7H‑8436')).toBeInTheDocument();
     expect(within(sheet).queryByText('كابل HDMI')).toBeNull();
     expect(sheet.querySelector('[data-cell="3"]')).not.toBeNull();
   });

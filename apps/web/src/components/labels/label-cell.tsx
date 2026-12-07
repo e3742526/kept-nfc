@@ -27,7 +27,6 @@ import {
   CODE_TRACKING,
   captionText,
   cellMetrics,
-  codeChars,
   LABEL_MONO,
   LABEL_SANS,
   mm,
@@ -51,7 +50,7 @@ export function LabelCell({
   /** How the name and place are measured (`useLabelMeasure`). */
   measure: TextMeasure;
 }) {
-  const m = cellMetrics(stock, codeChars(label));
+  const m = cellMetrics(stock);
   const value = qrValue(label, useQrContent());
   const qr = useMemo(() => {
     if (!encode || m.qr === 0) return null;

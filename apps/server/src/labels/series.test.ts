@@ -1,4 +1,4 @@
-import { parseDeviceLabel } from '@kept/shared';
+import { parseDeviceLabel, stickerIdentifier } from '@kept/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TestApp } from '../../test/app.js';
@@ -164,6 +164,16 @@ describe('a numbered series', () => {
 });
 
 describe('reading a numbered label', () => {
+  it('resolves a numbered sticker derived from an existing short ID with the same visibility', async () => {
+    const lamp = await createThing(t, louis, home, { name: 'Desk lamp' });
+    const sticker = stickerIdentifier(String(lamp.shortCode));
+    const target = { kind: 'thing', id: lamp.id, locationId: home.id };
+    for (const printed of [sticker, `${LABELS}/l/${sticker}`]) {
+      expect(ok(await resolve(talia, printed))).toEqual({ outcome: 'open', target });
+      expect(ok(await resolve(bruce, printed))).toEqual({ outcome: 'not_in_your_kept' });
+    }
+  });
+
   it('is its short ID: claim a blank, then it opens what it was claimed for', async () => {
     const out = ok(await numbered(louis, home, 'BIN', 1), 201) as unknown as { batch: Batch };
     const cell = out.batch.labels[0] as Cell;

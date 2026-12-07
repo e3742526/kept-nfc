@@ -104,9 +104,15 @@ type NativeResponse = { status: number; body: string; auditEvents?: string };
 export type LabelSheet = {
   columns: number;
   rows: number;
-  labels: { url: string; name?: string }[];
+  labels: { url: string; identifier?: string; name?: string }[];
 };
-export type LabelPdf = { url: string; name: string; widthMm: number; heightMm: number };
+export type LabelPdf = {
+  url: string;
+  identifier?: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+};
 
 type NativeKept = {
   imageCapabilities(input: { context: string }): Promise<ImageCapabilities>;

@@ -1,4 +1,4 @@
-import { labelStock, newId, usesThermalLabelEditor } from '@kept/shared';
+import { labelStock, newId, stickerIdentifier, usesThermalLabelEditor } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ListPlus, Printer, Tags } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -156,6 +156,7 @@ export function LabelSheets({
           kind: 'blank',
           stock: `letter_writable_${count}`,
           blankCount: count,
+          series: { prefix: 'GEN' },
         };
         const response = await adapters.transport.request<CreateLabelBatchResult>(
           connection,
@@ -185,7 +186,11 @@ export function LabelSheets({
       const labels = sheet.labels.map((label) => {
         const url = label.url || labelUrl(labelBase(connection), label.alias ?? label.code);
         if (approvedLabel(url, origins).status !== 'approved') throw new Error('Invalid label');
-        return { url, ...(label.name ? { name: label.name } : {}) };
+        return {
+          url,
+          identifier: stickerIdentifier(label.alias ?? label.code),
+          ...(label.name ? { name: label.name } : {}),
+        };
       });
       await adapters.media.shareLabelSheet(connection, {
         columns: stock.cols,

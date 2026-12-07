@@ -71,6 +71,10 @@ On iPhone, **Advanced label tools** uses one current label for identity replacem
 registration. Open thermal printing from a record or a single-label item or place batch to
 start with its code. For other batches, enter the specific label code or URL.
 
+On the standard 50 × 20 mm label, item models and a short excerpt from item notes print when
+**Show contents when they fit** is enabled and there is room. Handwriting lines start beneath the
+printed details. Two lines are requested by default, and **Handwriting lines** allows up to three.
+
 ### macOS and the LOSRECAL reference printer
 
 The LOSRECAL ITPP128 used here identifies over USB as a 4BARCODE 4B-2054M. The community driver

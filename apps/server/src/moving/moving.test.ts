@@ -870,6 +870,7 @@ describe('the contents sheets', () => {
       expect(text).toContain('Kitchen');
       expect(text).toContain('Teapot');
       expect(text).toContain('Flat → House');
+      expect(text).toMatch(/GEN-[A-Z0-9]{4}-[0-9]{4}/);
     },
     60_000,
   );

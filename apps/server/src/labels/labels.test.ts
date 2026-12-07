@@ -43,6 +43,7 @@ type Batch = {
     url: string;
     kind: string;
     name?: string;
+    notes?: string;
     path?: string;
     targetId?: string;
   }[];
@@ -142,7 +143,11 @@ describe('POST /api/v1/labels/batches', () => {
   });
   // catalogue: POST /api/v1/labels/batches
   it('labels listed things with their codes, links, names and paths, audited', async () => {
-    const drill = await createThing(t, ibrahim, home, { name: 'Drill', placeId: shelf });
+    const drill = await createThing(t, ibrahim, home, {
+      name: 'Drill',
+      notes: 'Spare battery in the case',
+      placeId: shelf,
+    });
     const cables = await createThing(t, ibrahim, home, { name: 'HDMI cable', quantity: 6 });
     const theirs = await createThing(t, bruce, garage, { name: 'Crate' });
     const res = await batch(louis, {
@@ -162,6 +167,7 @@ describe('POST /api/v1/labels/batches', () => {
         url: `${t.publicUrl}/l/${drill.shortCode}`,
         kind: 'thing',
         name: 'Drill',
+        notes: 'Spare battery in the case',
         path: expect.stringContaining('Shelf A'),
         targetId: drill.id,
       },
@@ -175,6 +181,7 @@ describe('POST /api/v1/labels/batches', () => {
       drill.shortCode,
       cables.shortCode,
     ]);
+    expect((again as unknown as Batch).labels[0]?.notes).toBe('Spare battery in the case');
   });
 
   it('refuses a viewer (403), an outsider (404), a bad start cell, and a batch of nothing', async () => {
@@ -316,7 +323,11 @@ describe('a dry run (the preview)', () => {
       placeId: cupboard,
       typeId: await builtinType(db, 'box_bin'),
     });
-    const jar = await createThing(t, ibrahim, loc, { name: 'Cumin', containerId: box.id });
+    const jar = await createThing(t, ibrahim, loc, {
+      name: 'Cumin',
+      notes: 'Whole seeds',
+      containerId: box.id,
+    });
     const batches = async () =>
       (
         await own<{ n: number }>(
@@ -340,6 +351,7 @@ describe('a dry run (the preview)', () => {
           url: `${t.publicUrl}/l/${jar.shortCode}`,
           kind: 'thing',
           name: 'Cumin',
+          notes: 'Whole seeds',
           path: 'Kitchen › Cupboard › Spice box',
           targetId: jar.id,
         },

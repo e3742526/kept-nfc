@@ -534,15 +534,18 @@ async function readCodes({ client, out }: PageContext, q: Slice): Promise<Read> 
     printed_at: Date | null;
     superseded_at: Date | null;
     alias: string | null;
+    guarded: boolean | null;
   }>(
-    // A numbered label's alias, for reading it offline: only an unguarded series (a guarded
-    // label carries a check the phone leaves to the server).
+    // Guarded and imported aliases can be printed from the cache. Scan resolution still asks
+    // the server to verify those references.
     `SELECT c.code, c.location_id, c.thing_id, c.place_id, c.state, c.is_primary,
             c.printed_at, c.superseded_at,
-            (SELECT ls.prefix || '-' || ls.series || '-' || lpad(la.sequence::text, 4, '0')
-               FROM public.label_aliases la JOIN public.label_series ls ON ls.id = la.series_id
-              WHERE la.code = c.code AND NOT ls.guarded) AS alias
+            coalesce(ls.prefix || '-' || ls.series || '-' || lpad(la.sequence::text, 4, '0'),
+                     left(c.imported_label_ref, 13)) AS alias,
+            coalesce(ls.guarded, c.imported_label_ref IS NOT NULL) AS guarded
        FROM public.short_ids c
+       LEFT JOIN public.label_aliases la ON la.code = c.code
+       LEFT JOIN public.label_series ls ON ls.id = la.series_id
       WHERE ${w.where}
       ORDER BY ${w.order}
       LIMIT ${limit}`,
@@ -558,7 +561,7 @@ async function readCodes({ client, out }: PageContext, q: Slice): Promise<Read> 
       isPrimary: r.is_primary,
       ...(r.printed_at ? { printedAt: r.printed_at.toISOString() } : {}),
       ...(r.superseded_at ? { superseded: true } : {}),
-      ...(r.alias ? { alias: r.alias } : {}),
+      ...(r.alias ? (r.guarded ? { printAlias: r.alias } : { alias: r.alias }) : {}),
     });
   }
   return readOf(rows, (r) => [r.code]);

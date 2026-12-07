@@ -1,4 +1,4 @@
-import { newId } from '@kept/shared';
+import { newId, stickerIdentifier } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Camera, Nfc, QrCode as QrCodeIcon, Tag, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
@@ -607,6 +607,7 @@ export function ItemLabelPicker({
                       void run(() =>
                         adapters.media.shareLabelPdf(connection, {
                           url: valueUrl,
+                          identifier: stickerIdentifier(value.code),
                           name: itemName.trim() || t`New item`,
                           ...size,
                         }),

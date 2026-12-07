@@ -15,7 +15,7 @@
 import type { LabelStock } from '@kept/shared';
 import { useMemo, useSyncExternalStore } from 'react';
 import type { LabelCellContent } from '@/api/capture/types';
-import { cellMetrics, codeChars, LABEL_SANS, NAME_MIN, PATH_MIN } from './layout';
+import { cellMetrics, LABEL_SANS, NAME_MIN, PATH_MIN } from './layout';
 
 export { NAME_MIN, PATH_MIN };
 
@@ -87,7 +87,7 @@ export function fitLabel(
   text: { name?: string; path?: string; alias?: string },
   measure: TextMeasure,
 ): LabelFit {
-  const m = cellMetrics(stock, codeChars(text));
+  const m = cellMetrics(stock);
   const name = text.name?.trim() ?? '';
   const path = m.place ? (text.path?.trim() ?? '') : '';
   if (m.compact || (!name && !path)) return { name: null, path: null, fits: true };

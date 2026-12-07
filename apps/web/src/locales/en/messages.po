@@ -11744,29 +11744,21 @@ msgstr "Each instruction plan"
 msgid "Each keeps its own record. Something already lent or in repair stays here."
 msgstr "Each keeps its own record. Something already lent or in repair stays here."
 
-#: src/components/labels/batch-builder.tsx
-msgid "Each label gets its own six-character ID."
-msgstr "Each label gets its own six-character ID."
-
 #: src/components/ai/labels.ts
 msgid "Each label or nameplate photo"
 msgstr "Each label or nameplate photo"
 
-#: src/components/labels/batch-builder.tsx
-msgid "Each label reads like {example}: the purpose you pick, a new series and its number. A label can still be claimed for anything."
-msgstr "Each label reads like {example}: the purpose you pick, a new series and its number. A label can still be claimed for anything."
+#: src/components/labels/start-cell.tsx
+msgid "Each label: QR code and label ID"
+msgstr "Each label: QR code and label ID"
 
 #: src/components/labels/start-cell.tsx
-msgid "Each label: QR code and short ID"
-msgstr "Each label: QR code and short ID"
+msgid "Each label: QR code and label ID. The codes are made when you print."
+msgstr "Each label: QR code and label ID. The codes are made when you print."
 
 #: src/components/labels/start-cell.tsx
-msgid "Each label: QR code and short ID. The codes are made when you print."
-msgstr "Each label: QR code and short ID. The codes are made when you print."
-
-#: src/components/labels/start-cell.tsx
-msgid "Each label: QR code, name, where it is and short ID"
-msgstr "Each label: QR code, name, where it is and short ID"
+msgid "Each label: QR code, name, where it is and label ID"
+msgstr "Each label: QR code, name, where it is and label ID"
 
 #: src/components/admin/embeddings-source.tsx
 msgid "Each location's AI"
@@ -16748,10 +16740,6 @@ msgstr "Label claims"
 msgid "Label code:"
 msgstr "Label code:"
 
-#: src/components/labels/batch-builder.tsx
-msgid "Label codes"
-msgstr "Label codes"
-
 #: src/routes/_app/p.$id.tsx
 msgid "Label everything here"
 msgstr "Label everything here"
@@ -16777,12 +16765,12 @@ msgid "Label layout"
 msgstr "Label layout"
 
 #: src/components/labels/stock-picker.tsx
-msgid "Label maker{separator}QR code, short ID and name"
-msgstr "Label maker{separator}QR code, short ID and name"
+msgid "Label maker{separator}large label ID and name"
+msgstr "Label maker{separator}large label ID and name"
 
 #: src/components/labels/stock-picker.tsx
-msgid "Label maker{separator}short ID large, and the name"
-msgstr "Label maker{separator}short ID large, and the name"
+msgid "Label maker{separator}QR code, label ID and name"
+msgstr "Label maker{separator}QR code, label ID and name"
 
 #: src/components/labels/thermal/studio.tsx
 msgid "Label mode"
@@ -21948,10 +21936,6 @@ msgstr "number plate"
 msgid "Number, name or room"
 msgstr "Number, name or room"
 
-#: src/components/labels/batch-builder.tsx
-msgid "Numbered"
-msgstr "Numbered"
-
 #: src/assistant/confirm-card.tsx
 #: src/components/places/furniture.tsx
 #: src/components/places/rack.tsx
@@ -25353,8 +25337,11 @@ msgstr "QR and NFC label"
 msgid "QR code and item details"
 msgstr "QR code and item details"
 
-#: src/components/labels/label-setup.tsx
 #: src/components/labels/stock-picker.tsx
+msgid "QR code and label ID"
+msgstr "QR code and label ID"
+
+#: src/components/labels/label-setup.tsx
 msgid "QR code and short ID"
 msgstr "QR code and short ID"
 
@@ -25370,8 +25357,11 @@ msgstr "QR code for your authenticator app"
 msgid "QR code, category and contents"
 msgstr "QR code, category and contents"
 
-#: src/components/labels/label-setup.tsx
 #: src/components/labels/stock-picker.tsx
+msgid "QR code, label ID, name and place"
+msgstr "QR code, label ID, name and place"
+
+#: src/components/labels/label-setup.tsx
 msgid "QR code, short ID, name and place"
 msgstr "QR code, short ID, name and place"
 
@@ -30015,10 +30005,6 @@ msgstr "Short ID"
 msgid "Short ID only"
 msgstr "Short ID only"
 
-#: src/components/labels/batch-builder.tsx
-msgid "Short IDs"
-msgstr "Short IDs"
-
 #: src/components/bom/screen.tsx
 msgid "Short on stock"
 msgstr "Short on stock"
@@ -32478,6 +32464,10 @@ msgstr "The key was rotated or the backup settings changed, so the kit you have 
 msgid "The label as it prints: {0}"
 msgstr "The label as it prints: {0}"
 
+#: src/components/labels/stock-picker.tsx
+msgid "the label ID only"
+msgstr "the label ID only"
+
 #: src/native/capture-form.tsx
 msgid "The label is not added to these items. It stays here for the next item you save."
 msgstr "The label is not added to these items. It stays here for the next item you save."
@@ -33057,10 +33047,6 @@ msgstr "The server's own key, as ssh-keyscan prints it without the host name. Sh
 #: src/routes/_print/labels.$batchId.tsx
 msgid "The sheet this batch was made for was deleted. It prints on {stockTitle} instead."
 msgstr "The sheet this batch was made for was deleted. It prints on {stockTitle} instead."
-
-#: src/components/labels/stock-picker.tsx
-msgid "the short ID only"
-msgstr "the short ID only"
 
 #: src/routes/auth/confirm.tsx
 msgid "The sign-in link is missing its code. Open it straight from the email, or ask for a new one."

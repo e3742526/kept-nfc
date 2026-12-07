@@ -80,7 +80,7 @@ describe('the sheet preview', () => {
     expect(nameLines.length).toBeGreaterThan(1);
     expect(nameLines.join(' ')).toBe(LONG);
     expect(preview.textContent).not.toMatch(/…/);
-    expect(within(preview).getByText('7KQ‑4MZ')).toBeInTheDocument();
+    expect(within(preview).getByText('GEN‑7KQ4‑8671')).toBeInTheDocument();
     // A real QR: modules drawn, not an icon.
     expect(preview.querySelector('[data-slot="label-qr"] path')?.getAttribute('d')).toMatch(/^M/);
     // The cell is the stock's own size, on the paper at the print's position.
@@ -88,7 +88,7 @@ describe('the sheet preview', () => {
     expect(cell.style.blockSize).toBe('37mm');
     expect(cell.style.insetBlockStart).toBe('0.5mm');
     expect(
-      screen.getByText('Each label: QR code, name, where it is and short ID'),
+      screen.getByText('Each label: QR code, name, where it is and label ID'),
     ).toBeInTheDocument();
     // Cells that won't print stay empty.
     expect(cellOf('Label 3, row 1, column 3').querySelector('[data-slot="label"]')).toBeNull();
@@ -97,11 +97,11 @@ describe('the sheet preview', () => {
   it('a compact stock shows the QR and code only, and says so', async () => {
     await renderUI(picker('a4_65_38x21', LABELS));
     const cell = cellOf('Label 1, row 1, column 1: 7KQ4MZ');
-    expect(within(cell).getByText('7KQ‑4MZ')).toBeInTheDocument();
+    expect(within(cell).getByText('GEN‑7KQ4‑8671')).toBeInTheDocument();
     expect(cell.querySelector('[data-slot="label-qr"] path')).not.toBeNull();
     expect(cell.querySelector('[data-slot="label-name"]')).toBeNull();
     expect(screen.queryByText(/Spare cables/)).toBeNull();
-    expect(screen.getByText('Each label: QR code and short ID')).toBeInTheDocument();
+    expect(screen.getByText('Each label: QR code and label ID')).toBeInTheDocument();
   });
 
   it('a blank sheet shows a sample label in each cell that will print', async () => {
@@ -113,7 +113,7 @@ describe('the sheet preview', () => {
     }
     expect(cellOf('Label 4, row 2, column 1').querySelector('[data-slot="label"]')).toBeNull();
     expect(
-      screen.getByText('Each label: QR code and short ID. The codes are made when you print.'),
+      screen.getByText('Each label: QR code and label ID. The codes are made when you print.'),
     ).toBeInTheDocument();
   });
 
@@ -127,7 +127,7 @@ describe('the sheet preview', () => {
     expect(paper.querySelectorAll('input[type="radio"]').length).toBe(24);
     const line = within(paper).getByText('كابل HDMI');
     expect(line.closest('p')).toHaveAttribute('dir', 'auto');
-    expect(within(paper).getByText('AR7‑HDM')).toHaveAttribute('dir', 'ltr');
+    expect(within(paper).getByText('GEN‑AR7H‑8436')).toHaveAttribute('dir', 'ltr');
     expectLogicalOnly();
   });
 });

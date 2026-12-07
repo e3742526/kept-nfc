@@ -6,7 +6,9 @@ import {
   normaliseDeviceLabel,
   parseDeviceLabel,
   randomDeviceBatchId,
+  stickerIdentifier,
 } from './device-labels.js';
+import { parseScan } from './scan.js';
 
 describe('device labels', () => {
   it('preserves the complete base36 alphabet', () => {
@@ -24,6 +26,22 @@ describe('device labels', () => {
     expect(normaliseDeviceLabel(' bin a09z\u20110001 ')).toBe('BIN-A09Z-0001');
     expect(isDeviceLabel('LOC-OIL1-0001')).toBe(true);
     expect(isDeviceLabel('LOC-OIL1-001')).toBe(false);
+  });
+  it('prints a stable numbered identifier for every short code and reads it as the same label', () => {
+    expect(stickerIdentifier('FAS50X')).toBe('GEN-FAS5-8029');
+    for (const code of ['000000', 'FAS50X', '7KQ4MZ', 'ZZZZZZ']) {
+      const sticker = stickerIdentifier(code);
+      expect(sticker).toMatch(/^GEN-[0-9A-Z]{4}-[0-9]{4}$/);
+      expect(parseScan(sticker)).toEqual({ kind: 'kept', code });
+      expect(parseScan(`https://labels.example/l/${sticker}`)).toEqual({ kind: 'kept', code });
+    }
+    expect(stickerIdentifier('TMP-ATOZ-1234-010203040506')).toBe('TMP-ATOZ-1234');
+    expect(parseScan('GEN-FAS5-0001')).toEqual({ kind: 'alias', alias: 'GEN-FAS5-0001' });
+    expect(parseScan('GEN-FAS5-8029-010203040506')).toEqual({
+      kind: 'alias',
+      alias: 'GEN-FAS5-8029',
+      guard: '010203040506',
+    });
   });
   it('validates formatting and bounds', () => {
     expect(deviceLabelCode('TMP', 'A09Z', 1)).toBe('TMP-A09Z-0001');

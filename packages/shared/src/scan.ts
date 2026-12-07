@@ -21,7 +21,7 @@
  * - **Anything else** is `other`, and the scanner shows its text ("Not a Kept label").
  */
 
-import { parseDeviceLabel, parseDeviceLabelReference } from './device-labels.js';
+import { parseDeviceLabelReference, shortCodeFromSticker } from './device-labels.js';
 import { normaliseInputCode, SHORT_CODE } from './short-code.js';
 
 export type ScanResult =
@@ -412,6 +412,15 @@ export function homeboxAssetId(raw: string): string | null {
   return `${padded.slice(0, 3)}-${padded.slice(3)}`;
 }
 
+function scanDeviceLabel(text: string, guarded = true): ScanResult | null {
+  const alias = parseDeviceLabelReference(text);
+  if (!alias || (!guarded && alias.guard)) return null;
+  const code = shortCodeFromSticker(alias);
+  return code
+    ? { kind: 'kept', code }
+    : { kind: 'alias', alias: alias.code, ...(alias.guard ? { guard: alias.guard } : {}) };
+}
+
 function fromUrl(text: string): ScanResult | null {
   let url: URL;
   try {
@@ -429,17 +438,16 @@ function fromUrl(text: string): ScanResult | null {
 
   const kept = /\/l\/([^/]+)$/.exec(path);
   if (kept) {
-    const alias = parseDeviceLabelReference(kept[1] as string);
-    if (alias)
-      return { kind: 'alias', alias: alias.code, ...(alias.guard ? { guard: alias.guard } : {}) };
+    const alias = scanDeviceLabel(kept[1] as string);
+    if (alias) return alias;
     const code = normaliseInputCode(kept[1] as string);
     return SHORT_CODE.test(code) ? { kind: 'kept', code } : null;
   }
   // `/t/` is a thing's page by its short ID or UUID; only a numbered label is a label there.
   const tagged = /\/t\/([^/]+)$/.exec(path);
   if (tagged) {
-    const alias = parseDeviceLabel(tagged[1] as string);
-    if (alias) return { kind: 'alias', alias: alias.code };
+    const alias = scanDeviceLabel(tagged[1] as string, false);
+    if (alias) return alias;
   }
 
   const hb = /\/(a|item|location)\/([^/]+)$/.exec(path);
@@ -489,9 +497,8 @@ export function parseScan(input: string, format?: string): ScanResult {
     if (label) return label;
     if (!has(TEXT_FORMATS, format)) return other;
   } else {
-    const alias = parseDeviceLabelReference(text);
-    if (alias)
-      return { kind: 'alias', alias: alias.code, ...(alias.guard ? { guard: alias.guard } : {}) };
+    const alias = scanDeviceLabel(text);
+    if (alias) return alias;
     const code = normaliseInputCode(text);
     if (SHORT_CODE.test(code)) return { kind: 'kept', code };
   }

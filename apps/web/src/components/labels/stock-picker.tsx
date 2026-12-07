@@ -76,8 +76,8 @@ export function useStockText() {
       return {
         title: imperial ? t`${width} in tape` : t`${width} mm tape`,
         detail: hasQr(stock)
-          ? t`Label maker${separator}QR code, short ID and name`
-          : t`Label maker${separator}short ID large, and the name`,
+          ? t`Label maker${separator}QR code, label ID and name`
+          : t`Label maker${separator}large label ID and name`,
       };
     }
     if (isCustomStockKey(stock.key)) {
@@ -86,10 +86,10 @@ export function useStockText() {
       const grid = t`${cols} × ${rows}, each ${cell}`;
       const what =
         stock.content === 'code'
-          ? t`the short ID only`
+          ? t`the label ID only`
           : stock.content === 'compact'
-            ? t`QR code and short ID`
-            : t`QR code, short ID, name and place`;
+            ? t`QR code and label ID`
+            : t`QR code, label ID, name and place`;
       return { title: stock.names.en, detail: [grid, what].join(fmt.sep) };
     }
     if (!isSheet(stock))

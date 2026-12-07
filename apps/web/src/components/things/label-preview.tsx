@@ -62,7 +62,18 @@ export default function LabelPreview() {
   const [shareable] = useState(() => canShareType('kept-label.png', 'image/png'));
   const prepared = useQuery({
     // What the QR holds is in the key, so a new choice makes new PNGs.
-    queryKey: ['labels', 'pngs', 'thing', thing.id, stock.key, qr, label?.code, label?.name],
+    queryKey: [
+      'labels',
+      'pngs',
+      'thing',
+      thing.id,
+      stock.key,
+      qr,
+      label?.code,
+      label?.alias,
+      label?.url,
+      label?.name,
+    ],
     queryFn: () => labelPngs(stock, label ? [label] : [], t`Contents`),
     enabled: shareable && !!label,
     staleTime: Number.POSITIVE_INFINITY,

@@ -756,6 +756,8 @@ export type SnapCode = {
   /** Its numbered label (`BIN-A09Z-0001`), so the phone can read that label offline. Only an
    * unguarded series: a guarded one is checked by the server. Additive. */
   alias?: string;
+  /** The display alias for reprinting a guarded or imported label from the offline cache. */
+  printAlias?: string;
 };
 
 /** Keyed by location, source, collection and code (the table's primary key); `legacyCodeKey()`

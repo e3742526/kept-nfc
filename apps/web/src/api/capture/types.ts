@@ -499,6 +499,7 @@ export type LabelCellContent = {
   path?: string;
   barcode?: string;
   model?: string;
+  notes?: string;
   category?: string;
   drawerContents?: string;
   drawerPosition?: string;

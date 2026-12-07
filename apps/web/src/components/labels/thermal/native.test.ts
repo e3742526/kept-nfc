@@ -58,7 +58,12 @@ const cases: Case[] = [
     profile: niimbotProfile(device, 'thermal_50x20'),
     labels: [
       { identifier: 'TOL-A09Z-0001', url: url('TOL-A09Z-0001'), name: 'Hammer', uhf: true },
-      { identifier: 'TOL-A09Z-0002', url: url('TOL-A09Z-0002'), name: 'Level' },
+      {
+        identifier: 'TOL-A09Z-0002',
+        url: url('TOL-A09Z-0002'),
+        name: 'Level',
+        notes: '24 inch magnetic',
+      },
     ],
     niimbot: true,
   },

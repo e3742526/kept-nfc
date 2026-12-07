@@ -8,7 +8,7 @@
  * loaded (a canvas never waits for a font on its own). `drawLabel` takes any 2D context, so a
  * test can rasterise it without a canvas.
  */
-import type { LabelStock } from '@kept/shared';
+import { type LabelStock, stickerIdentifier } from '@kept/shared';
 import type { LabelCellContent } from '@/api/capture/types';
 import { canShareFiles, downloadsWork, saveFile, shareFiles } from '@/lib/files';
 import { FIT_LINE_HEIGHT, fitLabel, loadLabelFaces, type TextMeasure } from './fit';
@@ -17,7 +17,6 @@ import {
   CODE_TRACKING,
   captionText,
   cellMetrics,
-  codeChars,
   directionOfText,
   LABEL_MONO,
   LABEL_SANS,
@@ -72,7 +71,7 @@ export function drawLabel(
   caption = 'Contents',
 ) {
   const { width, height } = labelPixelSize(stock);
-  const m = cellMetrics(stock, codeChars(label));
+  const m = cellMetrics(stock);
   if (m.ruled) {
     drawRuled(ctx, stock, label, matrix, m, m.ruled, captionText(caption));
     return;
@@ -284,7 +283,11 @@ export async function labelPngs(
     drawLabel(ctx, stock, label, qrMatrix(encode, qrValue(label, content)), caption);
     const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'));
     if (!blob) throw new Error('canvas.toBlob gave nothing');
-    files.push(new File([blob], `kept-${label.alias ?? label.code}.png`, { type: 'image/png' }));
+    files.push(
+      new File([blob], `kept-${stickerIdentifier(label.alias ?? label.code)}.png`, {
+        type: 'image/png',
+      }),
+    );
   }
   return files;
 }

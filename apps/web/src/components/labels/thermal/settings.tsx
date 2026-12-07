@@ -22,7 +22,7 @@ import { TextField } from '@/components/ui/text-field';
 import { useTypedNumber } from '@/components/ui/typed-number';
 import { useFormat } from '@/lib/format';
 import { useStockText } from '../stock-picker';
-import type { ThermalOptions } from './document';
+import { MAX_COMPACT_HANDWRITING_LINES, type ThermalOptions } from './document';
 import { NIIMBOT_STOCKS } from './niimbot';
 import type { NativeThermalOutput } from './output';
 import type { RecordTemplateSource } from './record-template-document';
@@ -117,7 +117,9 @@ export function PrintNumber({
 }
 
 function handwritingLimit(stock: string, temporary: boolean) {
-  return stock === MICRO_THERMAL_STOCK ? 1 : stock === COMPACT_THERMAL_STOCK && !temporary ? 2 : 6;
+  if (stock === MICRO_THERMAL_STOCK) return 1;
+  if (stock === COMPACT_THERMAL_STOCK && !temporary) return MAX_COMPACT_HANDWRITING_LINES;
+  return 6;
 }
 
 export function HandwritingLines({

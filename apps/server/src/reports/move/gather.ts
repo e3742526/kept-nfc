@@ -1,6 +1,7 @@
 import { type BoxState, type Digits, MAX_SHEET_BOXES, MAX_SHEET_LINES } from '@kept/shared';
 import type pg from 'pg';
 import { notFound } from '../../http/errors.js';
+import { aliasOfSql } from '../../labels/series.js';
 import type { ReportLocale } from '../labels.js';
 
 // What a move's contents sheets hold (1.x, D251): one page per box, read in the requester's scope
@@ -35,6 +36,7 @@ export type GatheredBox = {
   number: number;
   name: string;
   shortCode: string | null;
+  labelAlias?: string;
   state: BoxState;
   room: string | null;
   lines: GatheredLine[];
@@ -77,14 +79,15 @@ export async function gatherMove(
     name: string | null;
     room: string | null;
     short_code: string | null;
+    label_alias: string | null;
   }>(
-    `SELECT b.container_id, b.number, b.state, t.name, d.name AS room,
-            (SELECT s.code FROM public.short_ids s
-              WHERE s.thing_id = b.container_id AND s.is_primary AND s.state = 'assigned'
-              LIMIT 1) AS short_code
+    `SELECT b.container_id, b.number, b.state, t.name, d.name AS room, s.code AS short_code,
+            coalesce(${aliasOfSql('s.code')}, left(s.imported_label_ref, 13)) AS label_alias
        FROM public.move_boxes b
        JOIN public.things t ON t.id = b.container_id AND t.deleted_at IS NULL
        LEFT JOIN public.places d ON d.id = b.destination_place_id AND d.deleted_at IS NULL
+       LEFT JOIN public.short_ids s
+         ON s.thing_id = b.container_id AND s.is_primary AND s.state = 'assigned'
       WHERE b.move_id = $1 AND ($2::uuid[] IS NULL OR b.container_id = ANY ($2::uuid[]))
       ORDER BY b.number
       LIMIT ${MAX_SHEET_BOXES}`,
@@ -136,6 +139,7 @@ export async function gatherMove(
         number: b.number,
         name: b.name ?? '',
         shortCode: b.short_code,
+        ...(b.label_alias ? { labelAlias: b.label_alias } : {}),
         state: b.state,
         room: b.room,
         lines: all.slice(0, MAX_SHEET_LINES).map((l) => ({

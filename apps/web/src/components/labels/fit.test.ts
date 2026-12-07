@@ -105,7 +105,7 @@ describe('fitLabel', () => {
   });
 
   it('steps the font down before giving up, never below the minimum', () => {
-    const name = 'Document scanner, duplex, sheet-fed, A4 size';
+    const name = 'Document scanner, duplex, sheet-fed, A4 size with power supply';
     const fit = fitLabel(thermal, { name, path: 'Study › Desk › Left drawer' }, measure);
     expect(fit.fits).toBe(true);
     expect(fit.name?.size).toBeLessThan(cellMetrics(thermal).name);
@@ -209,8 +209,6 @@ describe('the sizes per stock', () => {
       const m = cellMetrics(labelStock(key));
       expect(m.name).toBeGreaterThanOrEqual(NAME_MIN);
       expect(m.path).toBeGreaterThanOrEqual(PATH_MIN);
-      // The name never outgrows the code above it.
-      expect(m.name).toBeLessThanOrEqual(m.code);
     },
   );
 

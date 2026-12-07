@@ -2019,6 +2019,9 @@ describe('KeptPhone mobile workflows', () => {
       .mockImplementation(async (connection, path, options) => {
         if (path === capturePaths.labelReplace) return { kind: 'thing', id: env.boxId };
         if (path === capturePaths.labelTags) return { configured: true };
+        if (path === capturePaths.labelBatches && options?.method === 'POST') {
+          throw new ApiError(0, 'offline', 'Offline');
+        }
         return runRequest(connection, path, options);
       });
     const user = userEvent.setup();
@@ -2034,6 +2037,16 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(templates.getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('button', { name: /Label size$/ })).toHaveTextContent('3 × 2 in');
     await user.click(await screen.findByText('Thermal printing', { selector: 'summary' }));
+    expect(await screen.findByRole('img', { name: 'Thermal label preview' })).toHaveTextContent(
+      'Top shelf',
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.anything(),
+      capturePaths.labelBatches,
+      expect.objectContaining({
+        body: expect.objectContaining({ kind: 'things', thingIds: [env.boxId], dryRun: true }),
+      }),
+    );
     await user.click(await screen.findByText('Advanced label tools', { selector: 'summary' }));
     const current = screen.getByRole('textbox', { name: 'Current label code or URL' });
     expect(current).toHaveValue('7KQ4MZ');
@@ -3903,7 +3916,13 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
     expect(env.events.sharedLabelPdfs).toEqual([
-      { url: `${origin}/l/7KQ4MZ`, name: 'Winter Box', widthMm: 50.8, heightMm: 25.4 },
+      {
+        url: `${origin}/l/7KQ4MZ`,
+        identifier: 'GEN-7KQ4-8671',
+        name: 'Winter Box',
+        widthMm: 50.8,
+        heightMm: 25.4,
+      },
     ]);
   });
 
@@ -5405,7 +5424,13 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('option', { name: '2 × 1 in' }));
     await user.click(screen.getByRole('button', { name: 'Share QR and write NFC' }));
     expect(env.events.sharedLabelPdfs).toEqual([
-      { url: `${conn.origin}/l/7KQ4MZ`, name: 'Winter Box', widthMm: 50.8, heightMm: 25.4 },
+      {
+        url: `${conn.origin}/l/7KQ4MZ`,
+        identifier: 'GEN-7KQ4-8671',
+        name: 'Winter Box',
+        widthMm: 50.8,
+        heightMm: 25.4,
+      },
     ]);
     expect(scanTag).not.toHaveBeenCalled();
     await user.click(await screen.findByRole('button', { name: 'Skip NFC' }));
@@ -8393,7 +8418,13 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('option', { name: '50 × 30 mm' }));
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
     expect(env.events.sharedLabelPdfs).toEqual([
-      { url: `${origin}/l/RSV234`, name: 'Watch', widthMm: 50, heightMm: 30 },
+      {
+        url: `${origin}/l/RSV234`,
+        identifier: 'GEN-RSV2-8100',
+        name: 'Watch',
+        widthMm: 50,
+        heightMm: 30,
+      },
     ]);
     // Removing the label and choosing again keeps the code already shared.
     await user.click(screen.getByRole('button', { name: 'Remove label' }));
@@ -8412,6 +8443,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Share QR label PDF' }));
     expect(env.events.sharedLabelPdfs.at(-1)).toEqual({
       url: `${origin}/l/RSV234`,
+      identifier: 'GEN-RSV2-8100',
       name: 'Watch',
       widthMm: 76.2,
       heightMm: 50.8,

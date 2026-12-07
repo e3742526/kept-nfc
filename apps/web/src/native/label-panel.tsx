@@ -1,4 +1,4 @@
-import { newId, parseScan } from '@kept/shared';
+import { newId, parseScan, stickerIdentifier } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   ArrowRight,
@@ -165,6 +165,10 @@ export function LabelPanel({
     [],
   );
   const base = useLabelBase(connection);
+  const labelNotes = box && box.kind !== 'place' ? cache?.details[box.id]?.notes : undefined;
+  const cachedCode = cache?.codes.find((entry) => entry.code === box?.shortCode);
+  const labelAlias = cachedCode?.alias ?? cachedCode?.printAlias;
+  const identifier = box?.shortCode ? stickerIdentifier(labelAlias ?? box.shortCode) : undefined;
   const url = box?.shortCode ? labelUrl(base, box.shortCode) : null;
   const activeLabelUrl = sharedQrUrl ?? url;
   // The URL a tag gets: on the label address once the server (or the remembered answer) names it.
@@ -695,8 +699,14 @@ export function LabelPanel({
   function shareAndWrite(size: Pick<LabelPdf, 'widthMm' | 'heightMm'>) {
     return run(async () => {
       const link = await tagUrl();
-      if (!box || !link?.startsWith('https://') || !(await checkAssignment(link))) return;
-      await adapters.media.shareLabelPdf(connection, { url: link, name: box.name, ...size });
+      if (!box || !identifier || !link?.startsWith('https://') || !(await checkAssignment(link)))
+        return;
+      await adapters.media.shareLabelPdf(connection, {
+        url: link,
+        identifier,
+        name: box.name,
+        ...size,
+      });
       if (!live.current) return;
       setInspection(undefined);
       setExistingOwner(null);
@@ -817,12 +827,14 @@ export function LabelPanel({
       <Nfc size={18} aria-hidden />
     );
 
-  const pdfControls = url?.startsWith('https://') && box && (
+  const pdfControls = url?.startsWith('https://') && box && identifier && (
     <div className="w-full max-w-xs" hidden={!!sharedQrUrl}>
       <LabelPdfControls
         disabled={busy}
         onShare={(size) =>
-          void run(() => adapters.media.shareLabelPdf(connection, { url, name: box.name, ...size }))
+          void run(() =>
+            adapters.media.shareLabelPdf(connection, { url, identifier, name: box.name, ...size }),
+          )
         }
         onShareAndWrite={
           canEnroll && online && !inspection && !unverifiedWrite ? shareAndWrite : undefined
@@ -907,13 +919,13 @@ export function LabelPanel({
             />
           )}
           {activeLabelUrl && <QrCode value={activeLabelUrl} label={t`SheepKeep QR label`} />}
-          {box?.shortCode && url?.startsWith('https://') && !sharedQrUrl && (
+          {box && identifier && url?.startsWith('https://') && !sharedQrUrl && (
             <RecordLabelTemplatesButton
               key={`preview:${box.id}`}
               record={{
                 kind: box.kind === 'place' ? 'place' : 'thing',
                 label: {
-                  identifier: box.shortCode,
+                  identifier,
                   url,
                   name: box.name,
                   location: cache?.locations.find((location) => location.id === box.locationId)
@@ -940,14 +952,16 @@ export function LabelPanel({
                   connection={connection}
                   locationId={box.locationId}
                   canManageLabels={canEnroll}
-                  thingId={box.kind === 'thing' ? box.id : undefined}
+                  thingId={box.kind !== 'place' ? box.id : undefined}
                   placeId={box.kind === 'place' ? box.id : undefined}
                   cachedLabel={
                     url?.startsWith('https://') && box.shortCode
                       ? {
                           code: box.shortCode,
+                          ...(labelAlias ? { alias: labelAlias } : {}),
                           url,
                           name: box.name,
+                          ...(labelNotes ? { notes: labelNotes } : {}),
                           kind: box.kind === 'place' ? 'place' : 'thing',
                           targetId: box.id,
                         }

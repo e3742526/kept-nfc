@@ -188,6 +188,7 @@ const SnapshotResponse = z.object({
         printedAt: z.string().optional(),
         superseded: z.literal(true).optional(),
         alias: z.string().optional(),
+        printAlias: z.string().optional(),
       }),
     ),
     legacyCodes: z.array(

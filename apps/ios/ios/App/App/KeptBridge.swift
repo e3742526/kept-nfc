@@ -24,6 +24,20 @@ private enum KeptLabelPDF {
     // CIContext is thread-safe; each QR gets its own mutable filter.
     private static let qrContext = CIContext()
 
+    static func identifier(_ supplied: String?, reference: String) -> String {
+        if let supplied, supplied.range(of: "^[A-Z]{3}-[0-9A-Z]{4}-[0-9]{4}$", options: .regularExpression) != nil {
+            return supplied
+        }
+        return String(reference.prefix(13))
+    }
+
+    private static func codeFont(_ code: NSString, size: CGFloat, width: CGFloat,
+                                 weight: UIFont.Weight) -> UIFont {
+        let font = UIFont.monospacedSystemFont(ofSize: size, weight: weight)
+        let measured = ceil(code.size(withAttributes: [.font: font]).width)
+        return measured > width && width > 1 ? font.withSize(font.pointSize * (width - 1) / measured) : font
+    }
+
     private static func qrImage(_ url: String) throws -> CGImage {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { throw KeptNativeError.invalidRequest }
         filter.setValue(Data(url.utf8), forKey: "inputMessage")
@@ -69,11 +83,7 @@ private enum KeptLabelPDF {
                                  .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
             let codeString = code as NSString
             let codeWidth = compact ? page.width - 8 : textWidth
-            let codeFont = UIFont.monospacedSystemFont(ofSize: 9, weight: .regular)
-            let measuredWidth = ceil(codeString.size(withAttributes: [.font: codeFont]).width)
-            let fittedFont = measuredWidth > codeWidth
-                ? codeFont.withSize(codeFont.pointSize * (codeWidth - 1) / measuredWidth)
-                : codeFont
+            let fittedFont = codeFont(codeString, size: 9, width: codeWidth, weight: .regular)
             codeString.draw(in: CGRect(x: compact ? 4 : x, y: compact ? qrHeight : y + 13,
                 width: codeWidth, height: 12), withAttributes: [.font: fittedFont,
                 .paragraphStyle: paragraph, .foregroundColor: UIColor.black])
@@ -115,8 +125,9 @@ private enum KeptLabelPDF {
 
                 let textX = symbolFrame.maxX + 4 * module + 4
                 let textWidth = frame.maxX - textX - 9
-                (label.code as NSString).draw(in: CGRect(x: textX, y: y + 11, width: textWidth, height: 17),
-                    withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
+                let code = label.code as NSString
+                code.draw(in: CGRect(x: textX, y: y + 11, width: textWidth, height: 17),
+                    withAttributes: [.font: codeFont(code, size: 11, width: textWidth, weight: .semibold),
                                      .paragraphStyle: textStyle, .foregroundColor: UIColor.black])
                 (label.name as NSString).draw(in: CGRect(x: textX, y: y + 30, width: textWidth, height: 16),
                     withAttributes: [.font: UIFont.systemFont(ofSize: 10),
@@ -1600,7 +1611,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 else { throw KeptNativeError.invalidRequest }
                 page = CGRect(x: 0, y: 0, width: widthMm * 72 / 25.4, height: heightMm * 72 / 25.4)
             }
-            let label = KeptLabelPDF.Label(code: code, name: name, url: url)
+            let identifier = KeptLabelPDF.identifier(call.getString("identifier"), reference: code)
+            let label = KeptLabelPDF.Label(code: identifier, name: name, url: url)
             try await self.shareProtectedPDF(filename: "SheepKeep-\(code).pdf", connection: connection, render: {
                 try KeptLabelPDF.single(label, page: page)
             })
@@ -1622,7 +1634,8 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                 guard let url = entry["url"] as? String, url.utf8.count <= 512,
                       case .approved(let code) = NFCLabelValidation.validate(urlText: url, expectedOrigins: origins)
                 else { throw KeptNativeError.invalidRequest }
-                return KeptLabelPDF.Label(code: code, name: String((entry["name"] as? String ?? "").prefix(200)), url: url)
+                let identifier = KeptLabelPDF.identifier(entry["identifier"] as? String, reference: code)
+                return KeptLabelPDF.Label(code: identifier, name: String((entry["name"] as? String ?? "").prefix(200)), url: url)
             }
             try await self.shareProtectedPDF(filename: "SheepKeep-label-sheet.pdf", connection: connection, render: {
                 try KeptLabelPDF.sheet(labels, columns: columns, rows: rows)

@@ -116,8 +116,8 @@ describe('cellMetrics', () => {
       const m = cellMetrics(stock);
       expect(m.pad * 3 + m.qr + m.codeColumn + m.text).toBeCloseTo(stock.cell.w, 5);
       expect(m.qr).toBeLessThanOrEqual(stock.cell.h - 2 * m.pad + 1e-9);
-      // Seven mono characters at 0.66 em (the advance plus the tracking) fit their column.
-      expect(m.code * 7 * 0.66).toBeLessThanOrEqual((m.codeColumn || m.text) + 1e-9);
+      // All 13 characters at 0.66 em (the advance plus the tracking) fit their column.
+      expect(m.code * 13 * 0.66).toBeLessThanOrEqual((m.codeColumn || m.text) + 1e-9);
       expect(m.code).toBeLessThanOrEqual(stock.cell.h - 2 * m.pad + 1e-9);
       if (hasQr(stock)) {
         // A QR module stays at or above 0.4 mm for a 40-character URL (version 3, 37 modules).
@@ -166,15 +166,15 @@ describe('cellMetrics', () => {
     expect(ruled.blank).toBeLessThan(m.pad + m.qr);
     // A numbered label's capitals stay about 7 pt; a short ID's are larger.
     expect(m.code).toBeGreaterThanOrEqual(2.4);
-    expect(cellMetrics(stock).code).toBeGreaterThan(m.code);
+    expect(cellMetrics(stock, 7).code).toBeGreaterThan(m.code);
     // No other stock is ruled.
     expect(LABEL_STOCKS.filter((s) => cellMetrics(s).ruled).map((s) => s.key)).toEqual([
       'letter_20_2x2in',
     ]);
   });
 
-  it('prints a numbered label as its alias, a short ID 3 + 3, neither ever wrapping', () => {
-    expect(shownCode({ code: '7KQ4MZ' })).toBe('7KQ\u20114MZ');
+  it('prints the registered or derived identifier with non-breaking separators', () => {
+    expect(shownCode({ code: '7KQ4MZ' })).toBe('GEN\u20117KQ4\u20118671');
     expect(shownCode({ code: '7KQ4MZ', alias: 'BIN-A09Z-0001' })).toBe('BIN\u2011A09Z\u20110001');
   });
 
@@ -199,12 +199,11 @@ describe('cellMetrics', () => {
     for (const stock of LABEL_STOCKS.filter(isTape)) {
       const m = cellMetrics(stock);
       // Plex Mono's capitals are 0.698 em tall.
-      expect(m.code * 0.698).toBeGreaterThanOrEqual(stock.cell.h / 5);
+      expect(m.code * 0.698).toBeGreaterThanOrEqual(hasQr(stock) ? 2.4 : stock.cell.h / 5);
       // Narrow tape: no QR; the code takes its own column before the name.
       expect(m.codeColumn > 0).toBe(!hasQr(stock));
     }
-    // 12 mm tape: capitals of 3.5 mm or more, about 14 pt.
-    expect(cellMetrics(labelStock('tape_12')).code * 0.698).toBeGreaterThanOrEqual(3.5);
+    expect(cellMetrics(labelStock('tape_12')).code * 0.698).toBeGreaterThanOrEqual(2.7);
   });
 });
 
@@ -220,16 +219,15 @@ describe('a very small cell (#389)', () => {
     margin: { top: 13.5, bottom: 13.5, left: 8.35, right: 8.35 }, // logical-css-ignore: the paper's own sides
   });
 
-  it('prints the short ID alone: no QR, no name, no place', () => {
+  it('prints the full numbered ID alone: no QR, no name, no place', () => {
     const m = cellMetrics(tiny);
     expect(m.qr).toBe(0);
     expect(m.text).toBe(0);
     expect(m.compact).toBe(true);
     expect(m.place).toBe(false);
     expect(m.pad * 3 + m.codeColumn + m.text).toBeCloseTo(tiny.cell.w, 5);
-    expect(m.code * 7 * 0.66).toBeLessThanOrEqual(m.codeColumn + 1e-9);
-    // Its capitals at least 3 mm tall (about 12 pt), read by eye and by the scanner.
-    expect(m.code * 0.698).toBeGreaterThanOrEqual(2.5);
+    expect(m.code * 13 * 0.66).toBeLessThanOrEqual(m.codeColumn + 1e-9);
+    expect(m.code * 0.698).toBeGreaterThanOrEqual(1.8);
     expect(m.code).toBeLessThanOrEqual(tiny.cell.h - 2 * m.pad + 1e-9);
   });
 

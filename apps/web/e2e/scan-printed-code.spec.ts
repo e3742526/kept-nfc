@@ -13,14 +13,13 @@
  */
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { PRINTED_CODE_HYPHEN, stickerIdentifier } from '@kept/shared';
 import { type Browser, chromium, expect, type Page, test } from '@playwright/test';
 import { CAPTURE_INSTANCE, fakeCameraArgs } from './camera';
 import { stateDirOf, urlOf } from './instances';
 import { writeLabelVideo } from './label-video';
 
 const BASE = urlOf(CAPTURE_INSTANCE);
-/** A code as labels print it: 3 + 3 around a non-breaking hyphen (@kept/shared printedCode). */
-const printedCode = (code: string) => `${code.slice(0, 3)}\u2011${code.slice(3)}`;
 const PASSWORD = 'kept-seed-password';
 
 test.use({ baseURL: BASE });
@@ -86,6 +85,7 @@ test('a 12 mm tape label with no QR: the scanner reads its printed code and open
     name: 'Spare keys',
   });
   const code = thing.shortCode as string;
+  const identifier = stickerIdentifier(code);
   expect(code).toMatch(/^[0-9A-Z]{6}$/);
   const made = await send(page, '/api/v1/labels/batches', {
     locationId: home,
@@ -96,7 +96,7 @@ test('a 12 mm tape label with no QR: the scanner reads its printed code and open
   const batch = made.batch as { id: string };
   await page.goto(`/labels/${batch.id}`);
   const label = page.locator('div[data-slot="label"]');
-  await expect(label).toContainText(printedCode(code));
+  await expect(label).toContainText(identifier.replaceAll('-', PRINTED_CODE_HYPHEN));
   await expect(label.locator('[data-slot="label-qr"]')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await page.emulateMedia({ media: 'print' });
@@ -135,7 +135,7 @@ test('a 12 mm tape label with no QR: the scanner reads its printed code and open
     await phone.getByRole('link', { name: 'Scan' }).first().click();
     await expect(phone).toHaveURL(new RegExp(`/t/${code}`), { timeout: 30_000 });
     await expect(phone.getByRole('heading', { name: 'Spare keys', level: 1 })).toBeVisible();
-    await expect(phone.getByText(/from the printed code/)).toContainText(printedCode(code));
+    await expect(phone.getByText(/from the printed code/)).toContainText(identifier);
 
     // The connection gone: the scanner, cold from the worker's copy, reads it again and opens
     // it from the phone's own copy (offline, by the thing's id, as a QR read offline does).

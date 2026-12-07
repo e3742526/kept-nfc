@@ -2,18 +2,18 @@
 /**
  * The glyph templates are the label font's own: glyphs.ts is what src/test/printed-code-glyphs.ts
  * makes from @fontsource/ibm-plex-mono today (`vitest -u` rewrites it after a font bump), for
- * exactly the short-ID alphabet, and no two characters' templates are near copies.
+ * the numbered identifier alphabet, and no two characters' templates are near copies.
  */
-import { ALPHABET } from '@kept/shared';
+import { DEVICE_LABEL_ALPHABET } from '@kept/shared';
 import { describe, expect, it } from 'vitest';
 import { glyphsModule } from '@/test/printed-code-glyphs';
 import { GLYPH_CHARS } from './geometry';
 import { similarity, templates } from './templates';
 
 describe('glyph templates', () => {
-  it('cover the short-ID alphabet, in its order', () => {
-    expect(GLYPH_CHARS).toBe(ALPHABET);
-    expect(templates()).toHaveLength(ALPHABET.length);
+  it('covers the numbered identifier alphabet, in its order', () => {
+    expect(GLYPH_CHARS).toBe(DEVICE_LABEL_ALPHABET);
+    expect(templates()).toHaveLength(DEVICE_LABEL_ALPHABET.length);
   });
 
   it('are what the label font makes', async () => {
@@ -30,7 +30,6 @@ describe('glyph templates', () => {
       }
     // The closest pair (8 and B) still differs at the template's own resolution; the reader
     // asks for a clear lead over the next-best character on top.
-    expect(closest.pair).toBe('8B');
-    expect(closest.score).toBeLessThan(0.95);
+    expect(closest.score, closest.pair).toBeLessThan(0.95);
   });
 });

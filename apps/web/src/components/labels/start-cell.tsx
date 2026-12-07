@@ -56,6 +56,7 @@ export function StartCellPicker({
   value,
   onChange,
   labels,
+  sample = blankSample(),
   count,
   encode,
   measure,
@@ -65,6 +66,7 @@ export function StartCellPicker({
   onChange: (cell: number) => void;
   /** The labels to print; a blank sheet has none until the batch is made. */
   labels: readonly LabelCellContent[];
+  sample?: LabelCellContent;
   /** How many labels print (a blank sheet has no `labels` yet). */
   count: number;
   encode: Encode | null;
@@ -87,7 +89,6 @@ export function StartCellPicker({
   const usedN = fmt.num(used);
   const compact = stock.content === 'compact';
   const blank = labels.length === 0 && count > 0;
-  const sample = blankSample();
   return (
     <RadioGroup
       value={String(value)}
@@ -176,11 +177,11 @@ export function StartCellPicker({
       </div>
       <p className="m-0 text-small text-ink-2">
         {compact ? (
-          <Trans>Each label: QR code and short ID</Trans>
+          <Trans>Each label: QR code and label ID</Trans>
         ) : blank ? (
-          <Trans>Each label: QR code and short ID. The codes are made when you print.</Trans>
+          <Trans>Each label: QR code and label ID. The codes are made when you print.</Trans>
         ) : (
-          <Trans>Each label: QR code, name, where it is and short ID</Trans>
+          <Trans>Each label: QR code, name, where it is and label ID</Trans>
         )}
       </p>
       {pages > 1 ? (

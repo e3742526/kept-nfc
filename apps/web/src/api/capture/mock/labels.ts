@@ -5,6 +5,7 @@ import {
   parseDeviceLabel,
   parseDeviceLabelReference,
   parseScan,
+  randomDeviceBatchId,
   resolveLabelTemplate,
   type SheetTemplate,
   sheetCheck,
@@ -250,6 +251,11 @@ export function labelsRoutes(state: MockState): MockRoute[] {
       if (!access().canWrite(b.locationId)) return forbidden();
       if (!labelsOn(b.locationId))
         return err(409, 'module_off', 'Labels are off in this location.');
+      const aliases = new Map(
+        cap().labelBatches.flatMap((batch) =>
+          batch.labels.filter((cell) => cell.alias).map((cell) => [cell.code, cell] as const),
+        ),
+      );
       if (!b.dryRun && b.series?.id && b.id) {
         const prior = cap().labelBatches.find((batch) => batch.id === b.id);
         if (prior) return reply(201, { batch: prior, excluded: { pending: 0, other: 0 } });
@@ -276,6 +282,18 @@ export function labelsRoutes(state: MockState): MockRoute[] {
         if (unclaimed + count > BLANK_CAP)
           return err(409, 'blank_cap_reached', 'This location already has 1,000 unclaimed labels.');
         blank = count;
+        let seriesId = b.series?.id;
+        if (b.series && !b.dryRun && !seriesId) {
+          const used = new Set(
+            [...aliases.values()]
+              .map((cell) => parseDeviceLabel(cell.alias ?? ''))
+              .filter((alias) => alias?.prefix === b.series?.prefix)
+              .map((alias) => alias?.batchId),
+          );
+          do {
+            seriesId = randomDeviceBatchId();
+          } while (used.has(seriesId));
+        }
         // A preview allocates nothing: the codes are made only when the batch is.
         for (let i = 0; i < (b.dryRun ? 0 : count); i++) {
           const code = allocateCode(codeTaken);
@@ -286,14 +304,15 @@ export function labelsRoutes(state: MockState): MockRoute[] {
             target: null,
             printedAt: null,
           });
-          const alias = b.series?.id
-            ? deviceLabelCode(b.series.prefix, b.series.id, i + 1)
-            : undefined;
+          const alias =
+            b.series && seriesId ? deviceLabelCode(b.series.prefix, seriesId, i + 1) : undefined;
           labels.push({
             code,
             kind: 'blank',
             ...(alias ? { alias } : {}),
-            url: urlOf(alias && b.id ? deviceLabelReference(alias, b.id) : code),
+            url: urlOf(
+              alias ? (b.series?.id && b.id ? deviceLabelReference(alias, b.id) : alias) : code,
+            ),
           });
         }
       } else if (b.kind === 'things') {
@@ -322,11 +341,15 @@ export function labelsRoutes(state: MockState): MockRoute[] {
             pending += 1;
             continue;
           }
+          const registered = aliases.get(t.shortCode);
           labels.push({
             code: t.shortCode,
-            url: urlOf(t.shortCode),
+            url: registered?.url ?? urlOf(t.shortCode),
+            ...(registered?.alias ? { alias: registered.alias } : {}),
             kind: 'thing',
             name: t.name ?? '',
+            ...(t.model ? { model: t.model } : {}),
+            ...(t.notes ? { notes: t.notes } : {}),
             ...(t.type?.name ? { category: t.type.name } : {}),
             path: pathText(thingPath(inv(), t)),
             targetId: t.id,
@@ -383,9 +406,11 @@ export function labelsRoutes(state: MockState): MockRoute[] {
               positions?.find((code) => code.endsWith(suffix)) ??
               (positions?.length === 1 ? positions[0] : undefined);
           }
+          const registered = aliases.get(pl.shortCode);
           labels.push({
             code: pl.shortCode,
-            url: urlOf(pl.shortCode),
+            url: registered?.url ?? urlOf(pl.shortCode),
+            ...(registered?.alias ? { alias: registered.alias } : {}),
             kind: 'place',
             name: pl.name,
             ...(pl.kindKey === 'drawer' && pl.description

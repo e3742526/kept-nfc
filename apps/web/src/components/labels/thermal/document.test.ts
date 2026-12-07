@@ -18,6 +18,7 @@ import {
 } from './document';
 import { niimbotJob, niimbotProfile } from './niimbot';
 import { thermalPdf } from './pdf';
+import { batchLabels } from './store';
 import { suggestWorkshopIcon } from './workshop-icons';
 
 const require = createRequire(import.meta.url);
@@ -286,6 +287,62 @@ describe('thermal vector pages', () => {
     expect(doc.warnings?.omittedText).toBe(false);
   });
 
+  it.each([203, 300])(
+    'prints bold item details above two thick writing lines on 50 × 20 mm at %i DPI',
+    (dpi) => {
+      const labels = batchLabels({
+        labels: [
+          {
+            code: 'Z8TBM8',
+            url: 'https://labels.example.org/l/Z8TBM8',
+            kind: 'thing',
+            name: 'Raspberry Pi 4B',
+            notes: '8 GB\nBoots from SSD',
+            nfc: 'verified',
+          },
+        ],
+      });
+      const printer = { ...niimbotProfile({ id: 'b1', name: 'B1 Pro' }, 'thermal_50x20'), dpi };
+      const doc = thermalDocument(
+        'thermal_50x20',
+        'single',
+        printer,
+        DEFAULT_THERMAL_OPTIONS,
+        labels,
+        encode,
+      );
+      const [page] = doc.pages;
+      if (!page) throw new Error('Missing page');
+      expect(page.text.map((row) => row.value)).toEqual([
+        'GEN-Z8TB-8648',
+        'Raspberry Pi 4B',
+        '8 GB Boots from SSD',
+        'NFC',
+      ]);
+      expect(page.text.every((row) => row.bold)).toBe(true);
+      const rules = page.ink.filter((rect) => rect.x === page.text[0]?.x);
+      expect(rules).toHaveLength(2);
+      expect(rules.every((rule) => rule.h === Math.round((0.25 * dpi) / 25.4))).toBe(true);
+      expect(rules[0]?.y).toBeLessThan(doc.dots.h * 0.75);
+      expect(rules[0]?.y).toBeGreaterThan(page.text.at(-1)?.y ?? Infinity);
+      expect(rules.at(-1)?.y).toBeLessThan(doc.printable.y + doc.printable.h - dpi / 25.4);
+    },
+  );
+
+  it('allows three writing lines on a named compact label and honors hidden contents', () => {
+    const doc = thermalDocument(
+      'thermal_50x20',
+      'single',
+      profile,
+      { ...DEFAULT_THERMAL_OPTIONS, handwriting: 3, showContents: false },
+      [{ ...label, name: 'Socket', contents: '10 mm', notes: 'Fits the ratchet' }],
+      encode,
+    );
+    const [page] = doc.pages;
+    expect(page?.text.map((row) => row.value)).toEqual([identifier, 'Socket']);
+    expect(page?.ink.filter((rect) => rect.x === page.text[0]?.x)).toHaveLength(3);
+  });
+
   it('preserves integer modules and a four-module quiet zone in the compact app QR', async () => {
     const payload = `${identifier}-010203040506`;
     const doc = thermalDocument(
@@ -293,7 +350,16 @@ describe('thermal vector pages', () => {
       'single',
       profile,
       { ...DEFAULT_THERMAL_OPTIONS, payload: 'app', variant: 'identity' },
-      [{ ...label, name: 'Hidden', contents: 'Hidden', nfc: 'pending', uhf: true }],
+      [
+        {
+          ...label,
+          name: 'Hidden',
+          contents: 'Hidden',
+          notes: 'Hidden',
+          nfc: 'pending',
+          uhf: true,
+        },
+      ],
       encode,
     );
     const page = doc.pages[0];
@@ -330,13 +396,30 @@ describe('thermal vector pages', () => {
     const oversized = docs({ ...label, contents: 'A'.repeat(160), nfc: 'verified' });
     expect(oversized.warnings?.omittedText).toBe(true);
     expect(oversized.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'NFC']);
+    const withNotes = docs({ ...label, notes: 'A'.repeat(160), nfc: 'verified' });
+    expect(withNotes.warnings?.omittedText).toBe(true);
+    expect(withNotes.pages[0]?.text.map((t) => t.value)).toEqual([
+      identifier,
+      expect.stringMatching(/^A+\.\.\.$/),
+      'NFC',
+    ]);
     // A temporary label avoids printing incidental contents and puts two rules in the text column.
-    const temporary = docs({ ...label, name: 'Socket', contents: '10 mm', writeIn: true });
+    const temporary = docs({
+      ...label,
+      name: 'Socket',
+      contents: '10 mm',
+      notes: 'Fits the ratchet',
+      writeIn: true,
+    });
     expect(temporary.pages[0]?.text.map((t) => t.value)).toEqual([identifier]);
-    expect(temporary.pages[0]?.ink.filter((r) => r.w >= 100 && r.h <= 2)).toHaveLength(2);
+    const temporaryPage = temporary.pages[0];
+    const temporaryRules = temporaryPage?.ink.filter((r) => r.x === temporaryPage.text[0]?.x);
+    expect(temporaryRules?.map((r) => r.h)).toEqual([2, 2]);
     const category = docs({ ...label, name: 'Sockets', nfc: 'verified', uhf: false });
     expect(category.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'Sockets', 'NFC']);
-    expect(category.pages[0]?.ink.filter((r) => r.h === 1)).toHaveLength(1);
+    const categoryPage = category.pages[0];
+    const categoryRules = categoryPage?.ink.filter((r) => r.x === categoryPage.text[0]?.x);
+    expect(categoryRules?.map((r) => r.h)).toEqual([2, 2]);
   });
 
   it.each([

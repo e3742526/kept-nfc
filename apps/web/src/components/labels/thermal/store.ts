@@ -4,6 +4,7 @@ import {
   deviceLabelReference,
   type PrinterProfile,
   parseDeviceLabel,
+  stickerIdentifier,
   type ThermalBatchSpec,
 } from '@kept/shared';
 import Dexie, { type Table } from 'dexie';
@@ -179,13 +180,14 @@ export function batchLabels({
   printedPrefix?: string | undefined;
 }): ThermalContent[] {
   return labels.map((label) => ({
-    identifier: printedLabelIdentifier(label.alias ?? label.code, printedPrefix),
+    identifier: stickerIdentifier(printedLabelIdentifier(label.alias ?? label.code, printedPrefix)),
     url: label.url,
     name: label.name || category,
     writeIn: label.kind === 'blank' && label.alias?.startsWith('TMP-') && !category,
     location: label.path,
     barcode: label.barcode,
     contents: contents || label.model,
+    notes: label.notes,
     category: label.category || category,
     drawerContents: contents || label.drawerContents || label.name,
     drawerPosition: label.drawerPosition,

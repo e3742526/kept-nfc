@@ -20,6 +20,7 @@ export type ThermalContent = {
   name?: string | undefined;
   location?: string | undefined;
   contents?: string | undefined;
+  notes?: string | undefined;
   category?: string | undefined;
   drawerContents?: string | undefined;
   drawerPosition?: string | undefined;
@@ -55,6 +56,8 @@ export const DEFAULT_THERMAL_OPTIONS: ThermalOptions = {
   showBarcode: false,
   identifierPt: 0,
 };
+
+export const MAX_COMPACT_HANDWRITING_LINES = 3;
 
 type Text = { value: string; x: number; y: number; size: number; bold?: boolean; rotate?: 90 };
 export type DotPage = { ink: PrintRect[]; text: Text[] };
@@ -136,12 +139,17 @@ function barcodeInk(page: DotPage, barcode: string, box: PrintRect, dpi: number)
   }
 }
 
-function drawWriteInRules(page: DotPage, box: PrintRect, dpi: number, requested: number) {
+function drawWriteInRules(
+  page: DotPage,
+  box: PrintRect,
+  dpi: number,
+  requested: number,
+  stroke = Math.max(1, mmToDots(0.15, dpi)),
+) {
   if (box.w < mmToDots(7, dpi)) return;
   // Leave space to write below the last rule, inside the calibrated print area.
   const writingHeight = box.h - mmToDots(2, dpi);
   const rows = Math.min(requested, Math.floor(writingHeight / mmToDots(4, dpi)));
-  const stroke = Math.max(1, mmToDots(0.15, dpi));
   for (let row = 1; row <= rows; row++) {
     page.ink.push({
       x: box.x,
@@ -152,8 +160,8 @@ function drawWriteInRules(page: DotPage, box: PrintRect, dpi: number, requested:
   }
 }
 
-/** Use the space to the right of the QR for one short name, one description and the actual
- * tag associations. Reserve the tag line before fitting the optional copy. */
+/** Print the name, details and tag associations beside the QR, with writing lines below.
+ * Reserve the tag line before fitting the optional copy. */
 function drawCompactFields(
   page: DotPage,
   label: ThermalContent,
@@ -178,23 +186,39 @@ function drawCompactFields(
       return;
     }
     y += line;
-    page.text.push({ value: text, x: box.x, y, size: font });
+    page.text.push({ value: text, x: box.x, y, size: font, bold: true });
   };
   if (!identity && !label.writeIn) {
     if (options.showName && label.name) add(label.name, lastOptional);
     if (options.showContents && label.contents) add(label.contents, lastOptional);
+    if (options.showContents && label.notes) {
+      const notes = printableText(label.notes);
+      const columns = Math.floor(box.w / (font * glyphWidth));
+      if (notes.length > columns) {
+        warnings.omittedText = true;
+        if (columns > 3) add(`${notes.slice(0, columns - 3).trimEnd()}...`, lastOptional);
+      } else if (notes) {
+        add(notes, lastOptional);
+      }
+    }
   }
   if (tags) add(tags, bottom);
   if (identity) return;
+  const stroke = Math.max(2, mmToDots(0.25, dpi));
   if (label.writeIn) {
-    drawWriteInRules(page, { ...box, y, h: bottom - y }, dpi, options.handwriting);
+    drawWriteInRules(page, { ...box, y, h: bottom - y }, dpi, options.handwriting, stroke);
     return;
   }
-  const writingSpace = mmToDots(3.2, dpi);
-  const requested = label.name ? 1 : 2;
-  const rows = Math.min(options.handwriting, requested, Math.floor((bottom - y) / writingSpace));
-  for (let row = 0; row < rows; row++) {
-    page.ink.push({ x: box.x, y: bottom - 1 - row * writingSpace, w: box.w, h: 1 });
+  if (box.w < mmToDots(7, dpi)) return;
+  const writingSpace = mmToDots(2.9, dpi);
+  const writingBottom = bottom - mmToDots(1, dpi);
+  const rows = Math.min(
+    options.handwriting,
+    MAX_COMPACT_HANDWRITING_LINES,
+    Math.floor((writingBottom - y) / writingSpace),
+  );
+  for (let row = 1; row <= rows; row++) {
+    page.ink.push({ x: box.x, y: y + row * writingSpace - stroke, w: box.w, h: stroke });
   }
 }
 

@@ -506,7 +506,7 @@ describe('deltas', () => {
     expect(after.find((c) => c.code === 'NP2345')).not.toHaveProperty('superseded');
   });
 
-  it('carry a numbered label’s alias, only for an unguarded series', async () => {
+  it('carries unguarded aliases for scanning and guarded aliases for printing', async () => {
     const owner = await accountOf(ibrahim);
     await own(
       `INSERT INTO public.short_ids (code, location_id, thing_id, is_primary)
@@ -525,6 +525,7 @@ describe('deltas', () => {
     );
     const codes = allOf((await pull(louis)).pages, 'codes');
     expect(codes.find((c) => c.code === 'AK1234')).toMatchObject({ alias: 'BIN-A09Z-0001' });
+    expect(codes.find((c) => c.code === 'GD2345')).toMatchObject({ printAlias: 'BIN-G00D-0001' });
     expect(codes.find((c) => c.code === 'GD2345')).not.toHaveProperty('alias');
   });
 

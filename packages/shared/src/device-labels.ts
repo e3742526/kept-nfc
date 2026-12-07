@@ -1,3 +1,5 @@
+import { ALPHABET, SHORT_CODE } from './short-code.js';
+
 /**
  * Numbered label series (`PPP-XXXX-NNNN`): printed aliases of short IDs, separate from the
  * Crockford short IDs themselves. `PPP` is the purpose the series was printed for (it never limits
@@ -83,6 +85,30 @@ export function parseDeviceLabelReference(input: string) {
 
 export function deviceLabelReference(alias: string, id: string): string {
   return `${alias}-${id.slice(-12).toLowerCase()}`;
+}
+
+// Issued series have at most 500 labels. Reserve GEN sequences 8000–9023 for short IDs.
+// The first four characters carry over and the last two fit in 32 × 32 sequence values.
+const generalSequenceStart = 8000;
+
+export function stickerIdentifier(code: string): string {
+  if (!SHORT_CODE.test(code)) return parseDeviceLabelReference(code)?.code ?? code;
+  const tail =
+    ALPHABET.indexOf(code.charAt(4)) * ALPHABET.length + ALPHABET.indexOf(code.charAt(5));
+  return deviceLabelCode('GEN', code.slice(0, 4), generalSequenceStart + tail);
+}
+
+export function shortCodeFromSticker(
+  label: NonNullable<ReturnType<typeof parseDeviceLabelReference>>,
+): string | null {
+  const tail = label.sequence - generalSequenceStart;
+  if (label.guard || label.prefix !== 'GEN' || tail < 0 || tail >= ALPHABET.length ** 2)
+    return null;
+  const code =
+    label.batchId +
+    ALPHABET.charAt(Math.floor(tail / ALPHABET.length)) +
+    ALPHABET.charAt(tail % ALPHABET.length);
+  return SHORT_CODE.test(code) ? code : null;
 }
 
 /** The alias manifest is persisted on the device before printing. Only the server can register

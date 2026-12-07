@@ -108,6 +108,7 @@ export const LabelCellSchema = z.object({
   path: z.string().optional(),
   barcode: z.string().optional(),
   model: z.string().optional(),
+  notes: z.string().optional(),
   category: z.string().optional(),
   drawerContents: z.string().optional(),
   drawerPosition: z.string().optional(),
@@ -194,6 +195,7 @@ type CellRow = {
   path: string | null;
   barcode: string | null;
   model: string | null;
+  notes: string | null;
   category: string | null;
   drawer_contents: string | null;
   drawer_position: string | null;
@@ -247,7 +249,7 @@ const CELL_COLUMNS = `c.code::text AS code,
        coalesce(${aliasOfSql('c.code')}, left(s.imported_label_ref, 13)) AS alias,
        CASE WHEN ls.guarded THEN ls.batch_id END AS guarded_batch, ls.label_origin, s.imported_label_ref,
        t.id AS thing_id, p.id AS place_id,
-       coalesce(t.name, p.name) AS name, t.barcode, t.model, tags.nfc, tags.uhf,
+       coalesce(t.name, p.name) AS name, t.barcode, t.model, t.notes, tags.nfc, tags.uhf,
        ty.name AS category, CASE WHEN p.kind_key = 'drawer' THEN p.description END AS drawer_contents,
        (SELECT coalesce(
           min(lc.code) FILTER (
@@ -309,6 +311,7 @@ function cellOf(
     if (r.path && target) cell.path = r.path;
     if (r.barcode && target) cell.barcode = r.barcode;
     if (r.model && target) cell.model = r.model;
+    if (r.notes && target) cell.notes = r.notes;
     if (r.category && target) cell.category = r.category;
     if (r.drawer_contents && target) cell.drawerContents = r.drawer_contents;
     if (r.drawer_position && target) cell.drawerPosition = r.drawer_position;
