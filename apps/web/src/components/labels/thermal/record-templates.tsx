@@ -7,6 +7,7 @@ import { Select, SelectItem } from '@/components/ui/select';
 import { TickBox } from '@/components/ui/tick-box';
 import { useFormat } from '@/lib/format';
 import { useQrEncoder } from '../qr';
+import { tagChecks } from '../tag-checklist';
 import { nativeThermalDocument } from './native';
 import { type NativeThermalOutput, PdfButton, saveThermalPdf, ThermalPreview } from './output';
 import { thermalPdf } from './pdf';
@@ -37,8 +38,11 @@ export function RecordLabelTemplates({
   const [purpose, setPurpose] = useState<RecordTemplatePurpose>(
     record.kind === 'place' ? 'fixture' : 'temporary',
   );
-  const [nfc, setNfc] = useState(false);
-  const [uhf, setUhf] = useState(false);
+  const [nfcOverride, setNfc] = useState<boolean>();
+  const [uhfOverride, setUhf] = useState<boolean>();
+  const linked = tagChecks(record.label);
+  const nfc = nfcOverride ?? linked.nfc;
+  const uhf = uhfOverride ?? linked.uhf;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const temporary = t`Temporary`;

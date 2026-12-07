@@ -128,11 +128,12 @@ driver options and feed guides before trying narrow media. [CUPS printing option
   actual size. Use a shorter permanent HTTPS label address, increase the stock size, or choose
   the compact QR for SheepKeep-only workflows. Thermal PDFs use a standard Latin font. Optional
   text outside its supported character set may be omitted.
-- The printed **NFC** mark describes a linked tag verified by iPhone NDEF readback on an
-  existing record. Inspect a previously programmed tag from the record’s label screen to save
-  verification. Pending or unknown associations leave the mark off. **UHF** indicates a
-  registered EPC. Register a reader-supplied EPC using the record’s current label. A compatible
-  external reader integration can resolve it through the scan API with format `uhf_rfid`.
+- Labels print an **NFC** and **UHF** checklist wherever there is room. The NFC box is checked
+  for a linked tag verified by iPhone NDEF readback. Inspect a previously programmed tag from
+  the record’s label screen to save verification. The UHF box is checked for a registered EPC.
+  New write-in labels start with both boxes empty. Register a reader-supplied EPC using the
+  record’s current label. A compatible external reader integration can resolve it through the
+  scan API with format `uhf_rfid`.
   The web and iPhone apps use their existing camera and NFC radios. Product barcodes remain
   product identifiers and several records can share one product code.
 
@@ -141,8 +142,8 @@ driver options and feed guides before trying narrow media. [CUPS printing option
 In **Thermal printing**, choose **Small-parts drawer** from **Label template**. The template
 works on 50 × 20 mm, 2 × 2 in rolls, and 4 × 6 in rolls including the 2 × 2 in cut-apart
 layout. Put the contents in **Drawer contents** or enter them as the drawer place's
-description. The template prints that text prominently. The full label identifier, linked
-NFC/UHF marks, and drawer position appear below as space permits.
+description. The template prints that text prominently. The full label identifier, drawer
+position, and NFC/UHF checklist appear below as space permits.
 An explicitly entered contents override is saved with a new batch. When reprinting, clear
 that override to use the inventory record's current description. Automatic icons follow
 the current contents and category, and a manually chosen icon is saved with the batch.

@@ -1,9 +1,8 @@
-import { newId, type PlacementHistory } from '@kept/shared';
+import { HOME_AUTOMATION_TYPE_KEY, newId, type PlacementHistory } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   Archive,
   ArrowRightLeft,
-  Camera,
   CheckCheck,
   ChevronRight,
   Clock,
@@ -48,7 +47,6 @@ import type {
   TrashBody,
   UpdateAttachmentBody,
 } from '@/api/inventory/types';
-import { capForUpload } from '@/camera/image';
 import { QueueLabelButton } from '@/components/labels/queue-label-button';
 import { useErrorText } from '@/components/page';
 import { PhotoImage } from '@/components/photo-image';
@@ -64,7 +62,7 @@ import { useFormat } from '@/lib/format';
 import { matchesAll, queryWords } from '@/offline/local-search';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
-import type { Connection, PhotoInput } from './bridge';
+import type { Connection } from './bridge';
 import { Browse, BrowseSearchField, browseDefaults } from './browse';
 import { BROWSE_PIN_LIMIT, isPinned, type useBrowsePins } from './browse-pins';
 import { CategoryPicker } from './category-picker';
@@ -85,20 +83,14 @@ import {
 import { KeyLocks } from './key-locks';
 import type { LabelBox } from './label-panel';
 import type { Target } from './labels';
-import {
-  draftFields,
-  isAuthRefusal,
-  isRestoreEpochMismatch,
-  type PendingCapture,
-  stageOriginal,
-} from './outbox';
-import { PhotoTrigger } from './photo-input';
+import { draftFields, isAuthRefusal, isRestoreEpochMismatch, type PendingCapture } from './outbox';
 import { PhotoSearchActions, type VisualSearchIntent } from './photo-search-actions';
 import { PlaceActions } from './place-actions';
 import { forgetPlacePhotos, useOfflinePlacePhotos } from './place-photo-cache';
 import { NativePlacePhotos } from './place-photos';
 import { useNativePrintQueue } from './print-queue';
 import { RecordHistory } from './record-history';
+import { RecordSecrets } from './record-secrets';
 import { PlaceCreateForm } from './rooms';
 import { StoredUpcTagOffer } from './upc-tag-offer';
 
@@ -371,7 +363,6 @@ export function RecordScreen({
   const [placeAction, setPlaceAction] = useState<'add' | 'move' | 'trash'>();
   const [editingFiles, setEditingFiles] = useState(false);
   const [photoDialog, setPhotoDialog] = useState<AttachmentView>();
-  const [choosingCover, setChoosingCover] = useState(false);
   const [photoNotice, setPhotoNotice] = useState('');
   const [archivedPhotos, setArchivedPhotos] = useState<Page<AttachmentView>>();
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -485,6 +476,7 @@ export function RecordScreen({
   ]);
 
   const thing = detail?.thing;
+  const homeAutomation = thing?.type?.builtinKey === HOME_AUTOMATION_TYPE_KEY;
   const row = thing ?? place ?? cached;
   const name = row?.name ?? t`Untitled`;
   const availablePlace = target.kind === 'place' && row && 'isUnplaced' in row && !row.isUnplaced;
@@ -568,6 +560,11 @@ export function RecordScreen({
       (attachment) => !attachment.locationPhotoTakenAt && !isReferencePhoto(attachment),
     );
   const attachments = remoteAttachments ?? card?.attachments ?? [];
+  const mediaGroups =
+    target.kind === 'thing' ? (['other'] as const) : (['location', 'photo', 'other'] as const);
+  const hasRecordMedia = attachments.some(
+    (attachment) => target.kind !== 'thing' || attachment.role !== 'photo',
+  );
   const locationPhotos =
     detail?.locationPhotos ??
     place?.attachments
@@ -835,65 +832,6 @@ export function RecordScreen({
     });
   }
 
-  const coverChoices = (remoteAttachments ?? thing?.photos ?? []).filter(
-    (photo) => photo.canManage && photo.role === 'photo' && !photo.photoArchivedAt && photo.file,
-  );
-
-  async function setContainerCover(photo: AttachmentView) {
-    await adapters.transport.request<AttachmentView>(
-      connection,
-      inventoryPaths.attachment(photo.id),
-      { method: 'PATCH', ifMatch: photo.rowVersion, body: { selectThumbnail: true } },
-    );
-    setChoosingCover(false);
-    changed();
-  }
-
-  function uploadContainerCover(list: PhotoInput[]) {
-    const file = list?.[0];
-    if (!file || !thing || !box || !canEdit || !online) return;
-    return update(async () => {
-      const key = newId();
-      const capped = 'assetId' in file ? file : await capForUpload(file);
-      try {
-        const { mime } = await stageOriginal(connection, adapters, key, key, capped, true);
-        const uploaded = await adapters.transport.uploadOriginal(connection, {
-          id: key,
-          file: key,
-          location: thing.locationId,
-          stagedPhotoMime: mime,
-        });
-        const existing = coverChoices.find((photo) => photo.file?.id === uploaded.id);
-        const photo =
-          existing ??
-          (await adapters.transport.request<AttachmentView>(
-            connection,
-            inventoryPaths.attachments,
-            {
-              method: 'POST',
-              idempotencyKey: key,
-              body: {
-                id: key,
-                locationId: thing.locationId,
-                subject: { thingId: thing.id },
-                role: 'photo',
-                fileId: uploaded.id,
-              },
-            },
-          ));
-        try {
-          await setContainerCover(photo);
-        } catch (error) {
-          // This photo may already be attached. Reload it so it can be chosen on retry.
-          if (!existing) changed();
-          throw error;
-        }
-      } finally {
-        await adapters.outbox.abort(connection, key).catch(() => {});
-      }
-    });
-  }
-
   async function openRemoteFile(
     attachment: Pick<AttachmentView, 'id' | 'file'>,
     variant: 'display' | 'original',
@@ -938,10 +876,7 @@ export function RecordScreen({
 
   const unknown = thing?.locationUncertain && thing.path.some((step) => step.isUnplaced);
   const cover = online && previewUrl(thing?.thumbUrl, connection.origin);
-  const coverPhoto =
-    remoteAttachments?.find(({ id }) => id === thing?.thumbnailAttachmentId) ??
-    thing?.photos?.find(({ id }) => id === thing.thumbnailAttachmentId);
-  const canChangeCover = Boolean(box && canEdit);
+  const openAlbum = target.kind === 'thing' && onPhotoLibrary;
   const photoDialogSrc = previewUrl(
     photoDialog?.file?.displayUrl ?? photoDialog?.file?.thumbUrl,
     connection.origin,
@@ -965,8 +900,8 @@ export function RecordScreen({
   const showHistory = section === 'all' || section === 'history';
   const hasSections =
     browsable ||
-    attachments.length > 0 ||
-    locationPhotos.length > 0 ||
+    hasRecordMedia ||
+    (target.kind === 'place' && locationPhotos.length > 0) ||
     (online && Boolean(thing || place));
   const contentsResults = cache && (
     <Browse
@@ -1070,34 +1005,23 @@ export function RecordScreen({
         </p>
       ) : (
         <>
-          <header className="kept-card">
-            {cover &&
-              (canChangeCover || coverPhoto ? (
-                <Button
-                  variant="ghost"
-                  aria-label={t`Cover photo`}
-                  className="w-full border-0 p-0"
-                  onPress={() => {
-                    setStatus('');
-                    if (canChangeCover) setChoosingCover(true);
-                    else setPhotoDialog(coverPhoto);
-                  }}
-                >
-                  <PhotoImage
-                    src={cover}
-                    rotation={thing?.thumbnailRotation}
-                    className="aspect-video max-h-48 w-full rounded-lg"
-                    loading="eager"
-                  />
-                </Button>
-              ) : (
-                <PhotoImage
-                  src={cover}
-                  rotation={thing?.thumbnailRotation}
-                  className="aspect-video max-h-48 w-full rounded-lg"
-                  loading="eager"
-                />
-              ))}
+          <header className="kept-card relative isolate">
+            {cover && (
+              <PhotoImage
+                src={cover}
+                rotation={thing?.thumbnailRotation}
+                className="aspect-video max-h-48 w-full rounded-lg"
+                loading="eager"
+              />
+            )}
+            {openAlbum && (
+              <Button
+                variant="ghost"
+                aria-label={t`Photos for ${name}`}
+                className="absolute inset-0 z-10 h-full w-full rounded-xl data-hovered:bg-transparent"
+                onPress={() => openAlbum(name, path)}
+              />
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-display font-semibold wrap-anywhere" data-record-title>
                 <bdi>{name}</bdi>
@@ -1105,7 +1029,7 @@ export function RecordScreen({
               {canPin && browsePins && (
                 <Button
                   variant="secondary"
-                  className="min-h-11 min-w-11"
+                  className="relative z-20 min-h-11 min-w-11"
                   aria-label={pinned ? t`Unpin ${name}` : t`Pin ${name}`}
                   aria-pressed={pinned}
                   isDisabled={!browsePins.ready || pinFull}
@@ -1162,6 +1086,12 @@ export function RecordScreen({
               </p>
             )}
             <div className="kept-chips">
+              {openAlbum && (
+                <span aria-hidden="true" className="kept-chip">
+                  <Image size={14} />
+                  <Trans>Photos</Trans>
+                </span>
+              )}
               {'kindKey' in row && !row.isUnplaced && (
                 <span className="kept-chip">
                   <bdi>{placeKindName(row.kindKey)}</bdi>
@@ -1500,21 +1430,6 @@ export function RecordScreen({
                 </Button>
               </>
             )}
-            {canEdit && target.kind === 'thing' && (
-              <Button
-                variant="secondary"
-                onPress={() => onCapture({ ...target, name, kind: 'photos' }, path)}
-              >
-                <Camera size={16} aria-hidden />
-                <Trans>Add photos</Trans>
-              </Button>
-            )}
-            {online && target.kind === 'thing' && onPhotoLibrary && (
-              <Button variant="secondary" onPress={() => onPhotoLibrary(name, path)}>
-                <Image size={16} aria-hidden />
-                <Trans>Photo library</Trans>
-              </Button>
-            )}
             {canEdit && thing && (
               <Button
                 variant="secondary"
@@ -1635,7 +1550,25 @@ export function RecordScreen({
                 connection={connection}
                 attachments={detail?.attachments ?? []}
                 online={online}
+                showModel={homeAutomation}
               />
+              {online &&
+                visible &&
+                homeAutomation &&
+                (thing.secrets.length > 0 || thing.fields.some((field) => field.secret)) && (
+                  <RecordSecrets
+                    key={thing.id}
+                    connection={connection}
+                    thing={thing}
+                    canEdit={!!canEdit}
+                    enabled={currentLocation?.effectiveModules?.includes('secrets') ?? false}
+                    canEnable={
+                      currentLocation?.role === 'owner' || currentLocation?.role === 'admin'
+                    }
+                    refresh={changed}
+                    onAuthError={onAuthError}
+                  />
+                )}
               {canEdit && currentLocation?.ownerAccountId && (
                 <>
                   <Button
@@ -1712,7 +1645,7 @@ export function RecordScreen({
                   <Trans>Contents</Trans>
                 </Button>
               )}
-              {attachments.length > 0 && (
+              {hasRecordMedia && (
                 <Button
                   variant="secondary"
                   size="small"
@@ -1720,8 +1653,17 @@ export function RecordScreen({
                   aria-pressed={section === 'media'}
                   onPress={() => setSection('media')}
                 >
-                  <Image size={14} aria-hidden />
-                  <Trans>Photos</Trans>
+                  {target.kind === 'thing' ? (
+                    <>
+                      <FileText size={14} aria-hidden />
+                      <Trans>Documents and files</Trans>
+                    </>
+                  ) : (
+                    <>
+                      <Image size={14} aria-hidden />
+                      <Trans>Photos</Trans>
+                    </>
+                  )}
                 </Button>
               )}
               {online && (thing || place) && (
@@ -1837,7 +1779,7 @@ export function RecordScreen({
               }}
             />
           )}
-          {showMedia && online && canEdit && attachments.length > 0 && (
+          {showMedia && online && canEdit && hasRecordMedia && (
             <Button
               variant="ghost"
               size="small"
@@ -1845,18 +1787,21 @@ export function RecordScreen({
               onPress={() => setEditingFiles((value) => !value)}
             >
               <Pencil size={15} aria-hidden />
-              {editingFiles ? t`Done` : t`Edit photos and files`}
+              {editingFiles
+                ? t`Done`
+                : target.kind === 'thing'
+                  ? t`Edit files`
+                  : t`Edit photos and files`}
             </Button>
           )}
           {showMedia &&
-            (['location', 'photo', 'other'] as const).map((group) => {
+            mediaGroups.map((group) => {
               const locationGroup = group === 'location';
               const isPhoto = group !== 'other';
               const entries = locationGroup
                 ? locationPhotos
                 : attachments.filter((attachment) => (attachment.role === 'photo') === isPhoto);
-              const canLogLocation = locationGroup && canEdit && target.kind === 'thing';
-              if (!entries.length && !canLogLocation) return null;
+              if (!entries.length) return null;
               return (
                 <section key={group} className="kept-card">
                   <h3 className="kept-card-title">
@@ -1873,24 +1818,6 @@ export function RecordScreen({
                         ? t`Photos`
                         : t`Documents and files`}
                   </h3>
-                  {canLogLocation && (
-                    <>
-                      <p className="text-small text-ink-2">
-                        <Trans>
-                          Take a photo of where you left this item. SheepKeep keeps the latest
-                          three.
-                        </Trans>
-                      </p>
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onPress={() => onCapture({ ...target, name, kind: 'location-photo' }, path)}
-                      >
-                        <Camera size={16} aria-hidden />
-                        <Trans>Add location photo</Trans>
-                      </Button>
-                    </>
-                  )}
                   <ul
                     hidden={entries.length === 0}
                     className={isPhoto ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}
@@ -2028,7 +1955,7 @@ export function RecordScreen({
                 </section>
               );
             })}
-          {showMedia && online && canEdit && (thing || place) && (
+          {showMedia && online && canEdit && place && (
             <section className={archiveOpen ? 'kept-card' : undefined}>
               <Button
                 variant="ghost"
@@ -2060,6 +1987,7 @@ export function RecordScreen({
                               <Button
                                 variant="secondary"
                                 className="grid w-full min-w-0 justify-items-start gap-2 rounded-xl p-2 text-start"
+                                aria-label={photo.name ?? t`Photograph`}
                                 onPress={() => {
                                   setStatus('');
                                   setPhotoDialog(photo);
@@ -2072,9 +2000,6 @@ export function RecordScreen({
                                     className="aspect-square w-full rounded-lg"
                                   />
                                 )}
-                                <bdi className="min-w-0 break-all">
-                                  {photo.name ?? t`Photograph`}
-                                </bdi>
                               </Button>
                             </li>
                           );
@@ -2141,64 +2066,6 @@ export function RecordScreen({
               </h3>
               {contentsResults}
             </section>
-          )}
-          {choosingCover && (
-            <Modal isOpen onOpenChange={(open) => !open && setChoosingCover(false)}>
-              <Dialog title={t`Change cover photo`}>
-                <div className="flex flex-wrap gap-2">
-                  <PhotoTrigger
-                    connection={connection}
-                    camera
-                    disposable
-                    onSelect={uploadContainerCover}
-                    onError={() => setStatus(t`Choose a readable photo.`)}
-                    variant="secondary"
-                    isDisabled={changing}
-                  >
-                    <Camera size={16} aria-hidden />
-                    <Trans>Take photo</Trans>
-                  </PhotoTrigger>
-                  <PhotoTrigger
-                    allowFiles
-                    connection={connection}
-                    disposable
-                    onSelect={uploadContainerCover}
-                    onError={() => setStatus(t`Choose a readable photo.`)}
-                    variant="secondary"
-                    isDisabled={changing}
-                  >
-                    <Image size={16} aria-hidden />
-                    <Trans>Choose photo</Trans>
-                  </PhotoTrigger>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {coverChoices.map((photo) => {
-                    const current = photo.id === thing?.thumbnailAttachmentId;
-                    const src = previewUrl(photo.file?.thumbUrl, connection.origin);
-                    return (
-                      <Button
-                        key={photo.id}
-                        variant="secondary"
-                        className="grid min-w-0 gap-2 p-2"
-                        isDisabled={changing || current}
-                        onPress={() => void update(() => setContainerCover(photo))}
-                      >
-                        {src && (
-                          <PhotoImage
-                            src={src}
-                            rotation={photo.photoRotation}
-                            className="aspect-video w-full rounded-lg"
-                          />
-                        )}
-                        <bdi className="break-all">{photo.name ?? t`Photograph`}</bdi>
-                        {current && <Trans>Current thumbnail</Trans>}
-                      </Button>
-                    );
-                  })}
-                </div>
-                {status && <p role="status">{status}</p>}
-              </Dialog>
-            </Modal>
           )}
           {photoDialog && (
             <Modal
@@ -2293,7 +2160,7 @@ export function RecordScreen({
               {photoNotice}
             </p>
           )}
-          {status && !photoDialog && !choosingCover && (
+          {status && !photoDialog && (
             <p className="rounded-xl bg-sunken p-3 text-ink-2" role="status">
               {status}
             </p>

@@ -11969,6 +11969,10 @@ msgstr "Edit wishlist item"
 msgid "Edited {name}"
 msgstr "Edited {name}"
 
+#: src/native/record.tsx
+msgid "Edit files"
+msgstr "Edit files"
+
 #: src/routes/gallery.tsx
 msgid "Egyptian pound"
 msgstr "Egyptian pound"
@@ -18025,6 +18029,10 @@ msgstr "Locations that look like boxes"
 #: src/components/notifications/settings/calendar.tsx
 msgid "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
 msgstr "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
+
+#: src/native/box-photos.tsx
+msgid "Location photos ({0})"
+msgstr "Location photos ({0})"
 
 #: src/components/things/keys.tsx
 msgid "Lock"
@@ -24128,6 +24136,10 @@ msgstr "Photos: not read"
 #: src/components/ai/paste-key.tsx
 msgid "Photos: not sent"
 msgstr "Photos: not sent"
+
+#: src/native/record.tsx
+msgid "Photos for {name}"
+msgstr "Photos for {name}"
 
 #: src/components/labels/thermal/settings.tsx
 msgid "Physical stock"

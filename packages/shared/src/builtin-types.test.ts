@@ -88,7 +88,7 @@ describe('BUILTIN_TYPES', () => {
     }
   });
 
-  it('marks exactly the licence key, linked account, Wi-Fi password and safe combination secret', () => {
+  it('marks credentials and pairing codes as secret fields', () => {
     const secret = BUILTIN_TYPES.flatMap((t) =>
       t.fields.filter((f) => f.secret).map((f) => `${t.key}.${f.key}`),
     );
@@ -96,6 +96,12 @@ describe('BUILTIN_TYPES', () => {
       [
         'computer.licence_key',
         'device.linked_account',
+        'home_automation.homekit_setup_code',
+        'home_automation.lorawan_key',
+        'home_automation.matter_setup_code',
+        'home_automation.other_pairing_code',
+        'home_automation.zigbee_install_code',
+        'home_automation.zwave_dsk',
         'network_device.wifi_password',
         'safe.combination',
       ].sort(),

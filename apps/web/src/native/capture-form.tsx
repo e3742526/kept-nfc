@@ -3,6 +3,7 @@ import {
   builtinType,
   CONDITIONS,
   type DeviceItemLookup,
+  HOME_AUTOMATION_TYPE_KEY,
   newId,
   normalize,
   type SnapType,
@@ -45,6 +46,11 @@ import {
 import { inventoryPaths, qs } from '@/api/inventory/paths';
 import type { CreateRegistryResult, Page, Tag, TypeDetail } from '@/api/inventory/types';
 import { QueueLabelButton, type QueueTarget } from '@/components/labels/queue-label-button';
+import {
+  type HomeAutomationDraft,
+  HomeAutomationFields,
+  homeAutomationCustom,
+} from '@/components/things/home-automation-fields';
 import { useConditionLabels } from '@/components/things/labels';
 import { useTypeName } from '@/components/things/names';
 import { Button } from '@/components/ui/button';
@@ -211,6 +217,8 @@ export function CaptureForm({
   const [changingDestination, setChangingDestination] = useState(false);
   const [newBinName, setNewBinName] = useState<string>();
   const [newBinTypeId, setNewBinTypeId] = useState('');
+  const [newBinDetails, setNewBinDetails] = useState<AutomationContainerDraft>({});
+  const newBinIsAutomation = isHomeAutomationType(cache, newBinTypeId);
   const locationPhoto = destination?.kind === 'location-photo';
   const photosOnly = destination?.kind === 'photos' || locationPhoto;
   const documentsOnly = destination?.kind === 'documents';
@@ -357,6 +365,7 @@ export function CaptureForm({
   const photoKey = photos.map(({ key }) => key).join(',');
   const lookupKey = JSON.stringify([destination?.locationId, typeId, name.trim(), upc]);
   const [details, setDetails] = useState<{
+    id: string;
     photoKey: string;
     items: PhotoSuggestion[];
     lookup?: { key: string; result: DeviceItemLookup };
@@ -496,6 +505,7 @@ export function CaptureForm({
         newBinName.trim(),
         adapters,
         newBinTypeId || undefined,
+        newBinIsAutomation ? automationContainerDetails(newBinDetails) : undefined,
       );
       setDestination({
         id: result.id,
@@ -1422,7 +1432,12 @@ export function CaptureForm({
             provider={aiPreferences.provider}
             preferredModel={aiPreferences.model}
             onSuggestions={(items, result) =>
-              setDetails({ photoKey, items, ...(result && { lookup: { key: lookupKey, result } }) })
+              setDetails({
+                id: newId(),
+                photoKey,
+                items,
+                ...(result && { lookup: { key: lookupKey, result } }),
+              })
             }
             online={online}
             disabled={busy || !photoPreferenceLoaded}
@@ -1431,7 +1446,7 @@ export function CaptureForm({
         )}
         {isItem && shownDetails && (shownDetails.length > 0 || foundOnline) && (
           <DetailSuggestions
-            key={foundOnline ? JSON.stringify([photoKey, lookupKey]) : photoKey}
+            key={JSON.stringify([details?.id, foundOnline ? lookupKey : null])}
             rows={detailRows}
             others={Math.max(0, shownDetails.length - 1)}
             disabled={busy}
@@ -1536,6 +1551,7 @@ export function CaptureForm({
                     variant="secondary"
                     onPress={() => {
                       setNewBinTypeId('');
+                      setNewBinDetails({});
                       setNewBinName('');
                     }}
                   >
@@ -1557,6 +1573,13 @@ export function CaptureForm({
                       onChange={setNewBinTypeId}
                       disabled={busy}
                     />
+                    {newBinIsAutomation && (
+                      <AutomationContainerFields
+                        draft={newBinDetails}
+                        onChange={setNewBinDetails}
+                        disabled={busy}
+                      />
+                    )}
                     <div className="flex gap-2">
                       <Button
                         isPending={busy}
@@ -1877,6 +1900,49 @@ function ContainerTypePicker({
   );
 }
 
+type AutomationContainerDraft = HomeAutomationDraft & { model?: string };
+
+function isHomeAutomationType(cache: InventoryCache | undefined, id: string): boolean {
+  const type = cache?.types.find((entry) => entry.id === id);
+  return type?.builtinKey === HOME_AUTOMATION_TYPE_KEY && !type.copiedFromId;
+}
+
+function automationContainerDetails(draft: AutomationContainerDraft) {
+  const model = draft.model?.trim();
+  return {
+    ...(model ? { model } : {}),
+    custom: homeAutomationCustom(draft),
+  };
+}
+
+function AutomationContainerFields({
+  draft,
+  onChange,
+  disabled,
+}: {
+  draft: AutomationContainerDraft;
+  onChange: (draft: AutomationContainerDraft) => void;
+  disabled: boolean;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <TextField
+        label={t`Model`}
+        value={draft.model ?? ''}
+        onChange={(model) => onChange({ ...draft, model })}
+        inputProps={{ dir: 'auto', maxLength: 120 }}
+        isDisabled={disabled}
+      />
+      <HomeAutomationFields
+        draft={draft}
+        onChange={(details) => onChange({ ...draft, ...details })}
+        disabled={disabled}
+      />
+    </>
+  );
+}
+
 export function NewBoxForm({
   connection,
   cache,
@@ -1905,6 +1971,8 @@ export function NewBoxForm({
   const adapters = usePlatform();
   const [name, setName] = useState('');
   const [boxTypeId, setBoxTypeId] = useState('');
+  const [boxDetails, setBoxDetails] = useState<AutomationContainerDraft>({});
+  const isAutomation = isHomeAutomationType(cache, boxTypeId);
   const [contents, setContents] = useState('');
   const [target, setTarget] = useState<Destination | undefined>(() =>
     place ? { ...place, kind: place.kind ?? 'place' } : (suggested ?? defaultDestination(cache)),
@@ -1930,6 +1998,7 @@ export function NewBoxForm({
           name.trim() || t`Container`,
           adapters,
           boxTypeId || undefined,
+          isAutomation ? automationContainerDetails(boxDetails) : undefined,
         );
         box = {
           id: result.id,
@@ -2024,6 +2093,13 @@ export function NewBoxForm({
           onChange={setBoxTypeId}
           disabled={busy || !!created}
         />
+        {isAutomation && (
+          <AutomationContainerFields
+            draft={boxDetails}
+            onChange={setBoxDetails}
+            disabled={busy || !!created}
+          />
+        )}
         {!cache.types.some((type) => type.builtinKey === 'tote_27g') && (
           <p className="m-0 text-small text-ink-2">
             <Trans>Update this SheepKeep server to use this action.</Trans>

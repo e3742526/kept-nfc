@@ -62,6 +62,20 @@ const DEVICE = ['device'] as const;
 
 export const LOST_AND_FOUND_TYPE_KEY = 'lost_and_found';
 export const LOST_AND_FOUND_MIN_PHOTOS = 1;
+export const HOME_AUTOMATION_TYPE_KEY = 'home_automation';
+export const HOME_AUTOMATION_PROTOCOLS = [
+  'Z-Wave',
+  'Z-Wave Long Range',
+  'Zigbee',
+  'Matter',
+  'Thread',
+  'Wi-Fi',
+  'Ethernet',
+  'Bluetooth LE',
+  'LoRa',
+  'LoRaWAN',
+  'HomeKit',
+] as const;
 
 export const BUILTIN_TYPES: readonly BuiltinType[] = Object.freeze([
   {
@@ -227,6 +241,30 @@ export const BUILTIN_TYPES: readonly BuiltinType[] = Object.freeze([
     capabilities: ['container'],
     names: { en: 'Box / bin', ar: 'صندوق / حاوية' },
     fields: [],
+  },
+  {
+    key: HOME_AUTOMATION_TYPE_KEY,
+    parent: 'box_bin',
+    icon: 'lucide:house-wifi',
+    capabilities: [],
+    names: { en: 'Home automation', ar: 'أتمتة المنزل' },
+    fields: [
+      {
+        key: 'smart_home_protocols',
+        kind: 'multi_select',
+        names: { en: 'Smart home standards', ar: 'معايير المنزل الذكي' },
+        options: HOME_AUTOMATION_PROTOCOLS,
+      },
+      text('smart_home_features', 'Smart home features', 'ميزات المنزل الذكي'),
+      text('zwave_dsk', 'Z-Wave DSK or PIN', 'مفتاح DSK أو رمز PIN لـ Z-Wave', { secret: true }),
+      text('zigbee_install_code', 'Zigbee install code', 'رمز تثبيت Zigbee', { secret: true }),
+      text('matter_setup_code', 'Matter setup code', 'رمز إعداد Matter', { secret: true }),
+      text('homekit_setup_code', 'HomeKit setup code', 'رمز إعداد HomeKit', { secret: true }),
+      text('lorawan_key', 'LoRaWAN activation key', 'مفتاح تفعيل LoRaWAN', { secret: true }),
+      text('other_pairing_code', 'Other pairing code or key', 'رمز أو مفتاح اقتران آخر', {
+        secret: true,
+      }),
+    ],
   },
   {
     key: 'tote_27g',

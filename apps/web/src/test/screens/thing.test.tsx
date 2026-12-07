@@ -578,7 +578,7 @@ describe('secrets', () => {
         })),
     });
     await findHeading('Wall safe');
-    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    await user.click(await screen.findByRole('button', { name: 'Reveal' }));
     expect(await screen.findByText('17-42-08')).toBeInTheDocument();
     expect(screen.getByText('Revealed, logged')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Copy' }));
@@ -592,7 +592,7 @@ describe('secrets', () => {
   it('hides a revealed value at once when the tab is hidden', async () => {
     const { user } = await renderApp(`/t/${T.safe}`, { state: secretsOn() });
     await findHeading('Wall safe');
-    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    await user.click(await screen.findByRole('button', { name: 'Reveal' }));
     expect(await screen.findByText('17-42-08')).toBeInTheDocument();
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -603,7 +603,7 @@ describe('secrets', () => {
   it('hides it when you leave the page', async () => {
     const { user, router } = await renderApp(`/t/${T.safe}`, { state: secretsOn() });
     await findHeading('Wall safe');
-    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    await user.click(await screen.findByRole('button', { name: 'Reveal' }));
     expect(await screen.findByText('17-42-08')).toBeInTheDocument();
     await router.navigate({ to: '/t/$id', params: { id: T.tv } });
     await findHeading('Samsung TV, 55″');
@@ -615,7 +615,7 @@ describe('secrets', () => {
   it('Replace is write-only; the recovery-kit gate explains itself', async () => {
     const { user, mock } = await renderApp(`/t/${T.safe}`, { state: secretsOn() });
     await findHeading('Wall safe');
-    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    await user.click(await screen.findByRole('button', { name: 'Replace' }));
     await user.type(screen.getByLabelText('New Combination'), '99-11-22');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The recovery kit comes first')).toBeInTheDocument();
@@ -633,6 +633,71 @@ describe('secrets', () => {
 });
 
 describe('create sheet', () => {
+  it('creates a home automation container with optional device metadata', async () => {
+    const state = withHome((home) => home.modules.push('secrets'));
+    state.admin.status.recoveryKitAcknowledged = true;
+    const { user, mock } = await renderApp(`/t/${T.cableBox}`, { state });
+    await findHeading('Cable box');
+    await user.click(screen.getByRole('button', { name: 'Add a thing' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a thing' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Smart home hub');
+    await user.type(within(dialog).getByRole('combobox', { name: 'Type' }), 'Home automation');
+    await user.click(await screen.findByRole('option', { name: /^Home automation/ }));
+    await user.type(within(dialog).getByLabelText('Model'), 'Hub 2');
+    await user.click(within(dialog).getByRole('button', { name: /Smart home standards/ }));
+    await user.click(screen.getByRole('option', { name: 'Matter' }));
+    await user.click(screen.getByRole('option', { name: 'Thread' }));
+    await user.keyboard('{Escape}');
+    await user.type(within(dialog).getByLabelText('Smart home features'), 'Border router');
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(mock.lastCall('POST', p.things)?.body).toMatchObject({
+        name: 'Smart home hub',
+        typeId: INV_IDS.type.homeAutomation,
+        model: 'Hub 2',
+        custom: {
+          smart_home_protocols: ['Matter', 'Thread'],
+          smart_home_features: 'Border router',
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('link', { name: /Smart home hub/ }));
+    await findHeading('Smart home hub');
+    const code = await screen.findByRole('listitem', { name: 'Z-Wave DSK or PIN' });
+    await user.click(within(code).getByRole('button', { name: 'Set a value' }));
+    await user.type(within(code).getByLabelText('Z-Wave DSK or PIN'), '00042');
+    await user.click(within(code).getByRole('button', { name: 'Save' }));
+    await user.click(await within(code).findByRole('button', { name: 'Reveal' }));
+    expect(await within(code).findByText('00042')).toBeVisible();
+  });
+
+  it('drops home automation template fields when a different type is selected', async () => {
+    const state = ownerScenario();
+    const template = state.capture.templates.find((item) => item.name === 'Storage box');
+    if (!template) throw new Error('Missing template fixture');
+    template.typeId = INV_IDS.type.homeAutomation;
+    template.payload.custom = { smart_home_protocols: ['Matter'], smart_home_features: 'Dimmer' };
+    const { user, mock } = await renderApp(`/t/${T.cableBox}`, { state });
+    await findHeading('Cable box');
+    await user.click(screen.getByRole('button', { name: 'Add a thing' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a thing' });
+    await user.click(within(dialog).getByRole('button', { name: 'From a template' }));
+    await user.click(await screen.findByRole('button', { name: 'Storage box' }));
+    expect(within(dialog).getByLabelText('Smart home features')).toHaveValue('Dimmer');
+    const type = within(dialog).getByRole('combobox', { name: 'Type' });
+    await user.clear(type);
+    await user.type(type, 'Cable');
+    await user.click(await screen.findByRole('option', { name: /^Cable/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(mock.lastCall('POST', p.things)?.body).toMatchObject({
+        typeId: INV_IDS.type.cable,
+        templateId: template.id,
+      }),
+    );
+    expect(mock.lastCall('POST', p.things)?.body).not.toHaveProperty('custom');
+  });
+
   it('adds a thing to a box, with a price typed in Arabic digits', async () => {
     const { user, mock } = await renderApp(`/t/${T.cableBox}`);
     await findHeading('Cable box');

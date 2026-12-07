@@ -272,8 +272,8 @@ export function findCodeLines(blobs: readonly Blob[]): Blob[][] {
       const along = (b: Blob, from: Blob) => (cx(b) - cx(from)) * ux + (cy(b) - cy(from)) * uy;
       const across = (b: Blob, from: Blob) =>
         Math.abs(-(cx(b) - cx(from)) * uy + (cy(b) - cy(from)) * ux);
-      const between = (b: Blob, left: Blob, right: Blob) => {
-        const t = along(b, left) / along(right, left);
+      const between = (b: Blob, from: Blob, to: Blob) => {
+        const t = along(b, from) / along(to, from);
         return t > 0.3 && t < 0.7;
       };
       const separators = strides.flatMap((stride, i) =>

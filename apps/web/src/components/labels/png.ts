@@ -19,15 +19,19 @@ import {
   cellMetrics,
   directionOfText,
   LABEL_MONO,
+  LABEL_PNG_DPI,
   LABEL_SANS,
+  PAPER_CHECKLIST,
   PLACE_INK,
+  paperChecklist,
   RULE_INK,
   RULE_WIDTH,
   shownCode,
 } from './layout';
 import { currentQrContent, loadQr, qrMatrix, qrValue } from './qr';
+import { checklistInk, tagChecks } from './tag-checklist';
 
-export const PNG_DPI = 300;
+export const PNG_DPI = LABEL_PNG_DPI;
 
 export const pxOf = (millimetres: number) => Math.round((millimetres / 25.4) * PNG_DPI);
 
@@ -72,8 +76,12 @@ export function drawLabel(
 ) {
   const { width, height } = labelPixelSize(stock);
   const m = cellMetrics(stock);
+  const footer = paperChecklist(stock, m);
+  const reserve = footer?.reserve ?? 0;
+  const room = pxOf(m.room - (m.codeColumn > 0 ? 0 : reserve));
   if (m.ruled) {
     drawRuled(ctx, stock, label, matrix, m, m.ruled, captionText(caption));
+    drawPaperChecklist(ctx, label, footer);
     return;
   }
   const pad = pxOf(m.pad);
@@ -91,7 +99,11 @@ export function drawLabel(
     const qx = m.stacked
       ? Math.floor((width - unit * n) / 2)
       : pad + Math.floor((side - unit * n) / 2);
-    const qy = m.stacked ? pad : Math.floor((height - unit * n) / 2);
+    const qy = m.stacked
+      ? pad
+      : footer?.qrTop
+        ? pad + Math.floor((side - unit * n) / 2)
+        : Math.floor((height - unit * n) / 2);
     ctx.fillStyle = '#000000';
     matrix.forEach((row, y) => {
       row.forEach((on, x) => {
@@ -127,7 +139,7 @@ export function drawLabel(
     ctx.fillStyle = '#000000';
     ctx.direction = 'ltr';
     ctx.textAlign = 'left';
-    fillCode(ctx, shown, pad, Math.round((height - code) / 2), code);
+    fillCode(ctx, shown, pad, pad + Math.round((pxOf(m.room - reserve) - code) / 2), code);
   } else blocks.push(codeBlock);
   // The same lines and sizes as the HTML label (fit.ts), measured on this canvas.
   const measure: TextMeasure = (text, size, weight = 600) => {
@@ -155,7 +167,7 @@ export function drawLabel(
   const total =
     blocks.reduce((sum, b) => sum + b.step * b.lines.length, 0) +
     gap * Math.max(0, blocks.length - 1);
-  let y = m.stacked ? pad + side + gap : Math.max(pad, Math.round((height - total) / 2));
+  let y = m.stacked ? pad + side + gap : pad + Math.max(0, Math.round((room - total) / 2));
   for (const b of blocks) {
     ctx.font = b.font;
     ctx.fillStyle = b.color;
@@ -176,6 +188,28 @@ export function drawLabel(
     }
     y += gap;
   }
+  drawPaperChecklist(ctx, label, footer);
+}
+
+function drawPaperChecklist(
+  ctx: LabelContext,
+  label: LabelCellContent,
+  footer: ReturnType<typeof paperChecklist>,
+) {
+  if (!footer) return;
+  const { ink, text } = checklistInk(
+    PAPER_CHECKLIST,
+    tagChecks(label),
+    pxOf(footer.x),
+    pxOf(footer.y),
+  );
+  ctx.fillStyle = '#000000';
+  for (const { x, y, w, h } of ink) ctx.fillRect(x, y, w, h);
+  ctx.font = `400 ${PAPER_CHECKLIST.size}px ${LABEL_MONO}`;
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  for (const { value, x, y } of text) ctx.fillText(value, x, y);
 }
 
 /** The QR on whole pixels per module, centred in its `side`-pixel square at (x, y). */

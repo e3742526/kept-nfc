@@ -1130,7 +1130,7 @@ html:has(.kept-capture-actions) {
   gap: 0.5rem;
 }
 
-/* Box photo library. */
+/* Item photo album. */
 .kept-photo-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1156,12 +1156,6 @@ html:has(.kept-capture-actions) {
   outline-offset: -3px;
 }
 
-.kept-photo img {
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
-}
-
 .kept-photo-check {
   position: absolute;
   inset-block-start: 0.25rem;
@@ -1173,13 +1167,6 @@ html:has(.kept-capture-actions) {
   border-radius: 999px;
   background: var(--amber);
   color: var(--amber-ink);
-}
-
-.kept-photo-date {
-  display: block;
-  margin-block-start: 0.125rem;
-  font-size: 0.6875rem;
-  color: var(--ink-3);
 }
 
 .kept-photo-actions {

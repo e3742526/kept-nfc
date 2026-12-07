@@ -287,6 +287,8 @@ const ON_DEMAND_ENTRIES = [
   // #503: a thing's Edit photos, the cover, the order and Remove (things/photo-edit-lazy.tsx); it
   // writes the server only.
   '/src/components/things/photo-edit.tsx',
+  // Revealing or changing an encrypted code requires a connection.
+  '/src/components/things/secret-list.tsx',
   '/papaparse/papaparse.min.js',
   '/src/components/import/parse-config.ts',
 ];
