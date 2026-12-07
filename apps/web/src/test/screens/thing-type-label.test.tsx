@@ -123,8 +123,8 @@ describe('the label as it prints (#366)', () => {
     await renderApp(`/t/${T.tv}`);
     await findHeading('Samsung TV, 55″');
     const label = await screen.findByRole('img', { name: 'The label as it prints: 5MT0QD' });
-    // The print sheet's own cell: the code as it prints, and the name.
-    expect(label.querySelector('[data-slot="label-code"]')).toHaveTextContent('5MT‑0QD');
+    // The print sheet's own cell shows the sticker identifier beside the name.
+    expect(label.querySelector('[data-slot="label-code"]')).toHaveTextContent('GEN‑5MT0‑8749');
     expect(label.querySelector('[data-slot="label-name"]')).toHaveTextContent('Samsung TV');
     const card = label.closest('section') as HTMLElement;
     const print = within(card).getByRole('link', { name: 'Print' });
