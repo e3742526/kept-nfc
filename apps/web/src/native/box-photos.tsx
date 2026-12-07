@@ -1,11 +1,14 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { Archive, Check, Image, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Archive, Camera, Check, Image, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
-import type { AttachmentView, Page } from '@/api/inventory/types';
+import type { AttachmentView, Page, ThingView, UpdateAttachmentBody } from '@/api/inventory/types';
 import { useErrorText } from '@/components/page';
+import { PhotoImage } from '@/components/photo-image';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm';
+import { Dialog, Modal } from '@/components/ui/dialog';
+import { useFormat } from '@/lib/format';
 import { usePlatform } from './adapters';
 import { ScreenHeader } from './back-button';
 import type { Connection } from './bridge';
@@ -13,12 +16,13 @@ import { previewUrl } from './inventory';
 import type { Target } from './labels';
 import { isAuthRefusal, isRestoreEpochMismatch } from './outbox';
 
-type View = 'current' | 'archived';
+type View = 'current' | 'archived' | 'location';
+type AlbumPage = Page<AttachmentView> & { locationPhotos?: AttachmentView[] };
 
-/**
- * A box's photo library: the current photos and the archive. Archiving sets a photo aside (it is
- * no longer the cover and drops out of photo search) and can be undone; deleting is permanent.
- */
+function count(page: AlbumPage | undefined) {
+  return page?.next_cursor ? `${page.items.length}+` : (page?.items.length ?? 0);
+}
+
 export function BoxPhotos({
   connection,
   target,
@@ -36,61 +40,89 @@ export function BoxPhotos({
   online: boolean;
   canEdit: boolean;
   onBack: () => void;
-  onAdd: () => void;
+  onAdd: (kind: 'photos' | 'location-photo') => void;
   onChanged: () => void;
   onAuthError: (reason: 'expired' | 'restored') => void;
 }) {
   const { t } = useLingui();
-  const { transport } = usePlatform();
+  const format = useFormat();
+  const { transport, media } = usePlatform();
   const errorText = useErrorText();
   const confirm = useConfirm();
   const [view, setView] = useState<View>('current');
-  const [current, setCurrent] = useState<AttachmentView[]>();
-  const [archived, setArchived] = useState<AttachmentView[]>();
+  const [current, setCurrent] = useState<AlbumPage>();
+  const [archived, setArchived] = useState<AlbumPage>();
+  const [cover, setCover] = useState<string>();
+  const [viewing, setViewing] = useState<string>();
+  const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [notice, setNotice] = useState('');
   const latest = useRef({ errorText, onAuthError });
   latest.current = { errorText, onAuthError };
 
-  const path = target.kind === 'thing' ? inventoryPaths.thingAttachments(target.id) : '';
-
+  const path = inventoryPaths.thingAttachments(target.id);
   const fail = useCallback((error: unknown) => {
     if (isAuthRefusal(error)) latest.current.onAuthError('expired');
     else if (isRestoreEpochMismatch(error)) latest.current.onAuthError('restored');
     else setStatus(latest.current.errorText(error));
   }, []);
 
+  const page = useCallback(
+    (archived: boolean, cursor?: string) =>
+      transport.request<AlbumPage>(
+        connection,
+        path +
+          qs({
+            role: 'photo',
+            limit: 100,
+            archivedPhotos: archived || undefined,
+            includeLocationPhotos: !archived && !cursor ? true : undefined,
+            cursor,
+          }),
+      ),
+    [connection, path, transport],
+  );
   const load = useCallback(async () => {
-    if (!online || !path) return;
-    try {
-      const [now, before] = await Promise.all([
-        transport.request<Page<AttachmentView>>(
-          connection,
-          path + qs({ role: 'photo', limit: 100 }),
-        ),
-        transport.request<Page<AttachmentView>>(
-          connection,
-          path + qs({ role: 'photo', archivedPhotos: true, limit: 100 }),
-        ),
-      ]);
-      setCurrent(now.items);
-      setArchived(before.items);
-    } catch (error) {
-      fail(error);
-    }
-  }, [connection, fail, online, path, transport]);
+    if (!online || target.kind !== 'thing') return;
+    const [now, before, thing] = await Promise.all([
+      page(false),
+      page(true),
+      transport.request<ThingView>(connection, inventoryPaths.thing(target.id)),
+    ]);
+    setCurrent(now);
+    setArchived(before);
+    setCover(thing.thumbnailAttachmentId ?? undefined);
+  }, [connection, online, page, target.id, target.kind, transport]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load().catch(fail);
+  }, [fail, load]);
 
-  const shown = (view === 'current' ? current : archived) ?? [];
-  const chosen = shown.filter((photo) => selected.has(photo.id));
+  const shown =
+    (view === 'current'
+      ? current?.items
+      : view === 'archived'
+        ? archived?.items
+        : current?.locationPhotos) ?? [];
+  const cursor =
+    view === 'current' ? current?.next_cursor : view === 'archived' ? archived?.next_cursor : null;
+  const chosen = shown.filter((photo) => photo.canManage !== false && selected.has(photo.id));
+  const index = shown.findIndex((photo) => photo.id === viewing);
+  const photo = shown[index];
+  const photoLabel = photo?.name || t`Photo ${index + 1}`;
+  const preview =
+    photo && previewUrl(photo.file?.displayUrl ?? photo.file?.thumbUrl, connection.origin);
+  const canManage = canEdit && online && photo?.canManage !== false;
+  const takenAt = photo?.locationPhotoTakenAt ?? photo?.createdAt;
 
   function switchView(next: View) {
     setView(next);
     setSelected(new Set());
+    setSelecting(false);
+    setStatus('');
+    setNotice('');
   }
 
   function toggle(id: string) {
@@ -102,35 +134,76 @@ export function BoxPhotos({
     });
   }
 
+  function finishSelection() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
   async function run(work: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
     setStatus('');
     try {
       await work();
-      setSelected(new Set());
-      await load();
-      onChanged();
     } catch (error) {
       fail(error);
-      await load();
     } finally {
       setBusy(false);
     }
   }
 
-  const setArchivedState = (value: boolean) =>
-    run(async () => {
-      for (const photo of chosen) {
-        await transport.request(connection, inventoryPaths.attachment(photo.id), {
-          method: 'PATCH',
-          ifMatch: photo.rowVersion,
-          body: { photoArchived: value },
-        });
-      }
+  const patch = (photo: AttachmentView, body: UpdateAttachmentBody) =>
+    transport.request<AttachmentView>(connection, inventoryPaths.attachment(photo.id), {
+      method: 'PATCH',
+      ifMatch: photo.rowVersion,
+      body,
     });
 
-  async function remove() {
-    const count = chosen.length;
+  async function changePhoto(photo: AttachmentView, change: UpdateAttachmentBody) {
+    await run(async () => {
+      const saved = await patch(photo, change);
+      const replace = (entry: AttachmentView) => (entry.id === saved.id ? saved : entry);
+      setCurrent(
+        (previous) =>
+          previous && {
+            ...previous,
+            items: previous.items.map(replace),
+            ...(previous.locationPhotos && {
+              locationPhotos: previous.locationPhotos.map(replace),
+            }),
+          },
+      );
+      if (change.selectThumbnail) setCover(saved.id);
+      onChanged();
+    });
+  }
+
+  function changeMembership(work: () => Promise<void>, message?: string) {
+    return run(async () => {
+      try {
+        await work();
+        setNotice(message ?? '');
+      } finally {
+        // Refresh after a partial batch as well, so the remaining rows carry current versions.
+        setViewing(undefined);
+        finishSelection();
+        await load().catch(fail);
+        onChanged();
+      }
+    });
+  }
+
+  function setArchivedState(photos: AttachmentView[], value: boolean) {
+    return changeMembership(
+      async () => {
+        for (const entry of photos) await patch(entry, { photoArchived: value });
+      },
+      photos.length === 1 ? (value ? t`Photo archived.` : t`Photo restored.`) : undefined,
+    );
+  }
+
+  async function remove(photos: AttachmentView[]) {
+    const count = photos.length;
     const ok = await confirm({
       title:
         count === 1 ? t`Delete this photo permanently?` : t`Delete ${count} photos permanently?`,
@@ -140,12 +213,27 @@ export function BoxPhotos({
       destructive: true,
     });
     if (!ok) return;
-    await run(async () => {
-      for (const photo of chosen) {
-        await transport.request(connection, inventoryPaths.attachment(photo.id), {
+    await changeMembership(async () => {
+      for (const entry of photos)
+        await transport.request(connection, inventoryPaths.attachment(entry.id), {
           method: 'DELETE',
         });
-      }
+    });
+  }
+
+  async function showMore() {
+    if (!cursor || view === 'location') return;
+    await run(async () => {
+      const next = await page(view === 'archived', cursor);
+      const setPage = view === 'archived' ? setArchived : setCurrent;
+      setPage(
+        (previous) =>
+          previous && {
+            ...previous,
+            next_cursor: next.next_cursor,
+            items: [...previous.items, ...next.items],
+          },
+      );
     });
   }
 
@@ -156,65 +244,99 @@ export function BoxPhotos({
         onBack={onBack}
         icon={<Image size={18} aria-hidden />}
         trailing={
-          canEdit && online ? (
-            <Button variant="ghost" size="small" onPress={onAdd}>
-              <Plus size={16} aria-hidden />
-              <Trans>Add photos</Trans>
+          canEdit && view !== 'archived' ? (
+            <Button
+              variant="ghost"
+              size="small"
+              isDisabled={busy}
+              onPress={() => onAdd(view === 'location' ? 'location-photo' : 'photos')}
+            >
+              {view === 'location' ? (
+                <Camera size={16} aria-hidden />
+              ) : (
+                <Plus size={16} aria-hidden />
+              )}
+              {view === 'location' ? <Trans>Add location photo</Trans> : <Trans>Add photos</Trans>}
             </Button>
           ) : undefined
         }
       />
-      <p className="text-small text-ink-2">
+      <p className="m-0 text-small text-ink-2">
         <bdi>{name}</bdi>
       </p>
-      <div className="kept-chips">
-        <Button
-          variant="secondary"
-          size="small"
-          className="kept-chip"
-          aria-pressed={view === 'current'}
-          onPress={() => switchView('current')}
-        >
-          {t`Current (${current?.length ?? 0})`}
-        </Button>
-        <Button
-          variant="secondary"
-          size="small"
-          className="kept-chip"
-          aria-pressed={view === 'archived'}
-          onPress={() => switchView('archived')}
-        >
-          {t`Archived (${archived?.length ?? 0})`}
-        </Button>
+      <div className="flex flex-wrap justify-between gap-2">
+        <div className="kept-chips">
+          {(
+            [
+              ['current', t`Current (${count(current)})`],
+              ['archived', t`Archived (${count(archived)})`],
+              ['location', t`Location photos (${current?.locationPhotos?.length ?? 0})`],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              variant="secondary"
+              size="small"
+              className="kept-chip"
+              aria-pressed={view === key}
+              isDisabled={busy}
+              onPress={() => switchView(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        {online &&
+          canEdit &&
+          view !== 'location' &&
+          (selecting || shown.some((photo) => photo.canManage !== false)) && (
+            <Button
+              variant="ghost"
+              size="small"
+              isDisabled={busy}
+              onPress={() => (selecting ? finishSelection() : setSelecting(true))}
+            >
+              {selecting ? <Trans>Done</Trans> : <Trans>Select</Trans>}
+            </Button>
+          )}
       </div>
       {!online && (
         <p className="text-ink-2" role="status">
           <Trans>Connect to SheepKeep to manage photos.</Trans>
         </p>
       )}
-      {status && <p role="alert">{status}</p>}
+      {status && !photo && <p role="alert">{status}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {online && !current && !status && (
+        <p role="status" className="text-small text-ink-2">
+          <Trans>Loading…</Trans>
+        </p>
+      )}
       {online && current && shown.length === 0 && (
         <p className="text-ink-2">
-          {view === 'current' ? <Trans>No photos yet.</Trans> : <Trans>Nothing archived.</Trans>}
+          {view === 'archived' ? <Trans>Nothing archived.</Trans> : <Trans>No photos yet.</Trans>}
         </p>
       )}
       <ul className="kept-photo-grid">
-        {shown.map((photo, index) => {
-          const src = previewUrl(photo.file?.thumbUrl, connection.origin);
-          const isSelected = selected.has(photo.id);
-          const label = photo.name ?? t`Photo ${index + 1}`;
+        {shown.map((entry, index) => {
+          const src = previewUrl(entry.file?.thumbUrl, connection.origin);
+          const isSelected = selected.has(entry.id);
           return (
-            <li key={photo.id}>
+            <li key={entry.id}>
               <Button
                 variant="secondary"
                 className="kept-photo"
-                aria-pressed={isSelected}
-                aria-label={label}
-                isDisabled={!canEdit || busy}
-                onPress={() => toggle(photo.id)}
+                aria-pressed={selecting ? isSelected : undefined}
+                aria-label={entry.name || t`Photo ${index + 1}`}
+                isDisabled={busy || (selecting && entry.canManage === false)}
+                onPress={() => (selecting ? toggle(entry.id) : setViewing(entry.id))}
               >
                 {src ? (
-                  <img alt="" src={src} loading="lazy" referrerPolicy="no-referrer" />
+                  <PhotoImage
+                    src={src}
+                    rotation={entry.photoRotation}
+                    className="absolute inset-0"
+                  />
                 ) : (
                   <Image size={28} aria-hidden />
                 )}
@@ -224,41 +346,165 @@ export function BoxPhotos({
                   </span>
                 )}
               </Button>
-              {photo.createdAt && (
-                <time dateTime={photo.createdAt} className="kept-photo-date">
-                  {new Date(photo.createdAt).toLocaleDateString()}
-                </time>
-              )}
             </li>
           );
         })}
       </ul>
-      {canEdit && chosen.length > 0 && (
+      {online && cursor && (
+        <Button variant="secondary" size="small" isPending={busy} onPress={() => void showMore()}>
+          <Trans>Show more</Trans>
+        </Button>
+      )}
+      {online && canEdit && chosen.length > 0 && (
         <div className="kept-photo-actions" role="toolbar" aria-label={t`Selected photos`}>
-          {view === 'current' ? (
-            <Button
-              variant="secondary"
-              isPending={busy}
-              onPress={() => void setArchivedState(true)}
-            >
+          <Button
+            variant="secondary"
+            isPending={busy}
+            onPress={() => void setArchivedState(chosen, view === 'current')}
+          >
+            {view === 'current' ? (
               <Archive size={16} aria-hidden />
-              <Trans>Archive</Trans>
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              isPending={busy}
-              onPress={() => void setArchivedState(false)}
-            >
+            ) : (
               <RotateCcw size={16} aria-hidden />
-              <Trans>Restore</Trans>
-            </Button>
-          )}
-          <Button variant="secondary" isDisabled={busy} onPress={() => void remove()}>
+            )}
+            {view === 'current' ? <Trans>Archive</Trans> : <Trans>Restore</Trans>}
+          </Button>
+          <Button variant="secondary" isDisabled={busy} onPress={() => void remove(chosen)}>
             <Trash2 size={16} aria-hidden />
             <Trans>Delete</Trans>
           </Button>
         </div>
+      )}
+      {photo && (
+        <Modal
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) setViewing(undefined);
+          }}
+        >
+          <Dialog title={t`Photo ${index + 1} of ${shown.length}`}>
+            {preview && (
+              <PhotoImage
+                src={preview}
+                alt={photoLabel}
+                rotation={photo.photoRotation}
+                contain
+                loading="eager"
+                className="h-[min(50dvh,26rem)] w-full rounded-lg bg-sunken"
+              />
+            )}
+            {takenAt && (
+              <time dateTime={takenAt} className="text-small text-ink-2">
+                {format.dateTime(takenAt)}
+              </time>
+            )}
+            {shown.length > 1 && (
+              <div className="flex flex-wrap justify-between gap-2">
+                <Button
+                  variant="secondary"
+                  size="small"
+                  isDisabled={busy || index === 0}
+                  onPress={() => setViewing(shown[index - 1]?.id)}
+                >
+                  <Trans>Previous photo</Trans>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  isDisabled={busy || index === shown.length - 1}
+                  onPress={() => setViewing(shown[index + 1]?.id)}
+                >
+                  <Trans>Next photo</Trans>
+                </Button>
+              </div>
+            )}
+            {canManage && (
+              <div className="flex flex-wrap gap-2">
+                {view === 'archived' ? (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    isDisabled={busy}
+                    onPress={() => void setArchivedState([photo], false)}
+                  >
+                    <Trans>Restore photo</Trans>
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      isDisabled={busy || !photo.file?.mime.startsWith('image/')}
+                      onPress={() =>
+                        void changePhoto(photo, {
+                          photoRotation: ((photo.photoRotation ?? 0) + 90) % 360,
+                        })
+                      }
+                    >
+                      <RotateCw size={16} aria-hidden />
+                      <Trans>Rotate clockwise</Trans>
+                    </Button>
+                    {view === 'current' && photo.file?.thumbUrl && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        isDisabled={busy || cover === photo.id}
+                        onPress={() => void changePhoto(photo, { selectThumbnail: true })}
+                      >
+                        {cover === photo.id ? (
+                          <Trans>Current thumbnail</Trans>
+                        ) : (
+                          <Trans>Use as thumbnail</Trans>
+                        )}
+                      </Button>
+                    )}
+                    {view === 'current' && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        isDisabled={busy}
+                        onPress={() => void setArchivedState([photo], true)}
+                      >
+                        <Trans>Archive photo</Trans>
+                      </Button>
+                    )}
+                  </>
+                )}
+                {photo.file && (
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    isDisabled={busy}
+                    onPress={() => {
+                      const file = photo.file;
+                      if (file)
+                        void run(() =>
+                          media.openRemote(connection, {
+                            thing: target.id,
+                            file: file.id,
+                            mime: file.mime,
+                          }),
+                        );
+                    }}
+                  >
+                    <Trans>Open original photo</Trans>
+                  </Button>
+                )}
+                {view !== 'location' && (
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    isDisabled={busy}
+                    onPress={() => void remove([photo])}
+                  >
+                    <Trans>Delete</Trans>
+                  </Button>
+                )}
+              </div>
+            )}
+            {status && <p role="alert">{status}</p>}
+          </Dialog>
+        </Modal>
       )}
     </section>
   );

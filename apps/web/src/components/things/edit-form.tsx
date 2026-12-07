@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { FieldError, inputClass, Label } from '@/components/ui/field';
+import { Select, SelectItem } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { TextField } from '@/components/ui/text-field';
 import { toast } from '@/components/ui/toast';
@@ -550,6 +551,20 @@ function CustomInput({
       </fieldset>
     );
   }
+  if (field.kind === 'multi_select' && field.options?.length)
+    return (
+      <Select
+        label={label}
+        selectionMode="multiple"
+        items={field.options.map((id) => ({ id }))}
+        value={Array.isArray(value) ? value.map(String) : []}
+        onChange={(keys) => onChange(keys.map(String))}
+        autoFocus={autoFocus}
+        {...invalid}
+      >
+        {(item) => <SelectItem id={item.id}>{item.id}</SelectItem>}
+      </Select>
+    );
   if (field.kind === 'multi_select' || field.repeatable) {
     const list = Array.isArray(value) ? value : [];
     return (

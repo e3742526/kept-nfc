@@ -14,7 +14,13 @@ import {
 import { capturePaths } from '@/api/capture/paths';
 import { ApiError } from '@/api/client';
 import { inventoryPaths, qs } from '@/api/inventory/paths';
-import type { AttachmentView, Page, PlaceView, ThingView } from '@/api/inventory/types';
+import type {
+  AttachmentView,
+  CreateThingBody,
+  Page,
+  PlaceView,
+  ThingView,
+} from '@/api/inventory/types';
 import { queryWords } from '@/offline/local-search';
 import { codesKey, legacyCodesByThing, termsOf } from '@/offline/store';
 import { capacitorAdapters, type PlatformAdapters } from './adapters';
@@ -466,6 +472,7 @@ export async function createBox(
   name: string,
   adapters: PlatformAdapters = capacitorAdapters,
   selectedTypeId?: string,
+  details?: Pick<CreateThingBody, 'model' | 'custom'>,
 ): Promise<ThingView> {
   const type = selectedTypeId
     ? cache.types.find((entry) => entry.id === selectedTypeId && entry.isContainer)
@@ -478,6 +485,7 @@ export async function createBox(
       typeId: type.id,
       name,
       locationId: destination.locationId,
+      ...details,
       ...(destination.kind === 'box'
         ? { containerId: destination.id }
         : { placeId: destination.id }),

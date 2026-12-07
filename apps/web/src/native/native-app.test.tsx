@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import {
+  HOME_AUTOMATION_TYPE_KEY,
   LOST_AND_FOUND_TYPE_KEY,
   NATIVE_BROWSE_SURFACE,
   NATIVE_MISSING_ITEM_PAYLOAD_VERSION,
@@ -19,6 +20,7 @@ import { inventoryPaths } from '@/api/inventory/paths';
 import type {
   AttachmentView,
   CreateAttachmentBody,
+  CreateThingBody,
   FileView,
   SavedView,
   Tag,
@@ -61,6 +63,7 @@ type FakeEnvOptions = {
   tags?: Tag[];
   lookupType?: Pick<TypeDetail, 'id' | 'name' | 'fields'>;
   lostAndFound?: boolean;
+  secrets?: boolean;
 };
 
 const foundTypeId = '01911111-1111-7111-8111-111111111155';
@@ -341,7 +344,7 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
               {
                 id: locId,
                 ownerAccountId: 'acc-1',
-                effectiveModules: ['labels'],
+                effectiveModules: ['labels', ...(opts.secrets ? ['secrets'] : [])],
                 name: 'Home',
                 role: 'owner',
                 unplacedPlaceId: unplacedId,
@@ -384,6 +387,12 @@ function createFakeEnvironment(opts: FakeEnvOptions = {}) {
                   isContainer: true,
                 },
                 { id: 'type-drawer', builtinKey: 'drawer', name: 'drawer', isContainer: true },
+                {
+                  id: 'type-home-automation',
+                  builtinKey: HOME_AUTOMATION_TYPE_KEY,
+                  name: HOME_AUTOMATION_TYPE_KEY,
+                  isContainer: true,
+                },
                 { id: keyTypeId, builtinKey: 'key', name: 'key', isContainer: false },
                 ...(opts.lostAndFound
                   ? [{ id: foundTypeId, builtinKey: LOST_AND_FOUND_TYPE_KEY, isContainer: false }]
@@ -2411,10 +2420,13 @@ describe('KeptPhone mobile workflows', () => {
       const user = userEvent.setup();
       const mounted = env.renderApp();
       await openAddFromHome(user);
-      const picker = document.querySelector<HTMLInputElement>(
-        'input[type=file][accept="image/*"][multiple]',
-      );
-      if (!picker) throw new Error('Photo input is missing');
+      const picker = await waitFor(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          'input[type=file][accept="image/*"][multiple]',
+        );
+        if (!input) throw new Error('Photo input is missing');
+        return input;
+      });
       await user.upload(picker, new File(['photo'], 'review.jpg', { type: 'image/jpeg' }));
       if (description)
         await user.type(screen.getByRole('textbox', { name: 'Description' }), description);
@@ -3883,7 +3895,16 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
-    await user.click(await screen.findByRole('button', { name: 'Add photos' }));
+    expect(screen.queryByRole('button', { name: 'Photo library' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Photos' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Photos for Winter Box' }));
+    const addPhotos = await screen.findByRole('button', { name: 'Add photos' });
+    expect(
+      within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
+        name: 'Browse',
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+    await user.click(addPhotos);
     const savePhotos = await screen.findByRole('button', { name: 'Save photos' });
     const picker = savePhotos
       .closest('form')
@@ -3897,15 +3918,19 @@ describe('KeptPhone mobile workflows', () => {
     const photo = await screen.findByRole('button', { name: 'photo.jpg' });
     expect(photo.querySelector('img')).toHaveAttribute('src', `${origin}/f/fixture-thumb.jpg`);
     await user.click(photo);
-    expect(env.events.openedRemote[0]).toMatchObject({ thing: env.boxId, variant: 'display' });
-    const original = screen.getByRole('button', { name: 'Open original photo' });
-    expect(original).toHaveAccessibleDescription('photo.jpg');
+    const viewer = await screen.findByRole('dialog');
+    expect(within(viewer).getByRole('img', { name: 'photo.jpg' })).toBeVisible();
+    const original = within(viewer).getByRole('button', { name: 'Open original photo' });
     await user.click(original);
-    expect(env.events.openedRemote[1]).toMatchObject({
+    expect(env.events.openedRemote[0]).toMatchObject({
       thing: env.boxId,
-      file: env.events.openedRemote[0]?.file,
+      file: expect.any(String),
     });
-    expect(env.events.openedRemote[1]?.variant).toBeUndefined();
+    expect(env.events.openedRemote[0]?.variant).toBeUndefined();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.queryByRole('button', { name: 'photo.jpg' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Photos' })).not.toBeInTheDocument();
     expect(
       await within(screen.getByRole('region', { name: 'All items' })).findByText(
         'No matching items',
@@ -4004,7 +4029,8 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
-    await user.click(await screen.findByRole('button', { name: 'Photo options' }));
+    await user.click(await screen.findByRole('button', { name: 'Photos for Winter Box' }));
+    await user.click(await screen.findByRole('button', { name: 'Shelf label' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Rotate clockwise' }));
     await waitFor(() =>
@@ -4014,16 +4040,14 @@ describe('KeptPhone mobile workflows', () => {
     expect(await dialog.findByRole('button', { name: 'Current thumbnail' })).toBeDisabled();
     await user.click(dialog.getByRole('button', { name: 'Archive photo' }));
     expect(await screen.findByText('Photo archived.')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Cover photo' })).not.toBeInTheDocument(),
-    );
-    await user.click(screen.getByRole('button', { name: 'Archived photos' }));
+    await user.click(await screen.findByRole('button', { name: 'Archived (1)' }));
     await user.click(await screen.findByRole('button', { name: 'Shelf label' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restore photo' }),
     );
     expect(await screen.findByText('Photo restored.')).toBeInTheDocument();
-    expect(await screen.findByText('No archived photos.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing archived.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Current (1)' }));
     expect(
       (await screen.findByRole('button', { name: 'Shelf label' })).querySelector('img'),
     ).toHaveStyle({ rotate: '90deg' });
@@ -4039,7 +4063,7 @@ describe('KeptPhone mobile workflows', () => {
         epoch: 'epoch-1',
       },
     });
-    const photos = ['Front of box', 'Open box'].map(
+    const photos = ['Front of box', null].map(
       (name, index): AttachmentView => ({
         id: `cover-${index}`,
         role: 'photo',
@@ -4071,8 +4095,16 @@ describe('KeptPhone mobile workflows', () => {
       .spyOn(env.adapters.transport, 'request')
       .mockImplementation(
         async <T,>(conn: Connection, path: string, options?: NativeRequestOptions) => {
-          if (path.startsWith(inventoryPaths.thingAttachments(env.boxId)))
-            return { items: photos, next_cursor: null } as T;
+          if (path.startsWith(inventoryPaths.thingAttachments(env.boxId))) {
+            const params = new URL(path, origin).searchParams;
+            if (params.has('archivedPhotos')) return { items: [], next_cursor: null } as T;
+            if (!params.has('role')) return { items: photos, next_cursor: null } as T;
+            return (
+              params.has('cursor')
+                ? { items: photos.slice(1), next_cursor: null }
+                : { items: photos.slice(0, 1), next_cursor: 'cover-page-2' }
+            ) as T;
+          }
           if (path === inventoryPaths.thing(env.boxId))
             return {
               ...(await original<ThingView>(conn, path, options)),
@@ -4089,18 +4121,26 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
-    await user.click(await screen.findByRole('button', { name: 'Cover photo' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Change cover photo' });
-    expect(within(dialog).getByRole('button', { name: /Front of box/ })).toBeDisabled();
-    await user.click(within(dialog).getByRole('button', { name: 'Open box' }));
+    await user.click(await screen.findByRole('button', { name: 'Photos for Winter Box' }));
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByRole('button', { name: 'Photo 2' })).toBeVisible();
+    expect(screen.queryByText('Photograph')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Front of box' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Current thumbnail' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Next photo' }));
+    expect(within(dialog).getByRole('img', { name: 'Photo 2' })).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Use as thumbnail' }));
     expect(request).toHaveBeenCalledWith(expect.anything(), inventoryPaths.attachment('cover-1'), {
       method: 'PATCH',
       ifMatch: 2,
       body: { selectThumbnail: true },
     });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await user.click(await screen.findByRole('button', { name: 'Back' }));
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: 'Cover photo' }).querySelector('img'),
+        screen.getByRole('heading', { name: 'Winter Box' }).closest('header')?.querySelector('img'),
       ).toHaveAttribute('src', `${origin}/f/cover-1.jpg`),
     );
   });
@@ -4119,6 +4159,8 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
+    await user.click(await screen.findByRole('button', { name: 'Photos for Winter Box' }));
+    await user.click(screen.getByRole('button', { name: /^Location photos/ }));
     await user.click(await screen.findByRole('button', { name: 'Add location photo' }));
     expect(screen.queryByLabelText('Description')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Attach PDF' })).not.toBeInTheDocument();
@@ -4152,14 +4194,14 @@ describe('KeptPhone mobile workflows', () => {
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    const heading = await screen.findByRole('heading', { name: 'Last logged location' });
-    const location = heading.closest('section');
-    if (!location) throw new Error('Expected a location photo section');
-    const photos = await within(location).findAllByRole('button', { name: 'photo.jpg' });
+    await user.click(await screen.findByRole('button', { name: 'Location photos (2)' }));
+    const photos = await screen.findAllByRole('button', { name: 'photo.jpg' });
     expect(photos).toHaveLength(2);
     await user.click(photos[0] as HTMLElement);
-    expect(env.events.openedRemote.at(-1)).toMatchObject({ thing: env.boxId, variant: 'display' });
-    expect(screen.queryByRole('heading', { name: 'Photos' })).not.toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('img', { name: 'photo.jpg' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Photograph')).not.toBeInTheDocument();
   });
 
   it('hides Personal from Places and deletes only an owned location after typed confirmation', async () => {
@@ -7207,6 +7249,7 @@ describe('KeptPhone mobile workflows', () => {
     const user = userEvent.setup();
     env.renderApp();
     await openWinterBox(user);
+    await user.click(await screen.findByRole('button', { name: 'Photos for Winter Box' }));
     await user.click(screen.getByRole('button', { name: 'Add photos' }));
     const picker = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
     if (!picker) throw new Error('Expected photo picker');
@@ -7215,14 +7258,15 @@ describe('KeptPhone mobile workflows', () => {
     expect(await screen.findByText('Synced: 1')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back' }));
 
-    await user.click(await screen.findByRole('button', { name: 'Photo library' }));
     expect(await screen.findByRole('button', { name: /Current \(1\)/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select' }));
     await user.click(await screen.findByRole('button', { name: 'photo.jpg' }));
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     expect(await screen.findByRole('button', { name: /Archived \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Current \(0\)/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Archived/ }));
+    await user.click(screen.getByRole('button', { name: 'Select' }));
     await user.click(await screen.findByRole('button', { name: 'photo.jpg' }));
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     expect(await screen.findByRole('button', { name: /Current \(1\)/ })).toBeInTheDocument();
@@ -7243,10 +7287,12 @@ describe('KeptPhone mobile workflows', () => {
       await screen.findByRole('region', { name: 'Recently used containers' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Recent activity' })).not.toBeInTheDocument();
-    await user.click(
-      within(screen.getByRole('navigation')).getByRole('button', { name: 'History' }),
-    );
+    await user.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('button', { name: 'History' }));
     expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation')).getByRole('button', { name: 'More' }),
+    ).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText(/Fixture ladder/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back' }));
 
@@ -7273,7 +7319,7 @@ describe('KeptPhone mobile workflows', () => {
 
     const tabbar = await screen.findByRole('navigation');
     expect(within(tabbar).getAllByRole('button')).toEqual(
-      ['Home', 'Browse', 'Scan', 'History', 'More'].map((name) =>
+      ['Home', 'Browse', 'Scan', 'Printer', 'More'].map((name) =>
         within(tabbar).getByRole('button', { name }),
       ),
     );
@@ -7299,13 +7345,10 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(searchTab);
     expect(browseSearch).toHaveValue('ladder');
 
-    // History has its own tab.
-    await user.click(within(tabbar).getByRole('button', { name: 'History' }));
-    expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument();
-    expect(within(tabbar).getByRole('button', { name: 'History' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    const printerTab = within(tabbar).getByRole('button', { name: 'Printer' });
+    await user.click(printerTab);
+    expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeInTheDocument();
+    expect(printerTab).toHaveAttribute('aria-current', 'page');
 
     // The More tab compartments settings, appearance, and secondary workflows.
     await user.click(within(tabbar).getByRole('button', { name: 'More' }));
@@ -7802,8 +7845,18 @@ describe('KeptPhone mobile workflows', () => {
     const accept = await screen.findByRole('button', { name: 'Accept all' });
     expect(precedes(ai, accept)).toBe(true);
     expect(description).toHaveValue('');
-    await user.click(accept);
-    expect(description).toHaveValue('Packing tape');
+    const suggestions = within(screen.getByRole('list', { name: 'Suggestions' }));
+    await user.click(suggestions.getByRole('button', { name: 'Edit Description' }));
+    const suggestedName = suggestions.getByRole('textbox', { name: 'Description' });
+    expect(suggestedName).toHaveFocus();
+    expect(suggestedName).toHaveValue('Packing tape');
+    await user.clear(suggestedName);
+    await user.type(suggestedName, 'Clear packing tape');
+    await user.keyboard('{Enter}');
+    expect(description).toHaveValue('');
+    await user.click(suggestions.getByRole('checkbox', { name: 'Quantity 2' }));
+    await user.click(screen.getByRole('button', { name: 'Use 2 selected' }));
+    expect(description).toHaveValue('Clear packing tape');
     expect(save).toBeEnabled();
     await user.click(save);
     expect(await screen.findByText('Synced: 1')).toBeVisible();
@@ -7815,7 +7868,7 @@ describe('KeptPhone mobile workflows', () => {
           ops: expect.arrayContaining([
             expect.objectContaining({
               payload: expect.objectContaining({
-                name: 'Packing tape',
+                name: 'Clear packing tape',
                 barcode: '036000291452',
                 quantity: '2',
               }),
@@ -7986,8 +8039,18 @@ describe('KeptPhone mobile workflows', () => {
       source,
     );
     expect(age).toHaveValue('');
+    const suggestions = within(screen.getByRole('list', { name: 'Suggestions' }));
+    await user.click(suggestions.getByRole('button', { name: 'Edit Minimum age' }));
+    const suggestedAge = suggestions.getByRole('textbox', { name: 'Minimum age' });
+    expect(suggestedAge).toHaveValue('10');
+    await user.clear(suggestedAge);
+    expect(accept).toBeDisabled();
+    await user.type(suggestedAge, 'twelve');
+    expect(accept).toBeDisabled();
+    await user.clear(suggestedAge);
+    await user.type(suggestedAge, '12');
     await user.click(accept);
-    expect(age).toHaveValue('10');
+    expect(age).toHaveValue('12');
     expect(screen.getByLabelText('Description')).toHaveValue('Cedar Island');
     expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Genre: Strategy');
     expect(request.mock.calls.some(([, path]) => path === capturePaths.syncOps)).toBe(false);
@@ -8000,7 +8063,7 @@ describe('KeptPhone mobile workflows', () => {
         body: expect.objectContaining({
           ops: expect.arrayContaining([
             expect.objectContaining({
-              payload: expect.objectContaining({ typeId, custom: { min_age: 10 } }),
+              payload: expect.objectContaining({ typeId, custom: { min_age: 12 } }),
             }),
           ]),
         }),
@@ -8805,6 +8868,111 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Save contents' }));
     await waitFor(() => expect(names).toEqual(['First', 'Second']));
     expect(boxes).toBe(1);
+  });
+
+  it('creates a home automation container and saves its pairing code through the secrets API', async () => {
+    const connection = {
+      id: 'https://kept.example.com|ibrahim|epoch-1',
+      origin: 'https://kept.example.com',
+      account: 'ibrahim',
+      epoch: 'epoch-1',
+    };
+    const fixture = { initialConnection: connection, secrets: false };
+    const env = createFakeEnvironment(fixture);
+    const locationId = env.rooms[0]?.locationId as string;
+    const request = env.adapters.transport.request.bind(env.adapters.transport);
+    let id = '';
+    let code = '';
+    const type = {
+      id: 'type-home-automation',
+      builtinKey: HOME_AUTOMATION_TYPE_KEY,
+      name: null,
+      icon: 'lucide:house-wifi',
+    };
+    const spy = vi
+      .spyOn(env.adapters.transport, 'request')
+      .mockImplementation(async (conn, path, options) => {
+        if (path === inventoryPaths.things && options?.method === 'POST') {
+          const body = options.body as CreateThingBody & { id: string };
+          id = body.id;
+          const box = {
+            ...env.serverThings.get(env.boxId),
+            ...body,
+            type,
+            fields: [{ id: 'field-zwave', key: 'zwave_dsk', secret: true, archivedAt: null }],
+          };
+          env.serverThings.set(id, box);
+          return box as never;
+        }
+        if (
+          id &&
+          path === inventoryPaths.thingSecret(id, 'zwave_dsk') &&
+          options?.method === 'PUT'
+        ) {
+          code = (options.body as { value: string }).value;
+          const box = env.serverThings.get(id);
+          if (!box) throw new Error('Missing container');
+          box.secrets = [{ fieldKey: 'zwave_dsk', label: null, set: true, canReveal: true }];
+          return undefined as never;
+        }
+        if (id && path === inventoryPaths.thingSecretReveal(id, 'zwave_dsk')) {
+          return {
+            value: code,
+            revealedUntil: new Date(Date.now() + 30_000).toISOString(),
+          } as never;
+        }
+        if (path === paths.locationModules(locationId) && options?.method === 'POST') {
+          expect(options.body).toEqual({ module: 'secrets', enabled: true });
+          fixture.secrets = true;
+          return undefined as never;
+        }
+        return request(conn, path, options);
+      });
+    const user = userEvent.setup();
+    env.renderApp();
+    await openAddFromHome(user);
+    const addContainer = await screen.findByRole('button', { name: 'Add container' });
+    await waitFor(() => expect(addContainer).toBeEnabled());
+    await user.click(addContainer);
+    await user.click(await screen.findByRole('button', { name: /Container type/ }));
+    await user.click(screen.getByRole('option', { name: 'Home automation' }));
+    await user.type(screen.getByLabelText('Container name (optional)'), 'Smart home hub');
+    await user.type(screen.getByLabelText('Model'), 'Hub 2');
+    await user.click(screen.getByRole('button', { name: /Smart home standards/ }));
+    await user.click(screen.getByRole('option', { name: 'Z-Wave' }));
+    await user.keyboard('{Escape}');
+    await user.type(screen.getByLabelText('Smart home features'), 'Repeater');
+    await user.click(screen.getByRole('button', { name: 'Create container' }));
+    expect(spy).toHaveBeenCalledWith(
+      connection,
+      inventoryPaths.things,
+      expect.objectContaining({
+        body: expect.objectContaining({
+          typeId: type.id,
+          model: 'Hub 2',
+          custom: { smart_home_protocols: ['Z-Wave'], smart_home_features: 'Repeater' },
+        }),
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Smart home hub' });
+    await user.click(
+      await screen.findByRole('button', { name: 'Turn on Passwords and codes here' }),
+    );
+    const row = await screen.findByRole('listitem', { name: 'Z-Wave DSK or PIN' });
+    await user.click(within(row).getByRole('button', { name: 'Set a value' }));
+    await user.type(within(row).getByLabelText('Z-Wave DSK or PIN'), '00042');
+    await user.click(within(row).getByRole('button', { name: 'Save' }));
+    expect(spy).toHaveBeenCalledWith(connection, inventoryPaths.thingSecret(id, 'zwave_dsk'), {
+      method: 'PUT',
+      body: { value: '00042' },
+    });
+    expect(screen.queryByText('00042')).toBeNull();
+    await user.click(await within(row).findByRole('button', { name: 'Reveal' }));
+    expect(await within(row).findByText('00042')).toBeVisible();
+    act(() => env.emitAppState(false));
+    expect(screen.queryByText('00042')).toBeNull();
+    act(() => env.emitAppState(true));
+    expect(screen.queryByText('00042')).toBeNull();
   });
 
   it('creates a container from the list, or goes on to add items from the Add form', async () => {

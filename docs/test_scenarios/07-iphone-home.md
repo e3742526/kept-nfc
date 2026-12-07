@@ -17,7 +17,7 @@ fresh browser profile signed in as the same owner.
    save the change.
 3. Open the box in the browser and compare its type and contents. Return to
    Home and check the counts and **Recently used boxes**, then open the
-   **History** tab. Disconnect and open **History** again.
+   **More → History** screen. Disconnect and open **History** again.
 
 **Expected and observe.** The plus adds to the chosen box. Note whether that
 also changes the destination **Add manually** starts at. Cancelling the edit
@@ -36,7 +36,7 @@ what it has.
 1. Open the item and choose **Mark missing**. Open **Missing items** on Home
    and check its last recorded location.
 2. Disconnect. Open **Missing items** again and try **Mark found here**.
-3. Reconnect, choose **Mark found here**, and check the **History** tab. Mark it missing
+3. Reconnect, choose **Mark found here**, and check **More → History**. Mark it missing
    again and use **Move** to TV unit instead.
 
 **Expected and observe.** The offline list shows cached records, and changing

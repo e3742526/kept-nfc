@@ -118,6 +118,12 @@ describe('the built-in library (seed-reference)', () => {
     expect(secret.rows.map((r) => r.k)).toEqual([
       'computer.licence_key',
       'device.linked_account',
+      'home_automation.homekit_setup_code',
+      'home_automation.lorawan_key',
+      'home_automation.matter_setup_code',
+      'home_automation.other_pairing_code',
+      'home_automation.zigbee_install_code',
+      'home_automation.zwave_dsk',
       'network_device.wifi_password',
       'safe.combination',
     ]);

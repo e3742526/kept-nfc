@@ -8,7 +8,7 @@
  *
  * The thing's id is chosen here, so its photo uploads right after the create, attached to it.
  */
-import { AmountError, can, effectiveModules, newId } from '@kept/shared';
+import { AmountError, can, effectiveModules, HOME_AUTOMATION_TYPE_KEY, newId } from '@kept/shared';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -38,6 +38,11 @@ import { readAmount } from '@/lib/amount';
 import { sep } from '@/lib/format';
 import { typeOfKey } from '@/lib/type-list';
 import { parseNumber } from './form-model';
+import {
+  type HomeAutomationDraft,
+  HomeAutomationFields,
+  homeAutomationCustom,
+} from './home-automation-fields';
 import { todayIn } from './household';
 import {
   CurrencyPicker,
@@ -101,6 +106,7 @@ export function CreateThingSheet({
   const [quantity, setQuantity] = useState('1');
   const [brandId, setBrandId] = useState<string | null>(null);
   const [model, setModel] = useState('');
+  const [automation, setAutomation] = useState<HomeAutomationDraft>({});
   const [serial, setSerial] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [boughtOn, setBoughtOn] = useState<string | null>(null);
@@ -123,10 +129,13 @@ export function CreateThingSheet({
   const [template, setTemplate] = useState<{
     id: string;
     name: string;
-    extra: Pick<CreateThingBody, 'colour' | 'notes' | 'tagIds' | 'aliases' | 'custom'>;
+    typeId: string | null;
+    extra: Pick<CreateThingBody, 'colour' | 'notes' | 'tagIds' | 'aliases'>;
+    custom: CreateThingBody['custom'];
   } | null>(null);
   const types = useTypes(accountId);
   const type = picked ? picked.type : presetTypeOf(types.data?.types, presetType);
+  const isHomeAutomation = type?.builtinKey === HOME_AUTOMATION_TYPE_KEY && !type.copiedFromId;
   const setType = (ty: TypeNode | undefined) => setPicked({ type: ty });
   const fromTemplate = (x: Template) => {
     const p = prefillOf(x);
@@ -135,16 +144,25 @@ export function CreateThingSheet({
     if (ty) setType(ty);
     if (p.brandId) setBrandId(p.brandId);
     if (p.model) setModel(p.model);
+    const protocols = p.custom?.smart_home_protocols;
+    const features = p.custom?.smart_home_features;
+    setAutomation({
+      ...(Array.isArray(protocols)
+        ? { smart_home_protocols: protocols.filter((value) => typeof value === 'string') }
+        : {}),
+      ...(typeof features === 'string' ? { smart_home_features: features } : {}),
+    });
     if (p.quantity !== undefined) setQuantity(String(p.quantity));
     setTemplate({
       id: x.id,
       name: x.name,
+      typeId: x.typeId,
+      custom: p.custom,
       extra: {
         ...(p.colour ? { colour: p.colour } : {}),
         ...(p.notes ? { notes: p.notes } : {}),
         ...(p.tagIds ? { tagIds: p.tagIds } : {}),
         ...(p.aliases ? { aliases: p.aliases } : {}),
-        ...(p.custom ? { custom: p.custom } : {}),
       },
     });
   };
@@ -164,6 +182,7 @@ export function CreateThingSheet({
     setQuantity('1');
     setBrandId(null);
     setModel('');
+    setAutomation({});
     setSerial('');
     setPhoto(null);
     setBoughtOn(null);
@@ -197,6 +216,12 @@ export function CreateThingSheet({
     if (Object.keys(e).length) return;
 
     const id = newId();
+    // The server applies the template against the selected type. Don't re-send fields from
+    // the template's original type as explicit overrides after the user changes type.
+    const templateCustom = template?.typeId === type?.id ? template?.custom : undefined;
+    const custom = isHomeAutomation
+      ? { ...templateCustom, ...homeAutomationCustom(automation) }
+      : templateCustom;
     const body: CreateThingBody = {
       id,
       locationId: where.locationId,
@@ -208,6 +233,7 @@ export function CreateThingSheet({
       ...(model.trim() ? { model: model.trim() } : {}),
       ...(serial.trim() ? { serial: serial.trim() } : {}),
       ...(template ? { ...template.extra, templateId: template.id } : {}),
+      ...(custom ? { custom } : {}),
       // #209: the tags chosen here, with the template's.
       ...(tags.length
         ? { tagIds: [...new Set([...(template?.extra.tagIds ?? []), ...tags.map((g) => g.id)])] }
@@ -392,6 +418,9 @@ export function CreateThingSheet({
             inputProps={{ dir: 'ltr' }}
           />
         </div>
+        {isHomeAutomation && (
+          <HomeAutomationFields draft={automation} onChange={setAutomation} disabled={busy} />
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <FileTrigger acceptedFileTypes={['image/*']} onSelect={(f) => setPhoto(f?.[0] ?? null)}>
             <Button variant="secondary" size="small">

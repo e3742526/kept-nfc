@@ -887,6 +887,8 @@ export function thingsRoutes(state: MockState): MockRoute[] {
       const t = visibleThing(params.id);
       if (!t) return notFound();
       if (!access().canWrite(t.locationId)) return forbidden();
+      const field = t.fields.find((f) => f.key === params.fieldKey && f.secret && !f.archivedAt);
+      if (!field) return notFound();
       if (!state.admin.status.recoveryKitAcknowledged)
         return err(
           409,
@@ -894,7 +896,10 @@ export function thingsRoutes(state: MockState): MockRoute[] {
           'Download the recovery kit first.',
           'Ask your instance admin to download the recovery kit.',
         );
-      inv().secrets[`${t.id}:${params.fieldKey}`] = (body as SetSecretBody).value;
+      inv().secrets[`${t.id}:${field.key}`] = (body as SetSecretBody).value;
+      const summary = t.secrets.find((s) => s.fieldKey === field.key);
+      if (summary) summary.set = true;
+      else t.secrets.push({ fieldKey: field.key, label: field.label, set: true, canReveal: true });
       return reply(204);
     }),
 

@@ -244,11 +244,13 @@ export function CustomFieldDetails({
   connection,
   attachments,
   online,
+  showModel,
 }: {
   thing: ThingView;
   connection: Connection;
   attachments: AttachmentView[];
   online: boolean;
+  showModel?: boolean;
 }) {
   const labelOf = useFieldLabel();
   const format = useFieldValue();
@@ -261,13 +263,24 @@ export function CustomFieldDetails({
         thing.custom[field.key] != null,
     )
     .sort((a, b) => a.sort - b.sort);
-  if (!fields.length) return null;
+  const model = showModel ? thing.model : null;
+  if (!model && !fields.length) return null;
   return (
     <section className="kept-card">
       <h3 className="kept-card-title">
         <Trans>Custom fields</Trans>
       </h3>
       <dl className="grid gap-2">
+        {model && (
+          <div>
+            <dt className="text-small text-ink-2">
+              <Trans>Model</Trans>
+            </dt>
+            <dd className="m-0 break-words">
+              <bdi>{model}</bdi>
+            </dd>
+          </div>
+        )}
         {fields.map((field) => {
           const raw = thing.custom[field.key];
           const scalar = (value: unknown) => {

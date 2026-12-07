@@ -1,11 +1,13 @@
-import { type DeviceItemLookup, normalize, type SnapType } from '@kept/shared';
+import { AMOUNT_STRING, type DeviceItemLookup, normalize, type SnapType } from '@kept/shared';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
-import { Checkbox } from 'react-aria-components';
+import { Checkbox, TextArea, TextField as TextFieldPrimitive } from 'react-aria-components';
 import type { ResolvedField } from '@/api/inventory/types';
 import { Button } from '@/components/ui/button';
+import { FieldError, inputClass, Label } from '@/components/ui/field';
+import { TextField } from '@/components/ui/text-field';
 import { safeHttpUrl } from '@/lib/safe-http-url';
 import type { PhotoSuggestion } from './capture-ai';
 import { equivalentCategory } from './category-picker';
@@ -26,7 +28,7 @@ export type DetailRow = {
   | { field: 'name' | 'quantity' | 'note' }
   | { field: 'type'; typeId: string }
   | { field: 'category'; tag?: Category }
-  | { field: 'custom'; customKey: string; label: string }
+  | { field: 'custom'; customKey: string; label: string; definition: ResolvedField }
 );
 
 export type DetailDraft = {
@@ -136,6 +138,7 @@ export function lookupRows(
         field: 'custom',
         customKey: field.key,
         label: field.label ?? fact.label,
+        definition: field,
         value: fact.value,
         source: fact.source,
         ...(current != null && String(current) && { replaces: String(current) }),
@@ -177,7 +180,30 @@ export function DetailSuggestions({
 }) {
   const { t } = useLingui();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const chosen = rows.filter(({ key }) => ticked.has(key));
+  const [editing, setEditing] = useState<string>();
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const prepared = rows.map((row) => {
+    const draft = edits[row.key];
+    if (draft === undefined) return { row };
+    const value = draft.trim();
+    let error: string | undefined;
+    if (row.field === 'quantity' && (!AMOUNT_STRING.test(value) || Number(value) <= 0))
+      error = t`Enter a quantity greater than zero.`;
+    else if (!value) error = t`Required`;
+    else if (
+      row.field === 'custom' &&
+      !Object.hasOwn(
+        nativeCustomPatch(
+          { fields: [row.definition], custom: {}, moneyHidden: true },
+          { [row.customKey]: value },
+        ).custom,
+        row.customKey,
+      )
+    )
+      error = t`Check the custom fields before saving.`;
+    return { row: { ...row, value }, error };
+  });
+  const chosen = prepared.filter(({ row }) => ticked.has(row.key));
   const selected = chosen.length;
   const labels = {
     name: t`Description`,
@@ -198,50 +224,117 @@ export function DetailSuggestions({
         </p>
       ) : (
         <ul className="m-0 grid list-none gap-1 p-0" aria-label={t`Suggestions`}>
-          {rows.map((row) => {
+          {prepared.map(({ row, error }) => {
             const current = row.replaces;
             const source = safeHttpUrl(row.source);
+            const name =
+              row.field === 'category' && !row.tag
+                ? t`New category`
+                : row.field === 'custom'
+                  ? row.label
+                  : labels[row.field];
+            const canEdit = row.field !== 'type' && row.field !== 'category';
+            const isEditing = editing === row.key;
+            const onChange = (value: string) => {
+              setEdits((previous) => ({ ...previous, [row.key]: value }));
+              setTicked((previous) => new Set([...previous, row.key]));
+            };
             return (
-              <li key={row.key}>
-                <Checkbox
-                  className="flex min-h-11 items-start gap-2 text-start"
-                  isSelected={ticked.has(row.key)}
-                  isDisabled={disabled}
-                  onChange={(on) =>
-                    setTicked((previous) => {
-                      const next = new Set(previous);
-                      if (on) next.add(row.key);
-                      else next.delete(row.key);
-                      return next;
-                    })
-                  }
-                >
-                  {({ isSelected }) => (
-                    <>
-                      <span aria-hidden className="pt-0.5">
-                        {isSelected ? '☑' : '☐'}
-                      </span>
-                      <span className="grid min-w-0 gap-0.5">
-                        <span className="text-small text-ink-2">
-                          {row.field === 'category' && !row.tag
-                            ? t`New category`
-                            : row.field === 'custom'
-                              ? row.label
-                              : labels[row.field]}
-                        </span>{' '}
-                        <bdi className="break-words font-semibold">{row.value}</bdi>
-                        {current && (
-                          <span className="text-small text-ink-2">{t`Replaces: ${current}`}</span>
-                        )}
-                        {row.appends && (
-                          <span className="text-small text-ink-2">
-                            <Trans>Adds to notes</Trans>
-                          </span>
-                        )}
-                      </span>
-                    </>
+              <li key={row.key} className="grid gap-1">
+                <div className="flex items-start justify-between gap-2">
+                  <Checkbox
+                    className="flex min-h-11 min-w-0 items-start gap-2 text-start"
+                    isSelected={ticked.has(row.key)}
+                    isDisabled={disabled}
+                    onChange={(on) =>
+                      setTicked((previous) => {
+                        const next = new Set(previous);
+                        if (on) next.add(row.key);
+                        else next.delete(row.key);
+                        return next;
+                      })
+                    }
+                  >
+                    {({ isSelected }) => (
+                      <>
+                        <span aria-hidden className="pt-0.5">
+                          {isSelected ? '☑' : '☐'}
+                        </span>
+                        <span className="grid min-w-0 gap-0.5">
+                          <span className="text-small text-ink-2">{name}</span>{' '}
+                          <bdi className="break-words font-semibold">{row.value}</bdi>
+                          {current && (
+                            <span className="text-small text-ink-2">{t`Replaces: ${current}`}</span>
+                          )}
+                          {row.appends && (
+                            <span className="text-small text-ink-2">
+                              <Trans>Adds to notes</Trans>
+                            </span>
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </Checkbox>
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      className="min-h-11 shrink-0"
+                      aria-label={isEditing ? t`Done` : t`Edit ${name}`}
+                      aria-expanded={isEditing}
+                      isDisabled={disabled}
+                      onPress={() => setEditing(isEditing ? undefined : row.key)}
+                    >
+                      {isEditing ? <Trans>Done</Trans> : <Trans>Edit</Trans>}
+                    </Button>
                   )}
-                </Checkbox>
+                </div>
+                {!isEditing && error && <p className="m-0 text-small text-danger">{error}</p>}
+                {isEditing &&
+                  (row.field === 'note' ? (
+                    <TextFieldPrimitive
+                      className="grid gap-1"
+                      value={edits[row.key] ?? row.value}
+                      onChange={onChange}
+                      isDisabled={disabled}
+                      isInvalid={!!error}
+                    >
+                      <Label>{name}</Label>
+                      <TextArea
+                        autoFocus
+                        rows={3}
+                        maxLength={500}
+                        className={inputClass}
+                        dir="auto"
+                      />
+                      <FieldError>{error}</FieldError>
+                    </TextFieldPrimitive>
+                  ) : (
+                    <TextField
+                      label={name}
+                      value={edits[row.key] ?? row.value}
+                      onChange={onChange}
+                      autoFocus
+                      isDisabled={disabled}
+                      isInvalid={!!error}
+                      errorMessage={error}
+                      inputProps={{
+                        dir: 'auto',
+                        maxLength:
+                          row.field === 'quantity' ? 17 : row.field === 'name' ? 200 : 2000,
+                        inputMode:
+                          row.field === 'quantity' ||
+                          (row.field === 'custom' && row.definition.kind === 'number')
+                            ? 'decimal'
+                            : undefined,
+                        // Enter on the suggestion input must not submit the enclosing item form.
+                        onKeyDown: (event) => {
+                          if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                            event.preventDefault();
+                        },
+                      }}
+                    />
+                  ))}
                 {source && (
                   <a
                     className="ms-5 block min-h-9 text-small text-ink underline"
@@ -272,7 +365,10 @@ export function DetailSuggestions({
       )}
       <div className="flex flex-wrap gap-2">
         {rows.length > 0 && (
-          <Button isDisabled={disabled} onPress={() => onApply([...rows])}>
+          <Button
+            isDisabled={disabled || prepared.some(({ error }) => !!error)}
+            onPress={() => onApply(prepared.map(({ row }) => row))}
+          >
             <Check size={16} aria-hidden />
             <Trans>Accept all</Trans>
           </Button>
@@ -280,8 +376,8 @@ export function DetailSuggestions({
         {rows.length > 0 && (
           <Button
             variant="secondary"
-            isDisabled={disabled || chosen.length === 0}
-            onPress={() => onApply(chosen)}
+            isDisabled={disabled || chosen.length === 0 || chosen.some(({ error }) => !!error)}
+            onPress={() => onApply(chosen.map(({ row }) => row))}
           >
             {plural(selected, { one: 'Use # selected', other: 'Use # selected' })}
           </Button>

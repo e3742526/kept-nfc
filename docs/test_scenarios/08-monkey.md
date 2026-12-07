@@ -89,7 +89,7 @@ for this run. Allow 30–45 minutes.
 | 3 | **Home** tab |
 | 4 | **Browse** tab |
 | 5 | **Scan** tab |
-| 6 | **History** tab |
+| 6 | **Printer** tab |
 | 7 | **More**, then an eligible visible row that `pick` selects |
 | 8 | Home → **Add manually** |
 | 9 | Home → **Add with camera** |

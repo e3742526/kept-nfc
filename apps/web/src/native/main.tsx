@@ -214,7 +214,7 @@ type Screen =
   | { kind: 'logs' }
   | { kind: 'more' };
 
-type TabKey = 'home' | 'search' | 'scan' | 'history' | 'more';
+type TabKey = 'home' | 'search' | 'scan' | 'printer' | 'more';
 
 function tabFor(screen: Screen): TabKey {
   switch (screen.kind) {
@@ -224,22 +224,22 @@ function tabFor(screen: Screen): TabKey {
     case 'new':
     case 'photoReview':
       return 'home';
-    case 'history':
-      return 'history';
     case 'identify':
     case 'nfcTarget':
       return 'scan';
+    case 'printQueue':
+      return 'printer';
     case 'more':
     case 'settings':
     case 'printerSettings':
     case 'locationSettings':
     case 'locationMembers':
     case 'ai':
+    case 'history':
     case 'logs':
     case 'trash':
     case 'unplaced':
     case 'labelSheets':
-    case 'printQueue':
     case 'batches':
       return 'more';
     default:
@@ -250,12 +250,12 @@ function tabFor(screen: Screen): TabKey {
 /** The pending captures badge links back to Home, where the queue is shown. */
 function TabBar({
   tab,
-  canSearch,
+  hasInventory,
   pendingCount = 0,
   onTab,
 }: {
   tab?: TabKey;
-  canSearch: boolean;
+  hasInventory: boolean;
   pendingCount?: number;
   onTab: (tab: TabKey) => void;
 }) {
@@ -264,7 +264,7 @@ function TabBar({
     { key: 'home', label: t`Home`, Icon: Home },
     { key: 'search', label: t`Browse`, Icon: Search },
     { key: 'scan', label: t`Scan`, Icon: QrCode },
-    { key: 'history', label: t`History`, Icon: History },
+    { key: 'printer', label: t`Printer`, Icon: Printer },
     { key: 'more', label: t`More`, Icon: Ellipsis },
   ] as const;
   return (
@@ -275,7 +275,7 @@ function TabBar({
           variant="ghost"
           className={`kept-tabbar-button${key === 'scan' ? ' kept-tabbar-scan' : ''}`}
           aria-current={tab === key ? 'page' : undefined}
-          isDisabled={key === 'search' && !canSearch}
+          isDisabled={(key === 'search' || key === 'printer') && !hasInventory}
           onPress={() => onTab(key)}
         >
           {key === 'scan' ? (
@@ -985,19 +985,26 @@ export function Inventory({
     if (screen.kind === 'capture' || screen.kind === 'foundItem' || screen.kind === 'missingItem') {
       if (!(await canLeaveCapture.current?.())) return;
     }
-    if (tab === 'search' && screen.kind === 'browse' && backStack.current.length === 0) return;
+    const kind = tab === 'scan' ? 'identify' : tab === 'printer' ? 'printQueue' : tab;
+    if (
+      backStack.current.length === 0 &&
+      ((tab === 'search' && screen.kind === 'browse') ||
+        (tab === 'printer' && screen.kind === 'printQueue'))
+    )
+      return;
     const next: Screen =
-      tab === 'search'
+      kind === 'search'
         ? { kind: 'browse', landing: true, filters: { ...browseDefaults, ...browseLayout } }
-        : { kind: tab === 'scan' ? 'identify' : tab };
+        : { kind };
     backStack.current = [];
     setScreen((current) => (current === screen ? next : current));
   };
   const screenTrail = [...backStack.current, screen];
   const browseIndex = screenTrail.findIndex(({ kind }) => kind === 'browse');
-  const browsingRecord = screen.kind === 'record' && browseIndex >= 0;
+  const browseDetail =
+    browseIndex >= 0 && (screen.kind === 'record' || screen.kind === 'photoLibrary');
   const showTabs =
-    (screen.kind !== 'record' || browsingRecord) &&
+    (screen.kind !== 'record' || browseDetail) &&
     screen.kind !== 'find' &&
     screen.kind !== 'enroll';
   const visualScreen =
@@ -2688,6 +2695,11 @@ export function Inventory({
               onPress={() => pushScreen({ kind: 'batches' })}
             />
             <MoreRow
+              label={t`History`}
+              Icon={History}
+              onPress={() => pushScreen({ kind: 'history' })}
+            />
+            <MoreRow
               label={t`Unplaced`}
               Icon={MapPin}
               isDisabled={!cache}
@@ -2707,6 +2719,7 @@ export function Inventory({
       )}
       {screen.kind === 'photoLibrary' && (
         <BoxPhotos
+          key={screen.target.id}
           connection={connection}
           target={screen.target}
           name={screen.name}
@@ -2717,10 +2730,10 @@ export function Inventory({
             ) ?? false
           }
           onBack={goBack}
-          onAdd={() =>
+          onAdd={(kind) =>
             pushScreen({
               kind: 'capture',
-              destination: { ...screen.target, name: screen.name, kind: 'photos' },
+              destination: { ...screen.target, name: screen.name, kind },
               location: screen.location,
               fromRecord: true,
             })
@@ -2904,7 +2917,7 @@ export function Inventory({
       {showTabs && (
         <TabBar
           tab={
-            browsingRecord
+            browseDetail
               ? 'search'
               : screen.kind === 'assistant'
                 ? undefined
@@ -2914,7 +2927,7 @@ export function Inventory({
                   ? 'home'
                   : tabFor(screenTrail[0] ?? screen)
           }
-          canSearch={!!cache}
+          hasInventory={!!cache}
           pendingCount={pending.length}
           onTab={goTab}
         />

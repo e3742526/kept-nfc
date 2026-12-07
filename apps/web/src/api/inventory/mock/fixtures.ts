@@ -7,6 +7,7 @@
  * them; the web translates the key from @kept/shared's library (task 1). Icons are the static set
  * in components/type-icon.tsx.
  */
+import { builtinType, HOME_AUTOMATION_TYPE_KEY } from '@kept/shared';
 import type { LocationDetail } from '../../types';
 import type {
   BuiltinPlaceKind,
@@ -110,6 +111,7 @@ export const INV_IDS = {
     toolbox: yid(21),
     smallPartsBin: yid(22),
     drawer: yid(23),
+    homeAutomation: yid(24),
     /** Ibrahim's own custom type. */
     boardGame: yid(50),
   },
@@ -227,6 +229,8 @@ function types(): TypeDetail[] {
     field(T.device, 'linked_account', 'text', { secret: true }),
   ];
   const vin = field(T.vehicle, 'vin', 'text');
+  const homeAutomation = builtinType(HOME_AUTOMATION_TYPE_KEY);
+  if (!homeAutomation) throw new Error('Missing Home automation built-in type');
   const cableFields = [
     field(T.cable, 'connector_a', 'text'),
     field(T.cable, 'connector_b', 'text'),
@@ -279,6 +283,15 @@ function types(): TypeDetail[] {
       ],
     }),
     builtin(T.boxBin, 'box_bin', null, 'lucide:package', ['container']),
+    builtin(T.homeAutomation, HOME_AUTOMATION_TYPE_KEY, T.boxBin, homeAutomation.icon, [], {
+      resolvedCapabilities: ['container'],
+      fields: homeAutomation.fields.map(({ key, kind, options, secret }) =>
+        field(T.homeAutomation, key, kind, {
+          options: options ? [...options] : null,
+          secret: secret ?? false,
+        }),
+      ),
+    }),
     builtin(T.toolbox, 'toolbox', T.boxBin, 'lucide:toolbox', [], {
       resolvedCapabilities: ['container'],
     }),

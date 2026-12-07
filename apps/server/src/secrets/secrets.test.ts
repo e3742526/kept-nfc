@@ -133,6 +133,53 @@ const eventsFor = (ids: string[], action?: string) =>
 const secretsOfView = async (as: Person, thingId: string) =>
   ok(await call(t, `/api/v1/things/${thingId}`, { as })).secrets as Json[];
 
+it('stores home automation metadata and contents separately from encrypted pairing codes', async () => {
+  const typeId = await builtinType(db, 'home_automation');
+  expect(typeId).toBeDefined();
+  const custom = {
+    smart_home_protocols: ['Matter', 'Thread', 'Z-Wave'],
+    smart_home_features: 'Motion detection and temperature reporting',
+  };
+  const hub = await createThing(t, ann, home, {
+    name: 'Smart home hub',
+    typeId,
+    model: 'Hub 2',
+    custom,
+  });
+  expect(hub).toMatchObject({ isContainer: true, model: 'Hub 2', custom });
+  const sensor = await createThing(t, ann, home, { name: 'Motion sensor', containerId: hub.id });
+  expect(sensor.containerId).toBe(hub.id);
+  const spare = await createThing(t, ann, home, { name: 'Spare hub', typeId });
+  expect(spare).toMatchObject({ isContainer: true, model: null, custom: {} });
+
+  const codes = {
+    zwave_dsk: '00123-45678-23456-34567-45678-56789-12345-32109',
+    matter_setup_code: 'MT:FAKE-TEST-PAYLOAD',
+    other_pairing_code: 'DPP:TEST-ONLY;;',
+  };
+  const rejected = await call(t, '/api/v1/things', {
+    as: ann,
+    body: { locationId: home.id, placeId: home.unplacedId, name: 'Hub', typeId, custom: codes },
+  });
+  expect(rejected.statusCode).toBe(400);
+  for (const [field, code] of Object.entries(codes)) {
+    const url = secretUrl(hub.id, field);
+    expect((await put(ann, url, code)).statusCode).toBe(204);
+    expect(ok(await reveal(ann, url)).value).toBe(code);
+    expect((await reveal(mo, url)).statusCode).toBe(404);
+  }
+  const read = ok(await call(t, `/api/v1/things/${hub.id}`, { as: ann }));
+  expect(read.custom).toEqual(custom);
+  const events = await eventsFor([hub.id], 'secret.set');
+  expect(events.map((event) => event.diff)).toEqual(
+    expect.arrayContaining(
+      Object.keys(codes).map((key) => ({ [key]: { changed: true, class: 'secret' } })),
+    ),
+  );
+  const stored = JSON.stringify({ read, events, rows: await valueRows(hub.id) });
+  for (const code of Object.values(codes)) expect(stored).not.toContain(code);
+});
+
 describe('PUT /api/v1/things/:id/secrets/:fieldKey', () => {
   // catalogue: PUT /api/v1/things/:id/secrets/:fieldKey
   it('seals the value into its own row, bound to it, and audits only that it changed', async () => {
