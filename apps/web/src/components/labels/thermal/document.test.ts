@@ -67,6 +67,40 @@ async function rendered(doc: ThermalDocument, bytes: Uint8Array<ArrayBuffer>) {
 }
 
 describe('thermal vector pages', () => {
+  it('keeps the item name and checklist below the QR on a square roll', () => {
+    const doc = thermalDocument(
+      'thermal_2x2in',
+      'single',
+      profile,
+      { ...DEFAULT_THERMAL_OPTIONS, handwriting: 0 },
+      [{ ...label, name: 'Socket set' }],
+      encode,
+    );
+    expect(doc.pages[0]?.text.map(({ value }) => value)).toEqual([
+      identifier,
+      'Socket set',
+      'NFC',
+      'UHF',
+    ]);
+  });
+
+  it.each([
+    'thermal_50x20',
+    'thermal_30_48x20_32',
+    'thermal_2x1in',
+    'thermal_2x2in',
+    'thermal_4x6in',
+  ])('prints both checkboxes and marks only linked tags on %s', (stock) => {
+    const print = (content: ThermalContent) =>
+      thermalDocument(stock, 'single', profile, DEFAULT_THERMAL_OPTIONS, [content], encode)
+        .pages[0];
+    const blank = print({ ...label, nfc: 'pending', writeIn: true });
+    expect(blank?.text.map(({ value }) => value)).toEqual([identifier, 'NFC', 'UHF']);
+    const linked = print({ ...label, nfc: 'verified', uhf: true, writeIn: true });
+    expect(linked?.text).toEqual(blank?.text);
+    expect(linked?.ink.length).toBeGreaterThan(blank?.ink.length ?? 0);
+  });
+
   it.each(['thermal_50x20', 'thermal_2x2in', 'thermal_4x6in'])(
     'renders a drawer label with prominent contents and the original QR on %s',
     async (stock) => {
@@ -97,7 +131,9 @@ describe('thermal vector pages', () => {
             .map((line) => line.value)
             .join(' '),
         ).toBe('Phillips bits');
-        expect(page?.text.some((line) => line.value.includes('NFC / UHF'))).toBe(true);
+        expect(page?.text.map(({ value }) => value)).toEqual(
+          expect.arrayContaining(['NFC', 'UHF']),
+        );
         expect((await rendered(doc, await thermalPdf(doc))).reads).toContainEqual(
           expect.objectContaining({ text: url }),
         );
@@ -280,7 +316,8 @@ describe('thermal vector pages', () => {
       identifier,
       'Socket',
       '10 mm · 1/4-inch drive',
-      'NFC + UHF',
+      'NFC',
+      'UHF',
     ]);
     expect(page?.text[0]?.x).toBeGreaterThan(page?.ink[0]?.x ?? Infinity);
     expect(doc.warnings?.threeDotQr).toBe(true);
@@ -318,9 +355,10 @@ describe('thermal vector pages', () => {
         'Raspberry Pi 4B',
         '8 GB Boots from SSD',
         'NFC',
+        'UHF',
       ]);
-      expect(page.text.every((row) => row.bold)).toBe(true);
-      const rules = page.ink.filter((rect) => rect.x === page.text[0]?.x);
+      expect(page.text.slice(0, -2).every((row) => row.bold)).toBe(true);
+      const rules = page.ink.filter((rect) => rect.x === page.text[0]?.x && rect.w > dpi / 2);
       expect(rules).toHaveLength(2);
       expect(rules.every((rule) => rule.h === Math.round((0.25 * dpi) / 25.4))).toBe(true);
       expect(rules[0]?.y).toBeLessThan(doc.dots.h * 0.75);
@@ -339,8 +377,10 @@ describe('thermal vector pages', () => {
       encode,
     );
     const [page] = doc.pages;
-    expect(page?.text.map((row) => row.value)).toEqual([identifier, 'Socket']);
-    expect(page?.ink.filter((rect) => rect.x === page.text[0]?.x)).toHaveLength(3);
+    expect(page?.text.map((row) => row.value)).toEqual([identifier, 'Socket', 'NFC', 'UHF']);
+    expect(
+      page?.ink.filter((rect) => rect.x === page.text[0]?.x && rect.w > doc.dpi / 2),
+    ).toHaveLength(3);
   });
 
   it('preserves integer modules and a four-module quiet zone in the compact app QR', async () => {
@@ -367,17 +407,18 @@ describe('thermal vector pages', () => {
     const modules = qrMatrix(encode, payload).length;
     const module = page.ink[0]?.h ?? 0;
     expect(module).toBeGreaterThanOrEqual(4);
-    const left = Math.min(...page.ink.map((r) => r.x));
-    const top = Math.min(...page.ink.map((r) => r.y));
-    const bottom = Math.max(...page.ink.map((r) => r.y + r.h));
-    const right = Math.max(...page.ink.map((r) => r.x + r.w));
+    const qr = page.ink.filter((r) => r.x < (page.text[0]?.x ?? 0));
+    const left = Math.min(...qr.map((r) => r.x));
+    const top = Math.min(...qr.map((r) => r.y));
+    const bottom = Math.max(...qr.map((r) => r.y + r.h));
+    const right = Math.max(...qr.map((r) => r.x + r.w));
     expect(left - doc.printable.x).toBe(4 * module);
     expect(top - doc.printable.y).toBeGreaterThanOrEqual(4 * module);
     expect(doc.printable.y + doc.printable.h - bottom).toBeGreaterThanOrEqual(4 * module);
     expect(right - left).toBe((modules - 8) * module);
     expect((page.text[0]?.x ?? 0) - right).toBeGreaterThanOrEqual(4 * module);
-    expect(page.ink.every((r) => r.h === module && r.w % module === 0)).toBe(true);
-    expect(page.text.map((t) => t.value)).toEqual([identifier, 'UHF']);
+    expect(qr.every((r) => r.h === module && r.w % module === 0)).toBe(true);
+    expect(page.text.map((t) => t.value)).toEqual([identifier, 'NFC', 'UHF']);
     expect((await rendered(doc, await thermalPdf(doc))).reads).toContainEqual(
       expect.objectContaining({ text: payload }),
     );
@@ -395,13 +436,14 @@ describe('thermal vector pages', () => {
       );
     const oversized = docs({ ...label, contents: 'A'.repeat(160), nfc: 'verified' });
     expect(oversized.warnings?.omittedText).toBe(true);
-    expect(oversized.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'NFC']);
+    expect(oversized.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'NFC', 'UHF']);
     const withNotes = docs({ ...label, notes: 'A'.repeat(160), nfc: 'verified' });
     expect(withNotes.warnings?.omittedText).toBe(true);
     expect(withNotes.pages[0]?.text.map((t) => t.value)).toEqual([
       identifier,
       expect.stringMatching(/^A+\.\.\.$/),
       'NFC',
+      'UHF',
     ]);
     // A temporary label avoids printing incidental contents and puts two rules in the text column.
     const temporary = docs({
@@ -411,14 +453,23 @@ describe('thermal vector pages', () => {
       notes: 'Fits the ratchet',
       writeIn: true,
     });
-    expect(temporary.pages[0]?.text.map((t) => t.value)).toEqual([identifier]);
+    expect(temporary.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'NFC', 'UHF']);
     const temporaryPage = temporary.pages[0];
-    const temporaryRules = temporaryPage?.ink.filter((r) => r.x === temporaryPage.text[0]?.x);
+    const temporaryRules = temporaryPage?.ink.filter(
+      (r) => r.x === temporaryPage.text[0]?.x && r.w > temporary.dpi / 2,
+    );
     expect(temporaryRules?.map((r) => r.h)).toEqual([2, 2]);
     const category = docs({ ...label, name: 'Sockets', nfc: 'verified', uhf: false });
-    expect(category.pages[0]?.text.map((t) => t.value)).toEqual([identifier, 'Sockets', 'NFC']);
+    expect(category.pages[0]?.text.map((t) => t.value)).toEqual([
+      identifier,
+      'Sockets',
+      'NFC',
+      'UHF',
+    ]);
     const categoryPage = category.pages[0];
-    const categoryRules = categoryPage?.ink.filter((r) => r.x === categoryPage.text[0]?.x);
+    const categoryRules = categoryPage?.ink.filter(
+      (r) => r.x === categoryPage.text[0]?.x && r.w > category.dpi / 2,
+    );
     expect(categoryRules?.map((r) => r.h)).toEqual([2, 2]);
   });
 
@@ -441,7 +492,7 @@ describe('thermal vector pages', () => {
       const page = doc.pages[0];
       const id = page?.text[0];
       const rules = page?.ink.filter((r) => r.x === id?.x && r.w > 300 && r.h <= 2) ?? [];
-      expect(page?.text.map((line) => line.value)).toEqual([identifier]);
+      expect(page?.text.map((line) => line.value)).toEqual([identifier, 'NFC', 'UHF']);
       expect(rules).toHaveLength(4);
       expect(rules[0]?.y).toBeLessThan(job.height * 0.4);
       const last = rules.at(-1);
@@ -506,7 +557,8 @@ describe('thermal vector pages', () => {
       [label],
       encode,
     );
-    const code = doc.pages[0]?.ink ?? [];
+    const page = doc.pages[0];
+    const code = page?.ink.filter((r) => r.x < (page.text[0]?.x ?? 0)) ?? [];
     const first = code[0];
     if (!first) throw new Error('Missing QR');
     const module = first.h;
@@ -601,7 +653,9 @@ describe('thermal vector pages', () => {
       [{ ...label, name: 'Optional', nfc: 'pending' }],
       encode,
     );
-    expect(pending.pages[0]?.text.map((item) => item.value)).toEqual([identifier]);
+    expect(pending.pages[0]?.text.map((item) => item.value)).toEqual([identifier, 'NFC', 'UHF']);
+    const unpaired = thermalDocument(compact, 'single', profile, options, [label], encode);
+    expect(pending.pages[0]?.ink).toEqual(unpaired.pages[0]?.ink);
     const verified = thermalDocument(
       compact,
       'single',
@@ -621,7 +675,7 @@ describe('thermal vector pages', () => {
   });
 
   it.each(['thermal_30_48x20_32', 'thermal_50x20'])(
-    'hides the NFC mark when disabled on %s and keeps the UHF mark',
+    'leaves the NFC box unchecked when marking is disabled on %s',
     (stock) => {
       const doc = thermalDocument(
         stock,
@@ -631,7 +685,16 @@ describe('thermal vector pages', () => {
         [{ ...label, nfc: 'verified', uhf: true }],
         encode,
       );
-      expect(doc.pages[0]?.text.map((item) => item.value)).toEqual([identifier, 'UHF']);
+      expect(doc.pages[0]?.text.map((item) => item.value)).toEqual([identifier, 'NFC', 'UHF']);
+      const unmarked = thermalDocument(
+        stock,
+        'single',
+        profile,
+        { ...DEFAULT_THERMAL_OPTIONS, payload: 'app', variant: 'identity' },
+        [{ ...label, uhf: true }],
+        encode,
+      );
+      expect(doc.pages[0]?.ink).toEqual(unmarked.pages[0]?.ink);
     },
   );
 

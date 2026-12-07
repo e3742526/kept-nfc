@@ -12,6 +12,7 @@ import {
 } from '@kept/shared';
 import JsBarcode from 'jsbarcode';
 import { type Encode, QUIET_ZONE, qrMatrix } from '../qr';
+import { type ChecklistLayout, checklistInk, fitChecklist, tagChecks } from '../tag-checklist';
 import { suggestWorkshopIcon, workshopInk } from './workshop-icons';
 
 export type ThermalContent = {
@@ -82,6 +83,28 @@ export class ThermalFitError extends Error {
 const glyphWidth = 0.6;
 const idPattern = /^[A-Z0-9-]{1,32}$/;
 const mmToDots = (mm: number, dpi: number) => Math.round((mm * dpi) / 25.4);
+
+export function thermalChecklist(width: number, height: number, dpi: number, large = false) {
+  return fitChecklist(
+    width,
+    height,
+    Math.ceil((5 * dpi) / 72),
+    Math.ceil(((large ? 8 : 5) * dpi) / 72),
+  );
+}
+
+export function drawTagChecklist(
+  page: DotPage,
+  layout: ChecklistLayout | null,
+  x: number,
+  y: number,
+  checks: ReturnType<typeof tagChecks>,
+) {
+  if (!layout) return;
+  const { ink, text } = checklistInk(layout, checks, x, y);
+  page.ink.push(...ink);
+  page.text.push(...text);
+}
 
 // The PDF standard font has a finite character set. Optional unsupported characters can be
 // omitted. Identifiers are ASCII and always fit in full or the document is rejected.
@@ -170,13 +193,13 @@ function drawCompactFields(
   dpi: number,
   warnings: FitWarnings,
 ) {
-  const tags = [options.showNfc && label.nfc === 'verified' ? 'NFC' : '', label.uhf ? 'UHF' : '']
-    .filter(Boolean)
-    .join(' + ');
   const font = Math.ceil((6 * dpi) / 72);
   const line = Math.ceil(font * 1.25);
   const bottom = box.y + box.h;
-  const lastOptional = bottom - (tags ? line : 0);
+  const gap = mmToDots(0.6, dpi);
+  const checklist = thermalChecklist(box.w, box.h - gap, dpi);
+  const checklistHeight = checklist ? checklist.height + gap : 0;
+  const lastOptional = bottom - checklistHeight;
   const identity = options.variant === 'identity';
   let y = box.y;
   const add = (value: string, last: number) => {
@@ -202,7 +225,8 @@ function drawCompactFields(
       }
     }
   }
-  if (tags) add(tags, bottom);
+  drawTagChecklist(page, checklist, box.x, y + gap, tagChecks(label, options.showNfc));
+  y += checklistHeight;
   if (identity) return;
   const stroke = Math.max(2, mmToDots(0.25, dpi));
   if (label.writeIn) {
@@ -295,39 +319,65 @@ function drawCell(
 
   const small = pts(compact ? 6 : 9);
   const line = Math.ceil(small * 1.25);
-  if (label.writeIn) {
-    const tags = [options.showNfc && label.nfc === 'verified' ? 'NFC' : '', label.uhf ? 'UHF' : '']
-      .filter(Boolean)
-      .join(' + ');
-    const text = fitOptional(tags, width, small);
-    let y = baseline;
-    if (text && y + line <= bottom) {
-      y += line;
-      page.text.push({ value: text, x: tx, y, size: small });
-    }
-    if (options.variant !== 'identity')
+  const checklistGap = dots(0.6);
+  const checklist = thermalChecklist(
+    width,
+    bottom - baseline - checklistGap,
+    dpi,
+    box.w >= dots(65),
+  );
+  const checklistHeight = checklist ? checklist.height + checklistGap : 0;
+  const checks = tagChecks(label, options.showNfc);
+  if (label.writeIn || options.variant === 'identity') {
+    const qrFooterY = qy + qrSize + checklistGap;
+    const checklistBelowQr =
+      checklist &&
+      !stacked &&
+      qrSize >= checklist.width &&
+      bottom - qrFooterY >= checklist.height &&
+      label.writeIn &&
+      options.variant !== 'identity' &&
+      bottom - baseline - checklistHeight - dots(2) < options.handwriting * dots(4);
+    if (checklistBelowQr)
+      drawTagChecklist(
+        page,
+        checklist,
+        qx + Math.floor((qrSize - checklist.width) / 2),
+        qrFooterY,
+        checks,
+      );
+    else drawTagChecklist(page, checklist, tx, baseline + checklistGap, checks);
+    const y = baseline + (checklistBelowQr ? 0 : checklistHeight);
+    if (options.variant !== 'identity') {
       drawWriteInRules(page, { x: tx, y, w: width, h: bottom - y }, dpi, options.handwriting);
+    }
     return;
   }
   const handwritingHeight = dots(compact ? 3.2 : 7);
   const requested = Math.min(options.handwriting, compact ? 2 : 6);
-  const rows = Math.min(requested, Math.floor((bottom - baseline - gap) / handwritingHeight));
-  const lastText = bottom - Math.max(0, rows) * handwritingHeight - gap;
+  const rows = Math.max(
+    0,
+    Math.min(
+      requested,
+      Math.floor((bottom - baseline - checklistHeight - gap) / handwritingHeight),
+    ),
+  );
+  const lastText = bottom - rows * handwritingHeight - (rows > 0 ? gap : checklistGap);
   const optional = [
     options.showName && label.name,
     options.showLocation && label.location,
     !compact && options.showContents && label.contents,
-    !compact && options.showNfc && label.nfc === 'verified' && 'NFC',
-    !compact && label.uhf && 'UHF',
   ];
   let y = baseline;
   for (const value of optional) {
-    if (!value || y + line > lastText) continue;
+    if (!value || y + line > lastText - checklistHeight) continue;
     const text = fitOptional(value, width, small);
     if (!text) continue;
     y += line;
     page.text.push({ value: text, x: tx, y, size: small });
   }
+  drawTagChecklist(page, checklist, tx, y + checklistGap, checks);
+  y += checklistHeight;
   if (options.showBarcode && label.barcode && box.w >= dots(70) && box.h >= dots(45)) {
     const barcodeTop = y + gap;
     barcodeInk(
@@ -441,42 +491,34 @@ function drawDrawer(
   const x = qx + qrSize + gap;
   const w = box.x + box.w - x;
   const small = pts(compact ? 6 : 8);
-  const tagParts = [
-    options.showNfc && label.nfc === 'verified' ? 'NFC' : '',
-    label.uhf ? 'UHF' : '',
-  ].filter(Boolean);
-  const tags = tagParts.join(' / ');
   const position = options.showLocation ? printableText(label.drawerPosition ?? '') : '';
-  const metadata = [position, tags].filter(Boolean).join(', ');
-  const fits = (text: string) => !!text && text.length * small * glyphWidth <= w;
-  const footer = fits(metadata)
-    ? [metadata]
-    : [...(fits(tags) ? [tags] : tagParts), position].filter(fits).slice(0, 2);
   const bottom = box.y + Math.min(box.h, Math.max(qrSize, dots(compact ? 17 : 34))) - 1;
-  const footerAdvance = small + Math.floor(gap / 2);
-  while (footer.length && minIdSize + footer.length * footerAdvance + gap > bottom - box.y)
-    footer.pop();
-  const idBaseline = bottom - footer.length * footerAdvance - (footer.length ? gap : 0);
+  const footerGap = Math.floor(gap / 2);
+  const footerSpace = bottom - box.y - minIdSize - gap;
+  const checklist = thermalChecklist(w, footerSpace - footerGap, dpi, box.w >= dots(65));
+  const checklistHeight = checklist ? checklist.height + footerGap : 0;
+  const printPosition =
+    position &&
+    position.length * small * glyphWidth <= w &&
+    small + footerGap <= footerSpace - checklistHeight;
+  const idBaseline = bottom - checklistHeight - (printPosition ? small + footerGap : 0);
   const idSize = Math.min(
     pts(options.identifierPt || (compact ? 8 : 12)),
     Math.floor(w / idEmWidth),
     idBaseline - box.y,
   );
   if (idSize < minIdSize) throw new ThermalFitError('identifier');
-  if (!footer.includes(metadata)) {
-    warnings.omittedText ||=
-      Boolean(position && !footer.includes(position)) ||
-      (!footer.includes(tags) && tagParts.some((tag) => !footer.includes(tag)));
-  }
+  warnings.omittedText ||= Boolean(position && !printPosition);
   page.text.push({ value: id, x, y: idBaseline, size: idSize });
-  footer.forEach((value, index) => {
-    page.text.push({
-      value,
-      x,
-      y: bottom - (footer.length - index - 1) * footerAdvance,
-      size: small,
-    });
-  });
+  if (printPosition)
+    page.text.push({ value: position, x, y: bottom - checklistHeight, size: small });
+  drawTagChecklist(
+    page,
+    checklist,
+    x,
+    bottom - (checklist?.height ?? 0),
+    tagChecks(label, options.showNfc),
+  );
 
   const preferredIconSize = icon && !embedded ? dots(compact ? 5.5 : 8) : 0;
   const maxTitleHeight = idBaseline - idSize - box.y - gap;
@@ -639,10 +681,10 @@ function drawMicro(
   const end = box.y + box.h - idBand;
   const size = pts(6);
   const line = Math.ceil(size * 1.16);
+  const checklist = thermalChecklist(w, end - box.y - gap, dpi);
+  const contentEnd = end - (checklist ? checklist.height + gap : 0);
   let y = box.y;
-  const tags = [options.showNfc && label.nfc === 'verified' ? 'NFC' : '', label.uhf ? 'UHF' : ''];
   const content = [
-    ...tags,
     !identity && !label.writeIn && options.showName && label.name,
     !identity && !label.writeIn && options.showContents && label.contents,
   ];
@@ -650,7 +692,7 @@ function drawMicro(
     if (!value) continue;
     const text = printableText(value);
     const max = Math.floor(w / (size * glyphWidth));
-    const rows = Math.floor((end - y) / line);
+    const rows = Math.floor((contentEnd - y) / line);
     if (!text || max < 3 || rows * max < text.length) {
       warnings.omittedText = true;
       continue;
@@ -660,6 +702,8 @@ function drawMicro(
       page.text.push({ value: text.slice(cursor, cursor + max).trim(), x, y, size });
     }
   }
+  drawTagChecklist(page, checklist, x, y, tagChecks(label, options.showNfc));
+  if (checklist) y += checklist.height + gap;
   if (!identity && label.writeIn) {
     drawWriteInRules(page, { x, y, w, h: end - y }, dpi, Math.min(1, options.handwriting));
   } else if (!identity && options.handwriting > 0 && w >= dots(7) && end - y >= dots(3)) {

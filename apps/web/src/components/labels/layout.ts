@@ -20,6 +20,7 @@ import {
   stickerIdentifier,
 } from '@kept/shared';
 import type { LabelCellContent } from '@/api/capture/types';
+import { checklistLayout } from './tag-checklist';
 
 /** The label's faces: Plex Sans with Plex Sans Arabic for Arabic names (D97), Plex Mono for codes. */
 export const LABEL_SANS = '"IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif';
@@ -30,6 +31,12 @@ export const mm = (n: number) => `${Math.round(n * 100) / 100}mm`;
 
 /** CSS pixels per millimetre (96 per inch). */
 export const PX_PER_MM = 96 / 25.4;
+
+export const LABEL_PNG_DPI = 300;
+export const PAPER_CHECKLIST = checklistLayout(Math.ceil((5 * LABEL_PNG_DPI) / 72));
+export const checklistMm = (dots: number) => (dots * 25.4) / LABEL_PNG_DPI;
+const CHECKLIST_HEIGHT = checklistMm(PAPER_CHECKLIST.height);
+const CHECKLIST_RESERVE = CHECKLIST_HEIGHT + 0.5;
 
 /** The paper by name where it has one, so the print dialog picks that paper itself. */
 function pageSize(stock: LabelStock): string {
@@ -122,6 +129,30 @@ export type CellMetrics = {
   ruled: { rules: readonly number[]; caption: number; blank: number } | null;
 };
 
+/** A footer in the text column, or below both columns on tape and ruled labels. */
+export function paperChecklist(stock: LabelStock, m: CellMetrics) {
+  const { w, h } = stock.cell;
+  const width = checklistMm(PAPER_CHECKLIST.width);
+  if (m.ruled) {
+    const headerBottom = m.pad + m.qr;
+    const firstRule = m.ruled.rules[0] ?? h - m.pad;
+    if (w - 2 * m.pad < width || firstRule - headerBottom < CHECKLIST_HEIGHT) return null;
+    return { x: m.pad, y: (headerBottom + firstRule - CHECKLIST_HEIGHT) / 2, reserve: 0 };
+  }
+  const availableWidth = m.codeColumn > 0 ? w - 2 * m.pad : m.text;
+  if (!m.stacked && m.qr >= width && m.room - m.qr >= CHECKLIST_RESERVE) {
+    return {
+      x: m.pad + (m.qr - width) / 2,
+      y: h - m.pad - CHECKLIST_HEIGHT,
+      reserve: 0,
+      qrTop: true,
+    };
+  }
+  if (availableWidth < width || m.room + 1e-9 < m.code + CHECKLIST_RESERVE) return null;
+  const x = m.stacked ? (w - width) / 2 : m.codeColumn > 0 ? m.pad : 2 * m.pad + m.qr;
+  return { x, y: h - m.pad - CHECKLIST_HEIGHT, reserve: CHECKLIST_RESERVE };
+}
+
 /**
  * Use non-breaking hyphens so the sticker's identifier stays on one line.
  */
@@ -196,7 +227,7 @@ function stackedMetrics(stock: LabelStock, codeChars: number): CellMetrics {
   const compact = stock.content === 'compact';
   const code = Math.min(h * 0.1, inner / codeEm(codeChars));
   const words = compact ? 0 : h * 0.22 + gap;
-  const qr = Math.max(0, Math.min(inner, h - 2 * pad - gap - code - words));
+  const qr = Math.max(0, Math.min(inner, h - 2 * pad - gap - code - words - CHECKLIST_RESERVE));
   const name = floor2(Math.max(NAME_MIN, Math.min(h * 0.07, code * 0.8)));
   return {
     pad,
@@ -328,7 +359,7 @@ function codeOnlyMetrics(stock: LabelStock, codeChars: number): CellMetrics {
     compact: true,
     place: false,
     stacked: false,
-    room: 0,
+    room: h - 2 * pad,
     ruled: null,
   };
 }

@@ -18,6 +18,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { PRINTED_CODE_HYPHEN, stickerIdentifier } from '@kept/shared';
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import sharp from 'sharp';
@@ -589,20 +590,21 @@ test('12 mm tape (#303): one 50 × 12 mm page a label, the code and the name, no
   const id = new URL(page.url()).pathname.split('/').pop() as string;
   const batch = (await (await page.request.get(`/api/v1/labels/batches/${id}`)).json()) as {
     stock: string;
-    labels: { code: string; name: string }[];
+    labels: { code: string; alias?: string; name: string }[];
   };
   expect(batch.stock).toBe('tape_12');
-  for (let p = 1; p <= 2; p++) {
-    const one = await doc.getPage(p);
+  expect(batch.labels).toHaveLength(doc.numPages);
+  for (const [index, label] of batch.labels.entries()) {
+    const one = await doc.getPage(index + 1);
     const [, , wPt, hPt] = one.view as [number, number, number, number];
     expect(Math.abs(wPt * MM_PER_PT - 50)).toBeLessThan(0.5);
     expect(Math.abs(hPt * MM_PER_PT - 12)).toBeLessThan(0.5);
     const text = squash(
       (await one.getTextContent()).items.map((i) => ('str' in i ? i.str : '')).join(' '),
     );
-    const label = batch.labels[p - 1] as { code: string; name: string };
-    expect(text.replace(/\s/g, '')).toContain(label.code.slice(0, 3));
-    expect(text.replace(/\s/g, '')).toContain(label.code.slice(3));
+    const identifier = stickerIdentifier(label.alias ?? label.code);
+    const codeText = text.replace(/\s/g, '').replaceAll(PRINTED_CODE_HYPHEN, '-');
+    expect(codeText).toContain(identifier);
     expect(text).toContain(label.name);
   }
   await context.close();
@@ -635,9 +637,17 @@ test('prepares micro thermal stock, remembers the printer, and reprints exact ID
     const job = page.getByRole('region', { name: 'Prepared print job' });
     await expect(job.getByText('Registered', { exact: true })).toBeVisible();
     await expect(job.getByRole('button', { name: 'Print', exact: true })).toBeEnabled();
-    const first = await page.locator('#kept-thermal-pages svg text').allTextContents();
-    expect(first).toHaveLength(2);
-    expect(first[0]).toMatch(/^TMP-[0-9A-Z]{4}-0001$/);
+    const sheet = page.locator('#kept-thermal-pages svg');
+    await expect(sheet).toHaveCount(2);
+    const first = await sheet.locator('text').allTextContents();
+    expect(first).toEqual([
+      expect.stringMatching(/^TMP-[0-9A-Z]{4}-0001$/),
+      'NFC',
+      'UHF',
+      first[0]?.replace(/0001$/, '0002'),
+      'NFC',
+      'UHF',
+    ]);
     await job.getByRole('button', { name: 'Print', exact: true }).click();
     await job.getByRole('button', { name: 'Record partial print' }).click();
     await expect(job.getByText(/Partial print recorded/)).toBeVisible();
@@ -695,7 +705,7 @@ test('reprints a 4 × 6 cut-apart batch on compact stock from a stock override',
           identifierPt: 0,
         },
       },
-    })) as { batch: { id: string; labels: { code: string }[] } };
+    })) as { batch: { id: string; labels: { code: string; alias?: string }[] } };
     await page.goto(`/labels/${batch.id}?stock=thermal_50x20`);
     await expect(page.getByRole('button', { name: 'Physical stock' })).toContainText('50 × 20 mm');
     await page.getByRole('button', { name: 'Prepare labels', exact: true }).click();
@@ -703,10 +713,13 @@ test('reprints a 4 × 6 cut-apart batch on compact stock from a stock override',
     await expect(job.getByRole('button', { name: 'Print', exact: true })).toBeEnabled();
     const sheets = page.locator('#kept-thermal-pages svg');
     await expect(sheets).toHaveCount(2);
+    expect(batch.labels).toHaveLength(2);
     await expect(sheets.first()).toHaveAttribute('viewBox', '0 0 400 160');
-    expect(await sheets.locator('text').allTextContents()).toEqual(
-      batch.labels.map((label) => label.code),
-    );
+    for (const [index, label] of batch.labels.entries()) {
+      expect(await sheets.nth(index).locator('text').allTextContents()).toContain(
+        stickerIdentifier(label.alias ?? label.code),
+      );
+    }
   } finally {
     await context.close();
   }
@@ -730,7 +743,8 @@ test('selects the small-parts drawer template and reprints the saved contents an
     const sticker = page.locator('#kept-thermal-pages svg');
     const lines = await sticker.locator('text').allTextContents();
     expect(lines[0]).toMatch(/^TMP-[0-9A-Z]{4}-0001$/);
-    expect(lines.slice(1).join(' ')).toBe('Phillips bits');
+    expect(lines.slice(1, 3)).toEqual(['NFC', 'UHF']);
+    expect(lines.slice(3).join(' ')).toBe('Phillips bits');
     const ink = await sticker.locator('path').last().getAttribute('d');
     await page.reload();
     await page

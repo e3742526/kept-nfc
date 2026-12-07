@@ -15,7 +15,7 @@
 import type { LabelStock } from '@kept/shared';
 import { useMemo, useSyncExternalStore } from 'react';
 import type { LabelCellContent } from '@/api/capture/types';
-import { cellMetrics, LABEL_SANS, NAME_MIN, PATH_MIN } from './layout';
+import { cellMetrics, LABEL_SANS, NAME_MIN, PATH_MIN, paperChecklist } from './layout';
 
 export { NAME_MIN, PATH_MIN };
 
@@ -92,7 +92,7 @@ export function fitLabel(
   const path = m.place ? (text.path?.trim() ?? '') : '';
   if (m.compact || (!name && !path)) return { name: null, path: null, fits: true };
   const width = m.text * SLACK;
-  const room = m.room;
+  const room = m.room - (m.codeColumn > 0 ? 0 : (paperChecklist(stock, m)?.reserve ?? 0));
   const gap = m.pad * 0.6;
   // The code heads the text column, except on narrow tape, where it has a column of its own.
   const above = m.codeColumn ? 0 : m.code;

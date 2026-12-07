@@ -27,15 +27,19 @@ import {
   CODE_TRACKING,
   captionText,
   cellMetrics,
+  checklistMm,
   LABEL_MONO,
   LABEL_SANS,
   mm,
+  PAPER_CHECKLIST,
   PLACE_INK,
+  paperChecklist,
   RULE_INK,
   RULE_WIDTH,
   shownCode,
 } from './layout';
 import { type Encode, qrMatrix, qrPath, qrValue, useQrContent } from './qr';
+import { checklistInk, type TagAssociations, tagChecks } from './tag-checklist';
 
 export function LabelCell({
   label,
@@ -51,6 +55,10 @@ export function LabelCell({
   measure: TextMeasure;
 }) {
   const m = cellMetrics(stock);
+  const footer = paperChecklist(stock, m);
+  const tags = footer ? <TagChecklist x={footer.x} y={footer.y} label={label} /> : null;
+  const reserve = footer?.reserve ?? 0;
+  const room = m.room - (m.codeColumn > 0 ? 0 : reserve);
   const value = qrValue(label, useQrContent());
   const qr = useMemo(() => {
     if (!encode || m.qr === 0) return null;
@@ -83,13 +91,20 @@ export function LabelCell({
         height={mm(m.qr)}
         shapeRendering="crispEdges"
         className={m.ruled ? 'absolute' : 'shrink-0'}
-        style={m.ruled ? { insetInlineEnd: mm(m.pad), insetBlockStart: mm(m.pad) } : undefined}
+        style={
+          m.ruled
+            ? { insetInlineEnd: mm(m.pad), insetBlockStart: mm(m.pad) }
+            : footer?.qrTop
+              ? { alignSelf: 'start' }
+              : undefined
+        }
       >
         <rect width="100%" height="100%" fill="#FFFFFF" />
         {qr ? <path d={qr.d} fill="#000000" /> : null}
       </svg>
     ) : null;
-  if (m.ruled) return <RuledLabel m={m} ruled={m.ruled} fit={fit} code={code} qr={qrSvg} />;
+  if (m.ruled)
+    return <RuledLabel m={m} ruled={m.ruled} fit={fit} code={code} qr={qrSvg} tags={tags} />;
   return (
     <div
       dir="ltr"
@@ -98,8 +113,8 @@ export function LabelCell({
       data-arrange={m.stacked ? 'stacked' : undefined}
       className={
         m.stacked
-          ? 'flex size-full flex-col items-center overflow-hidden bg-white text-center text-black'
-          : 'flex size-full items-center overflow-hidden bg-white text-black'
+          ? 'relative flex size-full flex-col items-center overflow-hidden bg-white text-center text-black'
+          : 'relative flex size-full items-center overflow-hidden bg-white text-black'
       }
       style={
         m.stacked
@@ -110,13 +125,16 @@ export function LabelCell({
       {qrSvg}
       {m.codeColumn > 0 ? (
         // Narrow tape: the code in a column of its own, as large as the tape allows.
-        <div className="shrink-0" style={{ inlineSize: mm(m.codeColumn) }}>
+        <div
+          className="grid shrink-0 self-start content-center"
+          style={{ inlineSize: mm(m.codeColumn), blockSize: mm(m.room - reserve) }}
+        >
           {code}
         </div>
       ) : null}
       <div
         className={
-          m.stacked ? 'grid min-h-0 min-w-0 justify-items-center' : 'grid min-w-0 self-stretch'
+          m.stacked ? 'grid min-h-0 min-w-0 justify-items-center' : 'grid min-w-0 self-start'
         }
         // `safe`: a label too long even at the smallest size overflows at the bottom, never
         // above the code. Stacked, the text column is the room under the QR.
@@ -124,11 +142,16 @@ export function LabelCell({
           m.stacked
             ? {
                 inlineSize: mm(m.text),
-                blockSize: mm(m.room),
+                blockSize: mm(room),
                 rowGap: mm(m.pad * 0.6),
                 alignContent: 'start',
               }
-            : { inlineSize: mm(m.text), rowGap: mm(m.pad * 0.6), alignContent: 'safe center' }
+            : {
+                inlineSize: mm(m.text),
+                blockSize: mm(room),
+                rowGap: mm(m.pad * 0.6),
+                alignContent: 'safe center',
+              }
         }
       >
         {m.codeColumn > 0 ? null : code}
@@ -137,7 +160,33 @@ export function LabelCell({
           <Lines slot="label-place" part={fit.path} weight={400} color={PLACE_INK} />
         ) : null}
       </div>
+      {tags}
     </div>
+  );
+}
+
+function TagChecklist({ x, y, label }: { x: number; y: number; label: TagAssociations }) {
+  const { width, height } = PAPER_CHECKLIST;
+  const { ink, text } = checklistInk(PAPER_CHECKLIST, tagChecks(label), 0, 0);
+  return (
+    <svg
+      aria-hidden
+      data-slot="label-tag-checklist"
+      className="absolute"
+      style={{ insetInlineStart: mm(x), insetBlockStart: mm(y) }}
+      width={mm(checklistMm(width))}
+      height={mm(checklistMm(height))}
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      {ink.map(({ x, y, w, h }) => (
+        <rect key={`${x},${y},${w},${h}`} x={x} y={y} width={w} height={h} fill="#000000" />
+      ))}
+      {text.map(({ value, x, y, size }) => (
+        <text key={value} x={x} y={y} fontFamily={LABEL_MONO} fontSize={size} fill="#000000">
+          {value}
+        </text>
+      ))}
+    </svg>
   );
 }
 
@@ -152,12 +201,14 @@ function RuledLabel({
   fit,
   code,
   qr,
+  tags,
 }: {
   m: CellMetrics;
   ruled: NonNullable<CellMetrics['ruled']>;
   fit: LabelFit;
   code: ReactNode;
   qr: ReactNode;
+  tags: ReactNode;
 }) {
   const { t } = useLingui();
   const blank = !fit.name && !fit.path;
@@ -215,6 +266,7 @@ function RuledLabel({
       </div>
       {blank ? line('blank', ruled.blank, m.text) : null}
       {qr}
+      {tags}
       {ruled.rules.map((y) => line(`rule-${y}`, y, null))}
     </div>
   );

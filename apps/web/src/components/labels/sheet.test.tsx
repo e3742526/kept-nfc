@@ -20,6 +20,24 @@ const contentOf = (page: Element) =>
   page.querySelector<HTMLElement>('[data-slot="sheet-content"]') as HTMLElement;
 
 describe('LabelSheets with a printer calibration', () => {
+  it('includes the same checklist on unpaired and linked labels', async () => {
+    const first = LABELS[0] as LabelCellContent;
+    const { container } = await renderUI(
+      <LabelSheets
+        stock={labelStock('letter_20_2x2in')}
+        labels={[first, { ...first, code: 'B0X999', nfc: 'verified', uhf: true }]}
+        startCell={1}
+        encode={encode}
+        measure={canvasMeasure}
+      />,
+    );
+    const [unpaired, paired] = container.querySelectorAll('[data-slot="label-tag-checklist"]');
+    expect(unpaired?.textContent).toBe('NFCUHF');
+    expect(paired?.textContent).toBe('NFCUHF');
+    expect(unpaired?.querySelectorAll('rect')).toHaveLength(8);
+    expect(paired?.querySelectorAll('rect')?.length).toBeGreaterThan(8);
+  });
+
   it('moves and scales every page from its top-left corner', async () => {
     const { container } = await renderUI(
       <LabelSheets

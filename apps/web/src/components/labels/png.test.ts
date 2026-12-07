@@ -116,6 +116,21 @@ const label = (over: Partial<LabelCellContent> = {}): LabelCellContent => ({
   ...over,
 });
 
+it.each(['letter_30_67x25', 'letter_20_2x2in', 'thermal_1x1in', 'tape_9', 'tape_24'])(
+  'prints a two-box checklist on %s',
+  (key) => {
+    const stock = labelStock(key);
+    const { width, height } = labelPixelSize(stock);
+    const blank = raster(width, height);
+    const checked = raster(width, height);
+    drawLabel(blank.ctx, stock, label(), []);
+    drawLabel(checked.ctx, stock, label({ nfc: 'verified', uhf: true }), []);
+    expect(blank.texts.slice(-2).map(({ text }) => text)).toEqual(['NFC', 'UHF']);
+    expect(checked.texts).toEqual(blank.texts);
+    expect(checked.image.data.some((channel, i) => channel !== blank.image.data[i])).toBe(true);
+  },
+);
+
 describe('labelPixelSize', () => {
   it('is the cell at 300 dpi', () => {
     expect(Object.fromEntries(LABEL_STOCKS.map((s) => [s.key, labelPixelSize(s)]))).toEqual({
@@ -192,7 +207,7 @@ describe('drawLabel', () => {
     drawLabel(ctx, stock, l, qrMatrix(encode, l.url), 'Inhalt');
     const [read] = await new ponyfill.BarcodeDetector({ formats: ['qr_code'] }).detect(image);
     expect(read?.rawValue).toBe(l.url);
-    expect(texts.map((t) => t.text)).toEqual(['TMP\u2011A09Z\u20110001', 'INHALT']);
+    expect(texts.map((t) => t.text)).toEqual(['TMP\u2011A09Z\u20110001', 'INHALT', 'NFC', 'UHF']);
     // The code at the top left, the QR at the top right: its first module right of the middle.
     expect(texts[0]).toMatchObject({ x: 33, y: 33, align: 'left' });
     const ink = (x: number, y: number) => image.data[(y * width + x) * 4] === 0;
@@ -216,7 +231,7 @@ describe('drawLabel', () => {
     expect(texts.map((t) => t.text)).not.toContain('CONTENTS');
     expect(
       texts
-        .slice(1)
+        .slice(1, -2)
         .map((t) => t.text)
         .join(' '),
     ).toBe('Ramadan decorations box');
@@ -234,12 +249,12 @@ describe('drawLabel', () => {
     expect(name?.x).toBeGreaterThan(texts[0]?.x ?? 0);
   });
 
-  it('prints only the QR and the code on the compact stock', () => {
+  it('keeps the QR, identifier and checklist on the compact stock', () => {
     const stock = labelStock('a4_65_38x21');
     const { width, height } = labelPixelSize(stock);
     const { ctx, texts } = raster(width, height);
     drawLabel(ctx, stock, label(), qrMatrix(encode, label().url));
-    expect(texts.map((t) => t.text)).toEqual(['GEN‑7KQ4‑8671']);
+    expect(texts.map((t) => t.text)).toEqual(['GEN‑7KQ4‑8671', 'NFC', 'UHF']);
   });
 });
 
@@ -248,12 +263,15 @@ describe('tape', () => {
     const stock = labelStock('tape_12');
     const { width, height } = labelPixelSize(stock);
     const { ctx, image, texts } = raster(width, height);
-    drawLabel(ctx, stock, label({ name: 'Spare keys' }), qrMatrix(encode, label().url));
-    expect(image.data.some((v, i) => i % 4 === 0 && v === 0)).toBe(false);
+    const item = label({ name: 'Spare keys' });
+    drawLabel(ctx, stock, item, qrMatrix(encode, item.url));
+    const noQr = raster(width, height);
+    drawLabel(noQr.ctx, stock, item, []);
+    expect(image.data.every((channel, i) => channel === noQr.image.data[i])).toBe(true);
     expect(texts[0]?.text).toBe('GEN‑7KQ4‑8671');
     expect(
       texts
-        .slice(1)
+        .slice(1, -2)
         .map((t) => t.text)
         .join(' '),
     ).toBe('Spare keys');
@@ -332,7 +350,7 @@ describe('the code is set 0.06 em apart, as on the HTML label', () => {
       expect((chars[i] as Text).x - (chars[i - 1] as Text).x).toBeCloseTo(size * (0.55 + 0.06), 5);
     expect(
       texts
-        .slice(13)
+        .slice(13, -2)
         .map((t) => t.text)
         .join(' '),
     ).toBe('Spare keys');
@@ -348,7 +366,7 @@ describe('the name and place are never cut', () => {
     const path = 'Study › Tall bookshelf by the window, second shelf';
     const l = label({ name, path });
     drawLabel(ctx, stock, l, qrMatrix(encode, l.url));
-    const lines = texts.slice(1).map((t) => t.text);
+    const lines = texts.slice(1, -2).map((t) => t.text);
     expect(lines.length).toBeGreaterThan(4);
     expect(lines.join(' ')).toBe(`${name} ${path}`);
     expect(lines.join('')).not.toMatch(/…/);
