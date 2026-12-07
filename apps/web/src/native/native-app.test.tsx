@@ -1589,9 +1589,7 @@ describe('KeptPhone mobile workflows', () => {
     await user.click(screen.getByRole('button', { name: 'View print queue' }));
     expect(await screen.findByRole('heading', { name: 'Print queue' })).toBeVisible();
     expect(await screen.findByText('Your print queue is empty.')).toBeVisible();
-    expect(await screen.findByRole('button', { name: /Printer$/ })).toHaveTextContent(
-      'NIIMBOT B1 Pro',
-    );
+    expect(await screen.findByRole('button', { name: 'NIIMBOT B1 Pro Printer' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Label mode$/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText(device.name)).toBeVisible();
