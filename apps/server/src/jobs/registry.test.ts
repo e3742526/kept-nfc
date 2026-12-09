@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TestApp } from '../../test/app.js';
 import { type TestDb, testDb } from '../../test/db.js';
 import { call, type Person, peopleApp, person } from '../../test/people.js';
@@ -263,8 +263,15 @@ describe('policies and schedules', () => {
 
     // A queue made earlier without a policy is brought up to date.
     await boss.createQueue('prune-stale-rows');
-    await registerJobs(boss, jobs, { pools: db.pools });
+    const work = vi.spyOn(boss, 'work');
     try {
+      await registerJobs(boss, jobs, { pools: db.pools });
+      const workOptions = new Map(work.mock.calls.map(([name, options]) => [name, options]));
+      expect(workOptions.get('webhook-fanout')).toEqual({
+        includeMetadata: true,
+        pollingIntervalSeconds: 5,
+      });
+      expect(workOptions.get('webhook-deliver')).toEqual({ includeMetadata: true });
       for (const [name, cron] of Object.entries(scheduled)) {
         const schedules = await boss.getSchedules(name);
         expect(schedules).toEqual([expect.objectContaining({ name, cron, timezone: 'UTC' })]);
@@ -279,8 +286,35 @@ describe('policies and schedules', () => {
         });
       }
     } finally {
+      work.mockRestore();
       for (const job of jobs) await boss.offWork(job.name);
       for (const name of Object.keys(scheduled)) await boss.unschedule(name);
+    }
+  });
+
+  it('drains queued fan-out jobs without waiting for the idle poll, even after a failure', async () => {
+    const name = `fanout-drain-${randomUUID()}`;
+    const policy = JOB_POLICIES['webhook-fanout'];
+    await boss.createQueue(name, queueOptions(policy));
+    const retryingId = (await boss.send(name, {}, { priority: 2 })) as string;
+    const nextId = (await boss.send(name, {}, { priority: 1 })) as string;
+    const lastId = (await boss.send(name, {})) as string;
+    const job = defineJob({
+      name,
+      kind: 'system',
+      policy,
+      handler: async (_data, meta) => {
+        if (meta?.id === retryingId) throw new Error('fan-out fixture failure');
+      },
+    });
+    try {
+      await registerJobs(boss, [job], { pools: db.pools, pollingIntervalSeconds: 15 });
+      await until(async () => (await jobState(lastId)) === 'completed', 5000);
+      expect(await jobState(nextId)).toBe('completed');
+      expect(await jobState(retryingId)).toBe('retry');
+    } finally {
+      await boss.offWork(name);
+      await boss.deleteQueue(name);
     }
   });
 

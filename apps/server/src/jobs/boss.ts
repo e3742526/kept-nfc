@@ -288,14 +288,20 @@ export async function registerJobs(
       includeMetadata: true as const,
       ...(interval === undefined ? {} : { pollingIntervalSeconds: interval }),
     };
-    await boss.work(job.name, workOptions, async (batch) => {
-      for (const one of batch) {
-        await runJob(job, one.data, opts.pools, {
-          id: one.id,
-          retryCount: one.retryCount,
-          retryLimit: one.retryLimit,
-        });
+    const worker: Promise<string> = boss.work(job.name, workOptions, async (batch) => {
+      try {
+        for (const one of batch) {
+          await runJob(job, one.data, opts.pools, {
+            id: one.id,
+            retryCount: one.retryCount,
+            retryLimit: one.retryLimit,
+          });
+        }
+      } finally {
+        // Skip the wait after a handled job. An empty fetch never calls this handler.
+        if (job.policy.drainImmediately) boss.notifyWorker(await worker);
       }
     });
+    await worker;
   }
 }

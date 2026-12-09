@@ -13,8 +13,10 @@ export type JobPolicy = {
   retryBackoff: boolean;
   /** How long one attempt may run before pg-boss fails it (and retries, if any are left). */
   expireInSeconds: number;
-  /** Idle fetch interval for background queues whose scheduled start can wait. */
+  /** Fetch interval for queues that can wait longer for new work. */
   pollingIntervalSeconds?: number;
+  /** Fetch again after processing a job so only an empty queue waits for the next poll. */
+  drainImmediately?: boolean;
 };
 
 const MAINTENANCE: JobPolicy = {
@@ -123,8 +125,15 @@ export const JOB_POLICIES = {
   },
   // Hourly and on demand: the backlog of things without a current vector, in batches.
   'embed-backfill': { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 },
-  // A write's fan-out to the location's webhooks: rows and jobs only, no HTTP.
-  'webhook-fanout': { retryLimit: 2, retryDelay: 10, retryBackoff: true, expireInSeconds: 60 },
+  // Fan-out only writes delivery rows and jobs. Poll less when idle and drain bulk writes promptly.
+  'webhook-fanout': {
+    retryLimit: 2,
+    retryDelay: 10,
+    retryBackoff: true,
+    expireInSeconds: 60,
+    pollingIntervalSeconds: 5,
+    drainImmediately: true,
+  },
   // One delivery, 10 attempts over about 24 hours, as step 4's channel webhook.
   'webhook-deliver': { retryLimit: 9, retryDelay: 113, retryBackoff: true, expireInSeconds: 60 },
   // Every 10 minutes: abandoned turns, expired threads and expired proposals.

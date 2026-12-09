@@ -74,11 +74,15 @@ tailscale serve --bg 8080
 ```
 
 serves Kept at `https://<machine>.<tailnet>.ts.net` with a real certificate, to any device on the
-tailnet. Set `KEPT_PUBLIC_URL` to that address.
+tailnet. Set `KEPT_PUBLIC_URL` to that address. With Docker Compose, put it in `.env` alongside
+`KEPT_HTTP_PORT=127.0.0.1:8080`, then run `docker compose up -d` to apply the settings. This binds
+the published HTTP port to the Docker host's loopback address, where Tailscale Serve connects.
 
-Tailscale's proxy runs on the same machine and connects to Kept from `127.0.0.1`; Kept sees every
-request as coming from there unless you trust it. On a single-household instance that only
-matters for [the setup lockout](/install/reverse-proxy/#the-setup-lockout).
+By default, the [sign-in and setup IP limits](/install/reverse-proxy/#trust-the-proxy-and-only-the-proxy)
+count everyone behind Tailscale Serve under the proxy's address. For per-client limits, set
+`KEPT_TRUSTED_PROXIES` to the source address Kept sees on connections from Serve. For Kept running
+directly on the host, that is `127.0.0.1`. Docker may present a different address inside the container.
+Trust that address only if requests from it can reach Kept exclusively through the proxy.
 
 ## NetBird
 

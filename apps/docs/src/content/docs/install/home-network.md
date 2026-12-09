@@ -140,8 +140,9 @@ tailscale serve --bg 8080
 ```
 
 Kept is then at `https://<machine>.<tailnet>.ts.net`, with a certificate every device already
-trusts, from home or away. Set `KEPT_PUBLIC_URL` to that address and restart Kept. More in
-[Put Kept on HTTPS](/install/https/#tailscale).
+trusts, from home or away. Set `KEPT_PUBLIC_URL` to that address. With Docker Compose, also set
+`KEPT_HTTP_PORT=127.0.0.1:8080` in `.env` and run `docker compose up -d`. See the
+[Tailscale install guide](/install/https/#tailscale) for proxy settings.
 
 ## Add HTTPS: Caddy with its own certificate authority
 
