@@ -15,7 +15,7 @@ import { createMockApi, type MockApi, MockReply } from '@/api/mock/server';
 import { makeDexieStore } from '@/test/dexie';
 import type { DexieStore } from './dexie-store';
 import { sendQueue } from './send-queue';
-import { SyncEngine } from './sync-engine';
+import { defaultHttp, SyncEngine } from './sync-engine';
 import { localBlob, type UploadHttp, uploadEntryFiles } from './uploader';
 
 const LOC = INV_IDS.loc.home;
@@ -71,6 +71,48 @@ const sentKeys = () =>
   );
 
 describe('the sync engine', () => {
+  it('holds browser work and files across a restore before sending anything', async () => {
+    const oldEpoch = newId();
+    const newEpoch = newId();
+    const file = await localBlob(new Blob(['original'], { type: 'image/jpeg' }), 'original');
+    const old = capture({ name: 'Before restore' });
+    await store.setMeta('syncEpoch', oldEpoch);
+    await store.enqueue(old, [file]);
+    await store.settle({
+      ...old,
+      outcome: 'dropped',
+      reason: 'local_sync_failed',
+    });
+    const pending = capture({ name: 'Pending before restore' });
+    await store.enqueue(pending, []);
+    const upload = vi.fn(defaultHttp.putFile);
+    const send = vi.fn(defaultHttp.syncOps);
+    const engine = engineFor(store, {
+      http: {
+        ...defaultHttp,
+        putFile: upload,
+        syncOps: send,
+        generation: async () => ({ epoch: newEpoch, cursorValid: false }),
+      },
+    });
+    await engine.run();
+    expect(upload).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    const notices = await store.notices();
+    expect(notices).toHaveLength(2);
+    expect(notices.every((notice) => notice.result?.reason === 'restore_epoch_mismatch')).toBe(
+      true,
+    );
+    const recoverable = notices.find((notice) => notice.idempotencyKey === old.idempotencyKey);
+    expect(await store.noticeFiles(recoverable?.id ?? -1)).toMatchObject([{ id: file.id }]);
+    expect(await store.retryHeldChange(recoverable?.id ?? -1)).toBe(false);
+    const fresh = capture({ name: 'After restore' });
+    await store.enqueue(fresh, []);
+    await engine.run();
+    expect(sentKeys()).toEqual([fresh.idempotencyKey]);
+    expect(send).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), newEpoch);
+  });
+
   it('drains a backlog within the UTF-8 body and operation limits while keeping applied overlays', async () => {
     const lines = Array.from({ length: 500 }, () => ({
       thingId: newId(),

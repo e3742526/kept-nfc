@@ -11,14 +11,14 @@
  *   unavailable", which is what D36 asks for.
  * - Files are deleted from the phone once their op is answered (DexieStore.settle).
  */
-import { isErrorCode, newId } from '@kept/shared';
+import { newId } from '@kept/shared';
 import { captureApi } from '@/api/capture/queries';
-import { ApiError } from '@/api/client';
+import { ApiError, toApiError } from '@/api/client';
 import { inventoryPaths } from '@/api/inventory/paths';
 import type { FileClass } from '@/api/inventory/types';
 import { sha256Hex } from '@/lib/sha256';
 import { displayParentOf, fileClassFor } from './queue';
-import type { LocalBlob, QueueEntry } from './store';
+import { type LocalBlob, type QueueEntry, RESTORE_EPOCH_MISMATCH } from './store';
 import type { SyncStore } from './sync-store';
 
 /** A captured file ready to queue: its upload id chosen now, its hash computed now. */
@@ -39,34 +39,19 @@ export type UploadHttp = {
     blob: Blob,
     sha256: string,
     signal?: AbortSignal,
+    epoch?: string,
   ) => Promise<void>;
-  putDisplay: (fileId: string, blob: Blob, sha256: string, signal?: AbortSignal) => Promise<void>;
+  putDisplay: (
+    fileId: string,
+    blob: Blob,
+    sha256: string,
+    signal?: AbortSignal,
+    epoch?: string,
+  ) => Promise<void>;
 };
 
-async function errorOf(res: Response): Promise<ApiError> {
-  let b: { error?: unknown; code?: unknown; hint?: unknown } = {};
-  try {
-    b = (await res.json()) as typeof b;
-  } catch {
-    // Not JSON: the status says enough.
-  }
-  const code =
-    typeof b.code === 'string' && isErrorCode(b.code)
-      ? b.code
-      : res.status === 401
-        ? 'unauthenticated'
-        : res.status >= 500
-          ? 'internal'
-          : 'validation';
-  return new ApiError(
-    res.status,
-    code,
-    typeof b.error === 'string' ? b.error : `HTTP ${res.status}`,
-  );
-}
-
 export const uploadHttp: UploadHttp = {
-  async putFile(fileId, locationId, cls, blob, sha256, signal) {
+  async putFile(fileId, locationId, cls, blob, sha256, signal, epoch) {
     const url = `${inventoryPaths.file(fileId)}?${new URLSearchParams({ locationId, class: cls })}`;
     let res: Response;
     try {
@@ -76,6 +61,7 @@ export const uploadHttp: UploadHttp = {
         headers: {
           'content-type': blob.type || 'application/octet-stream',
           'x-kept-sha256': sha256,
+          ...(epoch ? { 'x-kept-browser-epoch': epoch } : {}),
           // Browsers set it from the body themselves; the in-memory mock reads it from here.
           'content-length': String(blob.size),
         },
@@ -86,16 +72,17 @@ export const uploadHttp: UploadHttp = {
       signal?.throwIfAborted();
       throw new ApiError(0, 'offline', 'Needs a connection');
     }
-    if (!res.ok) throw await errorOf(res);
+    if (!res.ok) throw await toApiError(res);
   },
-  async putDisplay(fileId, blob, sha256, signal) {
-    await captureApi.putDisplay(fileId, blob, sha256, signal);
+  async putDisplay(fileId, blob, sha256, signal, epoch) {
+    await captureApi.putDisplay(fileId, blob, sha256, signal, epoch);
   },
 };
 
 /** A failure that another try won't fix: the server looked at the file and said no. */
 export function isPermanent(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false;
+  if (e.details.reason === RESTORE_EPOCH_MISMATCH) return false;
   if (e.status === 0 || e.status === 401 || e.status === 408 || e.status === 429) return false;
   return e.status >= 400 && e.status < 500;
 }
@@ -113,6 +100,7 @@ export async function uploadEntryFiles(
   entry: QueueEntry,
   http: UploadHttp = uploadHttp,
   signal?: AbortSignal,
+  epoch?: string,
 ): Promise<'uploaded' | 'refused'> {
   const left = (await store.blobsOf(entry.seq)).filter((b) => !b.uploaded);
   if (left.length === 0) return 'uploaded';
@@ -122,12 +110,21 @@ export async function uploadEntryFiles(
   const ordered = [...left].sort(
     (a, b) => Number(a.kind === 'display') - Number(b.kind === 'display'),
   );
+  const epochArg: [string] | [] = epoch ? [epoch] : [];
   try {
     for (const b of ordered) {
       signal?.throwIfAborted();
       if (b.kind === 'original') {
         try {
-          await http.putFile(b.id, entry.locationId, fileClassFor(entry), b.blob, b.sha256, signal);
+          await http.putFile(
+            b.id,
+            entry.locationId,
+            fileClassFor(entry),
+            b.blob,
+            b.sha256,
+            signal,
+            ...epochArg,
+          );
         } catch (e) {
           if (isPermanent(e)) return 'refused';
           throw e;
@@ -136,7 +133,7 @@ export async function uploadEntryFiles(
         const parent = displayParentOf(entry, b.id);
         if (parent) {
           try {
-            await http.putDisplay(parent, b.blob, b.sha256, signal);
+            await http.putDisplay(parent, b.blob, b.sha256, signal, ...epochArg);
           } catch (e) {
             if (!isPermanent(e)) throw e;
             // Refused (too old, not an image…): "preview unavailable" on the server (D36).

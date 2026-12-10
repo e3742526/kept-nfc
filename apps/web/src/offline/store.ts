@@ -47,10 +47,13 @@ export type QueueState =
 /** A local recovery result for a request that exceeds the sync body limit. */
 export const LOCAL_REQUEST_TOO_LARGE = 'local_request_too_large';
 export const LOCAL_SYNC_FAILED = 'local_sync_failed';
+export const RESTORE_EPOCH_MISMATCH = 'restore_epoch_mismatch';
 export const SYNC_FAILURE_LIMIT = 3;
 
 export const hasRecoverableChange = (reason?: string) =>
-  reason === LOCAL_REQUEST_TOO_LARGE || reason === LOCAL_SYNC_FAILED;
+  reason === LOCAL_REQUEST_TOO_LARGE ||
+  reason === LOCAL_SYNC_FAILED ||
+  reason === RESTORE_EPOCH_MISMATCH;
 
 /** A partial-response counter lives with the queue entry and is never sent to the server. */
 export type QueueResult = SyncOpResult & { partialFailures?: number };

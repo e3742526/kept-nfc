@@ -8,6 +8,10 @@ import type { Tenant } from './tenancy.js';
 /** Adds a backup run and a release row (a pre-release version per tenant: the key is unique). */
 export async function fillOperations(c: pg.ClientBase, _t: Tenant, label: string): Promise<void> {
   await c.query(
+    "INSERT INTO public.pending_blob_deletes (storage_key, kind) VALUES ($1, 'purge')",
+    [`fixture/${label}`],
+  );
+  await c.query(
     `INSERT INTO public.backup_runs (kind, status, finished_at, storage_mode, target, snapshot_id,
                                      db_bytes, files_total)
      VALUES ('nightly', 'ok', now(), 'local', $1, 'a1b2c3d4e5f6', 1024, 3)`,

@@ -635,7 +635,7 @@ describe('retention', () => {
 });
 
 describe('a file lost from storage', () => {
-  it('makes the run a warning while its row is still there; a purge that raced the run does not', async () => {
+  it('warns and refuses full verification when a referenced original was already missing', async () => {
     const lost = await uniqueJpeg();
     const res = await upload(t, ibrahim, garage.id, lost);
     const fileId = (res.json() as { id: string }).id;
@@ -650,16 +650,167 @@ describe('a file lost from storage', () => {
         ).rows,
     );
     await files.blobs.delete(row?.storage_key as string);
+    const restic = REAL ? realRestic() : new FakeRestic();
+    const dir = path.join(scratch, 'lost');
+    const restored = await testFiles();
     try {
-      const run = await runSnapshot(depsFor(new FakeRestic(), path.join(scratch, 'lost')), {
+      const run = await runSnapshot(depsFor(restic, dir), {
         kind: 'manual',
       });
       expect(run).toMatchObject({ status: 'warning', error: 'files_missing' });
       expect(run.missing).toBeGreaterThanOrEqual(1);
+      const report = await runResticRestore({
+        ownerUrl: await emptyDatabase('lost_original'),
+        restic,
+        repo: repoAt(dir),
+        snapshot: String(run.snapshotId),
+        blobs: restored.blobs,
+        pgTools: pgt.tools,
+        tmpDir: restored.tmpDir,
+      });
+      expect(report.filesBad).toContain(row?.storage_key);
+      expect(restoreVerified(report)).toBe(false);
     } finally {
       await asOwner(db, (c) => c.query('DELETE FROM public.files WHERE id = $1', [fileId]));
+      await restored.cleanup();
     }
   });
+});
+
+function repoAt(dir: string) {
+  return {
+    location: path.join(dir, 'restic'),
+    env: { RESTIC_PASSWORD: PASSWORD },
+    description: dir,
+  };
+}
+
+it('selects the full snapshot ahead of a newer database-only recovery point', async () => {
+  const restic = REAL ? realRestic() : new FakeRestic();
+  const dir = path.join(scratch, 'latest-full');
+  const deps = depsFor(restic, dir);
+  const full = await runSnapshot(deps, { kind: 'manual' });
+  const partial = await runSnapshot(deps, { kind: 'pre_upgrade', databaseOnly: true });
+  const restored = await testFiles();
+  try {
+    const options = {
+      restic,
+      repo: repoAt(dir),
+      blobs: restored.blobs,
+      pgTools: pgt.tools,
+      tmpDir: restored.tmpDir,
+    };
+    const report = await runResticRestore({
+      ...options,
+      ownerUrl: await emptyDatabase('latest_full'),
+      snapshot: 'latest',
+    });
+    expect(report.source).toBe(full.snapshotId?.slice(0, 8));
+    expect(report.filesChecked).toBeGreaterThan(0);
+    expect(restoreVerified(report)).toBe(true);
+    const partialReport = await runResticRestore({
+      ...options,
+      ownerUrl: await emptyDatabase('explicit_partial'),
+      snapshot: String(partial.snapshotId),
+    });
+    expect(partialReport.databaseOnly).toBe(true);
+    expect(restoreVerified(partialReport)).toBe(false);
+  } finally {
+    await restored.cleanup();
+  }
+});
+
+it('rotates the restored database generation when Home Assistant runs migrate', async () => {
+  const { nativeSyncEpoch } = await import('../auth/native.js');
+  const { buildCli } = await import('../cli/index.js');
+  const before = await nativeSyncEpoch(db.pools.auth);
+  const dump = path.join(scratch, 'ha-restore.dump');
+  const ownerUrl = await emptyDatabase('ha_restore');
+  await pgt.tools.dump(db.urls.owner, dump);
+  await pgt.tools.restore(ownerUrl, dump);
+  const client = new pg.Client({ connectionString: ownerUrl });
+  await client.connect();
+  try {
+    expect(await nativeSyncEpoch(client)).toBe(before);
+    vi.stubEnv('KEPT_OWNER_DATABASE_URL', ownerUrl);
+    await buildCli().parseAsync(['migrate', '--after-restore'], { from: 'user' });
+    expect(await nativeSyncEpoch(client)).not.toBe(before);
+  } finally {
+    vi.unstubAllEnvs();
+    await client.end();
+  }
+});
+
+it('keeps warning and skips retention when a previously backed up original changes bytes', async () => {
+  const restic = REAL ? realRestic() : new FakeRestic();
+  const dir = path.join(scratch, 'changed-original');
+  const deps = depsFor(restic, dir);
+  const original = await uniqueJpeg();
+  const uploaded = await upload(t, ibrahim, garage.id, original);
+  expect(uploaded.statusCode).toBe(201);
+  const { id } = uploaded.json<{ id: string }>();
+  const key = originalKey(garage.id, id);
+  const disk = path.join(files.dir, 'blobs', key);
+  const changed = Buffer.from(original);
+  changed.writeUInt8(changed.readUInt8(0) ^ 1, 0);
+  const restored = await testFiles();
+  try {
+    expect((await runSnapshot(deps, { kind: 'manual' })).status).toBe('ok');
+    await writeFile(disk, changed);
+    for (let run = 0; run < 2; run++) {
+      expect(await runSnapshot(deps, { kind: 'manual' })).toMatchObject({
+        status: 'warning',
+        error: 'blob_checksum_mismatch',
+        detail: { retentionSkipped: true },
+      });
+    }
+    const report = await runResticRestore({
+      ownerUrl: await emptyDatabase('changed_original'),
+      restic,
+      repo: repoAt(dir),
+      snapshot: 'latest',
+      blobs: restored.blobs,
+      pgTools: pgt.tools,
+      tmpDir: restored.tmpDir,
+    });
+    expect(report.filesBad).toContain(key);
+    expect(restoreVerified(report)).toBe(false);
+    expect(await restored.blobs.exists(key)).toBe(false);
+
+    // Older manifests could record the changed bytes as the expected digest.
+    const manifestPath = path.join(files.dir, 'backup', 'db', 'manifest.json');
+    const raw = await readFile(manifestPath);
+    const manifest = parseManifest(raw);
+    expect(manifest.blobs.find((blob) => blob.key === key)?.sha256).toBe(sha256(original));
+    manifest.blobs = manifest.blobs.map((blob) =>
+      blob.key === key ? { ...blob, sha256: sha256(changed) } : blob,
+    );
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    try {
+      const older = await restic.backup(repoAt(dir), {
+        paths: ['backup', 'blobs'],
+        cwd: files.dir,
+        tags: ['kept', 'manual'],
+      });
+      const checked = await runResticRestore({
+        ownerUrl: await emptyDatabase('old_original_manifest'),
+        restic,
+        repo: repoAt(dir),
+        snapshot: older.snapshotId,
+        blobs: restored.blobs,
+        pgTools: pgt.tools,
+        tmpDir: restored.tmpDir,
+      });
+      expect(checked.filesBad).toContain(key);
+      expect(restoreVerified(checked)).toBe(false);
+      expect(await restored.blobs.exists(key)).toBe(false);
+    } finally {
+      await writeFile(manifestPath, raw);
+    }
+  } finally {
+    await writeFile(disk, original);
+    await restored.cleanup();
+  }
 });
 
 describe('a retried "Run now"', () => {

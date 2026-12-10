@@ -52,6 +52,30 @@ describe('SheepKeep for iPhone sign-in', () => {
     });
   }
 
+  it('checks the browser generation before accepting queued writes', async () => {
+    const headers = { origin, cookie: user.cookie };
+    const first = await test.app.inject({ url: '/api/v1/sync/snapshot', headers });
+    expect(first.statusCode, first.body).toBe(200);
+    const cursor = first.json<{ nextCursor: string }>().nextCursor;
+    const url = `/api/v1/sync/generation?${new URLSearchParams({ cursor })}`;
+    const generation = await test.app.inject({ url, headers });
+    expect(generation.statusCode).toBe(200);
+    const old = generation.json<{ epoch: string; cursorValid: boolean }>();
+    expect(old.cursorValid).toBe(true);
+    await resetNativeSyncEpoch(db.pools.auth);
+    const current = (await test.app.inject({ url, headers })).json<typeof old>();
+    expect(current).toMatchObject({ cursorValid: false });
+    expect(current.epoch).not.toBe(old.epoch);
+    const stale = await test.app.inject({
+      method: 'POST',
+      url: '/api/v1/sync/ops',
+      headers: { ...headers, 'x-kept-browser-epoch': old.epoch },
+      payload: { ops: [] },
+    });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(stale.json()).toMatchObject({ reason: 'restore_epoch_mismatch' });
+  });
+
   // catalogue: POST /native/connect
   it('rejects browser-only native login and requires explicit account linking', async () => {
     const browserOnly = await approveApple(

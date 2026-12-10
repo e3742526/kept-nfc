@@ -353,6 +353,15 @@ export function syncRoutes(state: MockState): MockRoute[] {
 
   return [
     route('GET', p.syncSnapshot, () => sessionGate(state) ?? snapshot()),
+    route(
+      'GET',
+      p.syncGeneration,
+      () =>
+        sessionGate(state) ?? {
+          epoch: '10000000-0000-4000-8000-000000000001',
+          cursorValid: true,
+        },
+    ),
 
     // The browser mock has no native sync context. Native adapter tests cover negotiation.
     route(

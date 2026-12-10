@@ -445,13 +445,14 @@ public final class Outbox {
         try sql("DELETE FROM captures WHERE context = ? AND id = ? AND completed = 1", [context, id.lowercased()])
     }
 
-    public func completions(context: String) throws -> [String: CompletionState] {
-        let rows = try query("SELECT id, state FROM completions WHERE context = ?", [context]) { row in
-            (try string(row, 0), try string(row, 1))
-        }
+    public func completions(context: String, ids: [String]) throws -> [String: CompletionState] {
         var result: [String: CompletionState] = [:]
-        for (id, raw) in rows {
-            if let state = CompletionState(rawValue: raw) { result[id] = state }
+        for id in Set(ids) {
+            let raw = try query(
+                "SELECT state FROM completions WHERE context = ? AND id = ?",
+                [context, id.lowercased()]
+            ) { try string($0, 0) }.first
+            if let raw, let state = CompletionState(rawValue: raw) { result[id] = state }
         }
         return result
     }
@@ -556,12 +557,12 @@ public final class Outbox {
     }
 
     /// Read the UI's queue status together and derive its counters from the decoded entries.
-    public func status(context: String) throws -> OutboxStatus {
+    public func status(context: String, completionIds: [String] = []) throws -> OutboxStatus {
         let entries = try pending(context: context)
         return OutboxStatus(
             pending: entries,
             stats: try stats(context: context, entries: entries),
-            completions: (try? completions(context: context)) ?? [:],
+            completions: try completions(context: context, ids: completionIds),
             held: (try? heldEntries(current: context)) ?? []
         )
     }

@@ -73,6 +73,7 @@ import {
   type InventoryCache,
   inventoryPath,
   inventorySearchTerm,
+  isOfflineAttachment,
   loadDetail,
   loadPlace,
   pendingForRecord,
@@ -404,9 +405,10 @@ export function RecordScreen({
       return;
     }
     let current = true;
+    const attachmentRequest = new AbortController();
     setCachedNotice(false);
     if (target.kind === 'thing') {
-      void loadDetail(connection, target.id, adapters)
+      void loadDetail(connection, target.id, adapters, attachmentRequest.signal)
         .then((next) => {
           if (!current) return;
           setUnavailable(false);
@@ -416,9 +418,11 @@ export function RecordScreen({
           onCache(next.thing.locationId, {
             id: next.thing.id,
             notes: next.thing.notes,
-            attachments: next.attachments.map(({ id, name, role }) =>
-              name === undefined ? { id, role } : { id, name, role },
-            ),
+            attachments: next.attachments
+              .filter(isOfflineAttachment)
+              .map(({ id, name, role }) =>
+                name === undefined ? { id, role } : { id, name, role },
+              ),
           });
         })
         .catch(failed);
@@ -461,6 +465,7 @@ export function RecordScreen({
     }
     return () => {
       current = false;
+      attachmentRequest.abort();
     };
   }, [
     adapters,
@@ -559,7 +564,7 @@ export function RecordScreen({
     place?.attachments.filter(
       (attachment) => !attachment.locationPhotoTakenAt && !isReferencePhoto(attachment),
     );
-  const attachments = remoteAttachments ?? card?.attachments ?? [];
+  const attachments = remoteAttachments ?? card?.attachments.filter(isOfflineAttachment) ?? [];
   const mediaGroups =
     target.kind === 'thing' ? (['other'] as const) : (['location', 'photo', 'other'] as const);
   const hasRecordMedia = attachments.some(

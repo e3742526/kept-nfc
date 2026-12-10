@@ -97,6 +97,7 @@ const UNSCOPED: Record<string, 'reference' | 'instance'> = {
  * location_id, but no runtime role reaches them, so the scope walks leave them out (targets());
  * the checks below hold them to no privilege at all. */
 const DEFINER_ONLY_TABLES: Record<string, string> = {
+  pending_blob_deletes: 'worker deletion queue, accessed only through the blob delete doors',
   ai_usage_windows: 'counters: only the kept.ai_* doors touch them (0040)',
   ai_cost_windows: 'counters: only the kept.ai_* doors touch them (0040)',
   ai_leases: 'counters: only the kept.ai_* doors touch them (0040)',
@@ -505,6 +506,10 @@ const FUNCTIONS: Record<string, { roles: string[]; definer: boolean }> = {
   'kept.set_import_target(uuid,uuid)': { roles: APP, definer: true },
   'kept.stale_import_runs(timestamp with time zone,integer)': { roles: SYS, definer: true },
   'kept.clear_import_run(uuid)': { roles: SYS, definer: true },
+  'kept.claim_stale_import(uuid,timestamp with time zone,boolean)': { roles: SYS, definer: true },
+  'kept.enqueue_blob_deletes(text,text[])': { roles: SYS, definer: true },
+  'kept.list_blob_deletes(text,text,integer)': { roles: SYS, definer: true },
+  'kept.take_blob_delete(text,text)': { roles: SYS, definer: true },
   // (0083) A running Kept import's carried history and adopted label codes: its
   // creator's, while they administer its location.
   'kept.import_history(uuid,jsonb)': { roles: APP, definer: true },
@@ -954,7 +959,7 @@ describe('catalogue', () => {
     }
   });
 
-  it('lists only the AI and token counters and the embeddings as definer-only', () => {
+  it('lists the expected definer-only tables', () => {
     expect(Object.keys(DEFINER_ONLY_TABLES).sort()).toEqual([
       'ai_breakers',
       'ai_cost_windows',
@@ -962,6 +967,7 @@ describe('catalogue', () => {
       'ai_provider_limits',
       'ai_usage_windows',
       'embedding_state',
+      'pending_blob_deletes',
       'thing_embeddings',
       'token_rate_windows',
       'visual_embeddings',

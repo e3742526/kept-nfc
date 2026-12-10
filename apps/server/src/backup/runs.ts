@@ -70,10 +70,9 @@ export function backupRunOf(r: BackupRunRow): BackupRun {
 /** The kinds that make a snapshot of the live data (a drill or verify only reads one). */
 export const SNAPSHOT_KINDS: readonly BackupRunKind[] = ['nightly', 'manual', 'pre_upgrade'];
 
-/** SQL: a run that left a good snapshot behind. A `warning` counts unless it is the size
- * check's, whose snapshot is suspect. */
-export const GOOD_RUN_SQL = `(status = 'ok' OR (status = 'warning'
-  AND error IS DISTINCT FROM 'backup_suspicious_size'))`;
+/** SQL: a complete snapshot. A readable-copy failure is separate from snapshot integrity. */
+export const GOOD_RUN_SQL = `(kind IN ('nightly', 'manual')
+  AND (status = 'ok' OR (status = 'warning' AND error = 'readable_incomplete')))`;
 
 /** A run holds the backup lock this long at most (the `backup` job's 4-hour expiry);
  * an older `running` row is a crashed run, not a running one. */

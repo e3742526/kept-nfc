@@ -31,8 +31,8 @@ password and deduplicated:
   `kept migrate` before it migrates; database only, no readable copy, no files).
 - **Retention:** 7 daily, 4 weekly, 6 monthly for nightly and manual each
   (`KEPT_BACKUP_KEEP_DAILY`, `_WEEKLY`, `_MONTHLY`; the alpha's `KEPT_BACKUP_KEEP` is read as the
-  daily count for one release); `pre_upgrade` keeps its last 3. A suspiciously small backup is
-  taken but prunes nothing that night.
+  daily count for one release); `pre_upgrade` keeps its last 3. A suspiciously small backup or a
+  backup with missing, unreadable or changed files skips retention.
 - **With S3 file storage** the files stay in the bucket. Keep an independent copy of the objects,
   preserving their keys, and test restoring that copy into an empty destination. Enable bucket
   versioning where the provider supports it. Kept checks S3 versioning on each backup run.
@@ -101,10 +101,10 @@ docker compose run --rm --no-deps --entrypoint kept kept admin backup --list
 
 `kept admin backup` prints `Backing up to …`, then
 `Snapshot <id>: <n> files, <bytes> bytes added (<n> new files).` and, on their own lines, files
-the database lists but the store lacks. It exits 1 on a warning: a suspiciously small backup
-(`backup_suspicious_size`), files restic couldn't read (`files_unreadable`), a file whose SHA-256
-doesn't match (`blob_checksum_mismatch`), or a location whose readable copy failed
-(`readable_incomplete`). If the size check fired and the shrink is real (a lot was deleted on
+the database lists but the store lacks. It exits 1 for a suspiciously small backup
+(`backup_suspicious_size`), missing or unreadable files (`files_missing` or `files_unreadable`),
+a file whose SHA-256 differs from its upload checksum (`blob_checksum_mismatch`), or a failed
+readable copy (`readable_incomplete`). If the size check fired and the shrink is real (a lot was deleted on
 purpose), accept the new size:
 
 ```sh
@@ -139,7 +139,8 @@ docker compose run --rm --no-deps --entrypoint kept kept admin backup unlock
 
 `kept admin restore <snapshot>` restores into the **empty** database `KEPT_OWNER_DATABASE_URL`
 names, and the file store `KEPT_STORAGE` names, then verifies every table's row count and data
-digest and every file's SHA-256. `<snapshot>` is an id from `--list` or `latest`. It never swaps
+digest, reconciles file references and checks the originals against their upload SHA-256.
+`<snapshot>` is an id from `--list` or `latest` for the newest full snapshot. It never swaps
 databases: it prints the superuser's commands. The full procedure (an empty database beside the
 live one, the restore, the swap, the check) is [restore-drill.md](restore-drill.md), "Restore for
 real"; the monthly drill (`kept admin backup drill --into <url>`) is in the same runbook.
@@ -152,10 +153,11 @@ this runbook). Don't force it; restore the newest `pre_upgrade` snapshot taken b
 1. `docker compose stop kept`; set `KEPT_IMAGE` in `.env` back to the release that took the
    snapshot (its tag is in `--list`'s version column).
 2. Find the snapshot: `kept admin backup --list` (as above), kind `pre_upgrade`.
-3. Restore it into an empty `kept_restored`, then swap, as in restore-drill.md, "Restore for
-   real", steps 2–4. A `pre_upgrade` snapshot holds the database only: the restore checks every
-   file the manifest lists is still in the live store, unchanged, rather than putting files back
-   (read from `apps/server/src/backup/restore.ts`, not yet run against a real upgrade).
+3. Restore it by ID into an empty `kept_restored` as in restore-drill.md, "Restore for real".
+   The CLI reports the database-only restore and exits with status 1. Before swapping, reconcile
+   every key in the restored `public.files` and `public.file_derivatives` with the live file
+   store. Compare each original's bytes against the `public.files.sha256` in `kept_restored`.
+   Use a full backup if you need SheepKeep to verify the file store for you.
 4. **Verify:** `/version` answers the older release; Admin → Status is clean.
 
 Anything written after the snapshot is lost. `KEPT_ALLOW_DOWNGRADE=1` (or

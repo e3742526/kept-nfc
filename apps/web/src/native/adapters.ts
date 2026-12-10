@@ -89,7 +89,10 @@ export type PlatformOutbox = {
   retarget(connection: Connection, id: string, payload: string): Promise<Capture>;
   complete(connection: Connection, id: string): Promise<void>;
   discard(connection: Connection, id: string): Promise<void>;
-  completions(connection: Connection): Promise<Record<string, CompletionState>>;
+  completions(
+    connection: Connection,
+    ids?: readonly string[],
+  ): Promise<Record<string, CompletionState>>;
   listHeld(connection: Connection): Promise<PendingCapture[]>;
   discardHeld(connection: Connection, heldContext: string, id: string): Promise<void>;
   stats(connection: Connection): Promise<StorageStats>;
@@ -553,8 +556,10 @@ export const capacitorAdapters: PlatformAdapters = {
     async discard(connection, id) {
       await callOutbox(connection, 'discard', { id });
     },
-    async completions(connection) {
-      const { data } = await callOutbox(connection, 'completions');
+    async completions(connection, ids) {
+      const { data } = await callOutbox(connection, 'completions', {
+        ids: JSON.stringify(ids ?? []),
+      });
       return data ? (JSON.parse(data) as Record<string, CompletionState>) : {};
     },
     async listHeld(connection) {

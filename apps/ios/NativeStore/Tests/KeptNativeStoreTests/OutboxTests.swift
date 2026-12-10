@@ -63,7 +63,8 @@ final class OutboxTests: XCTestCase {
         try store.complete(context: context, id: finished.id)
         try store.saveCache(context: context, contents: "é")
 
-        let status = try store.status(context: context)
+        XCTAssertTrue(try store.status(context: context).completions.isEmpty)
+        let status = try store.status(context: context, completionIds: [finished.id])
         XCTAssertEqual(status.pending.map(\.capture), [pending])
         XCTAssertEqual(status.stats, StorageStats(pendingCount: 1, pendingBytes: 6, cacheBytes: 2))
         XCTAssertEqual(status.completions, [finished.id: .synced])
@@ -302,10 +303,11 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(try outbox.pending(context: context).isEmpty)
 
         let reopened = try Outbox(root: root)
-        let states = try reopened.completions(context: context)
+        let ids = [synced.id, discarded.id]
+        let states = try reopened.completions(context: context, ids: ids)
         XCTAssertEqual(states[synced.id], .synced)
         XCTAssertEqual(states[discarded.id], .discarded)
-        XCTAssertTrue(try reopened.completions(context: "other|account|epoch").isEmpty)
+        XCTAssertTrue(try reopened.completions(context: "other|account|epoch", ids: ids).isEmpty)
     }
 
     func testFailedFinishLeavesCapturePendingAndRollsBackCompletion() throws {
@@ -319,7 +321,7 @@ final class OutboxTests: XCTestCase {
             """)
 
         XCTAssertThrowsError(try outbox.discard(context: context, id: saved.id))
-        XCTAssertTrue(try outbox.completions(context: context).isEmpty)
+        XCTAssertTrue(try outbox.completions(context: context, ids: [saved.id]).isEmpty)
         XCTAssertEqual(try outbox.pending(context: context).map(\.capture), [saved])
         XCTAssertEqual(try outbox.syncOps(context: context, capture: saved.id), ops)
     }
@@ -342,7 +344,7 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(try restarted.pending(context: context).isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: final.path))
         XCTAssertTrue(try restarted.syncOps(context: context, capture: saved.id).isEmpty)
-        XCTAssertEqual(try restarted.completions(context: context)[saved.id], .discarded)
+        XCTAssertEqual(try restarted.completions(context: context, ids: [saved.id])[saved.id], .discarded)
     }
 
     func testHeldDiscoveryRequiresSameOriginAndAccountWithOlderEpoch() throws {
@@ -381,7 +383,7 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: original.0), Data("%PDF-1".utf8))
         try outbox.discard(context: oldContext, id: held.id)
         XCTAssertTrue(try outbox.heldEntries(current: current).isEmpty)
-        XCTAssertEqual(try outbox.completions(context: oldContext)[held.id], .discarded)
+        XCTAssertEqual(try outbox.completions(context: oldContext, ids: [held.id])[held.id], .discarded)
     }
 
     func testStorageFullMappingDetectsDiskFullErrors() {

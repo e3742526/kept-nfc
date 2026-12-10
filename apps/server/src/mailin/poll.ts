@@ -38,6 +38,8 @@ import { MAX_MESSAGE_BYTES, type MailSession, type MailSource, MailSourceError }
 
 export const MAIL_IN_JOB = 'mail-in';
 export const MAX_PER_POLL = 20;
+const UID_WINDOW = 512;
+
 export { MAX_MESSAGE_BYTES } from './source.js';
 
 /** A mailbox polled more recently than this is left for the next run. */
@@ -317,7 +319,9 @@ async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promi
       });
       return out;
     }
-    const refs = (await session.list(m.last_uid)).slice(0, MAX_PER_POLL);
+    const lastScanned = Math.min(m.last_uid + UID_WINDOW, folder.uidNext - 1);
+    const listed = lastScanned > m.last_uid ? await session.list(m.last_uid + 1, lastScanned) : [];
+    const refs = listed.slice(0, MAX_PER_POLL);
     for (const ref of refs) {
       signal.throwIfAborted();
       out.read += 1;
@@ -366,7 +370,14 @@ async function pollMailbox(deps: MailInDeps, m: Due, signal: AbortSignal): Promi
       await checkpoint(deps, m, folder.uidValidity, ref.uid, { mail, outcome, purchaseId });
       if (purchaseId) out.receipts += 1;
     }
-    await setMailbox(deps, m.id, { error: null, polled: true });
+    // When the window is exhausted, advance beyond UID gaps left by expunged messages.
+    await setMailbox(deps, m.id, {
+      ...(listed.length <= MAX_PER_POLL && lastScanned > m.last_uid
+        ? { lastUid: lastScanned }
+        : {}),
+      error: null,
+      polled: true,
+    });
     return out;
   } catch (e) {
     signal.throwIfAborted();

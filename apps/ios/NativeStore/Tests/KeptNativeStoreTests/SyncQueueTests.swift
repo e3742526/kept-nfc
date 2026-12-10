@@ -174,7 +174,10 @@ final class SyncQueueTests: XCTestCase {
         try reopened.complete(context: context, id: done)
         try reopened.discard(context: context, id: kept)
         XCTAssertEqual(try reopened.syncOps(context: context), [])
-        XCTAssertEqual(try reopened.completions(context: context), [done: .synced, kept: .discarded])
+        XCTAssertEqual(
+            try reopened.completions(context: context, ids: [done, kept]),
+            [done: .synced, kept: .discarded]
+        )
     }
 
     func testSeqIsNeverReusedAfterOpsLeave() throws {

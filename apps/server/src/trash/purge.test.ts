@@ -260,5 +260,11 @@ describe('the purge job', () => {
     expect(logs.some((l) => l.level === 'error' && (l.obj as { key?: string }).key === stuck)).toBe(
       true,
     );
+    expect(await blobs.exists(stuck)).toBe(true);
+    expect(await runPurge({ pools: db.pools, log, blobs })).toMatchObject({
+      blobs: 1,
+      failedBlobs: [],
+    });
+    expect(await blobs.exists(stuck)).toBe(false);
   });
 });

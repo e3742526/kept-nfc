@@ -97,7 +97,7 @@ sudo chmod 700 /mnt/backup/kept
   read as the daily count for one release. Snapshots taken before an upgrade keep their last 3.
 - **A suspiciously small backup** (a dump under half the last good one's size, or far fewer
   things, places or files) is still taken, but nothing old is removed that night and admins are
-  alerted, so a bad night can never push the good snapshots out.
+  alerted. A backup with missing, unreadable or changed files also skips retention.
 
 ## Watching it
 
@@ -121,8 +121,9 @@ the last restore drill, and the disks. Admins are alerted by mail and push when:
 restic backs up files on disk, not objects in a bucket. With `KEPT_STORAGE=s3`, the snapshot holds
 the database, the manifest and the readable copy, and **the bucket keeps the files safe itself**:
 turn on **bucket versioning** (and, if your provider has it, replication to another region). Kept
-checks versioning on every run and alerts while it is off. The weekly check and the restore drill
-compare every file's hash in the manifest with the bucket.
+checks versioning on every run and alerts while it is off. Full backups read the original objects
+to compare their bytes with the upload checksums. A restore drill checks a sample of the objects.
+Use `--all-files` to check every object during a drill.
 
 ## The alpha's backups
 

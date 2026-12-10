@@ -9,7 +9,7 @@ import { z } from 'zod';
 //   and `init` print one object per line;
 // - a fatal error is one `exit_error` line on stderr, which plain-text warnings can precede, so
 //   stderr is read line by line and lines that aren't JSON are kept as log text only;
-// - `prune` prints text, not JSON: Kept runs `forget --prune`, whose stdout stays one document.
+// - `prune` can print progress separately. Run it after reading the forget result.
 // An unknown message type is ignored; a known one that doesn't parse fails the command.
 
 const count = z.number().nonnegative().optional().default(0);

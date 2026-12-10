@@ -116,6 +116,7 @@ import { rememberUpcTagOffer, UpcTagDialog } from './upc-tag-offer';
 type ChosenFile = SelectedOriginal & { key: string; previewUrl?: string };
 type FileRole = SelectedOriginal['role'] | ((file: PhotoInput) => SelectedOriginal['role']);
 const LOCATION_PHOTO_LIMIT = 3;
+const NO_PENDING: readonly PendingCapture[] = [];
 
 /** Files take PDFs and images alike: each file's type says which it is. */
 const roleOfFile = (file: PhotoInput): SelectedOriginal['role'] =>
@@ -151,8 +152,8 @@ export function CaptureForm({
   initialNfcDraft,
   blankTag,
   suggested,
-  pending = [],
-  completions = {},
+  pending = NO_PENDING,
+  completions: suppliedCompletions,
   syncing = false,
   online = true,
   aiPreferences,
@@ -281,6 +282,34 @@ export function CaptureForm({
     action: 'queue' | 'print';
     target: QueueTarget;
   }>();
+  const [loadedCompletions, setLoadedCompletions] = useState<Record<string, CompletionState>>({});
+  const completions = suppliedCompletions ?? loadedCompletions;
+  useEffect(() => {
+    if (suppliedCompletions) return;
+    const ids = new Set(batchEntryIds);
+    if (lastSavedItem) ids.add(lastSavedItem.id);
+    if (labelOutput) ids.add(labelOutput.target.recordId);
+    for (const entry of pending) ids.delete(entry.capture.id);
+    if (ids.size === 0) return;
+    let current = true;
+    void adapters.outbox
+      .completions(connection, [...ids])
+      .then((states) => {
+        if (current) setLoadedCompletions(states);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [
+    adapters,
+    batchEntryIds,
+    connection,
+    labelOutput,
+    lastSavedItem,
+    pending,
+    suppliedCompletions,
+  ]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const customRecord = {

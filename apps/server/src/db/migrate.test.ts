@@ -401,6 +401,10 @@ const KEPT_FUNCTION_EXECUTE: Record<string, string[]> = {
   'kept.stale_extraction_claims(integer)': SYSTEM_ONLY,
   'kept.stale_import_runs(timestamp with time zone,integer)': SYSTEM_ONLY,
   'kept.clear_import_run(uuid)': SYSTEM_ONLY,
+  'kept.claim_stale_import(uuid,timestamp with time zone,boolean)': SYSTEM_ONLY,
+  'kept.enqueue_blob_deletes(text,text[])': SYSTEM_ONLY,
+  'kept.list_blob_deletes(text,text,integer)': SYSTEM_ONLY,
+  'kept.take_blob_delete(text,text)': SYSTEM_ONLY,
   'kept.end_portability_runs_in(uuid,uuid)': OWNER_ONLY,
   // Migration 0164 (#358): leaving a location drops the person's folds in its place tree.
   'kept.drop_place_folds_in(uuid,uuid)': OWNER_ONLY,

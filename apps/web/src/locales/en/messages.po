@@ -29542,6 +29542,10 @@ msgstr "SheepKeep"
 msgid "SheepKeep (background)"
 msgstr "SheepKeep (background)"
 
+#: src/components/sync-status.tsx
+msgid "SheepKeep was restored or replaced. This change is saved on this device for review."
+msgstr "SheepKeep was restored or replaced. This change is saved on this device for review."
+
 #: src/components/ops/status-tiles.tsx
 msgid "SheepKeep {v} is available"
 msgstr "SheepKeep {v} is available"

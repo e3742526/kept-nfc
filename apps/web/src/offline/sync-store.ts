@@ -54,6 +54,7 @@ export interface SyncStore extends OfflineStore {
    * and the notices stay.
    */
   resetSnapshot(): Promise<void>;
+  holdQueueForRestore(epoch: string): Promise<void>;
   /** Frees the thumbnail cache (the first thing to go when the phone is full). */
   freeThumbs(): Promise<void>;
 }

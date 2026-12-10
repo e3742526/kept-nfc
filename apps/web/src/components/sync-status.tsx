@@ -30,7 +30,12 @@ import { formatLocale, usePrefs } from '@/lib/prefs';
 import { asOfTime } from '@/offline/as-of';
 import { useOffline, useSyncStatus } from '@/offline/provider';
 import { LOCAL_REQUEST_TOO_LARGE } from '@/offline/send-queue';
-import { hasRecoverableChange, LOCAL_SYNC_FAILED, type SyncNotice } from '@/offline/store';
+import {
+  hasRecoverableChange,
+  LOCAL_SYNC_FAILED,
+  RESTORE_EPOCH_MISMATCH,
+  type SyncNotice,
+} from '@/offline/store';
 
 /** Notices spelled out one by one; more than this and the rest are counted. */
 const SHOWN_NOTICES = 3;
@@ -142,7 +147,9 @@ function ChangeNotice({
   const by = n?.by.displayName;
   const recoverable = hasRecoverableChange(notice.result?.reason);
   const text =
-    notice.result?.reason === LOCAL_REQUEST_TOO_LARGE ? (
+    notice.result?.reason === RESTORE_EPOCH_MISMATCH ? (
+      t`SheepKeep was restored or replaced. This change is saved on this device for review.`
+    ) : notice.result?.reason === LOCAL_REQUEST_TOO_LARGE ? (
       t`This change exceeds the server’s sync limit. A copy is saved on this device.`
     ) : !n ? (
       notice.kind === 'needs_review' ? (

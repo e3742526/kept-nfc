@@ -121,9 +121,17 @@ describe('ResticCli', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  it('forgets with the policy, grouped as asked, pruning in the same command (prune alone prints text)', async () => {
+  it('reads the retention JSON and prunes separately when snapshots were removed', async () => {
     const log = path.join(dir, 'forget.log');
-    const bin = await script('forget.sh', `echo "$@" > ${log}\necho '[]'`);
+    const id = 'f'.repeat(64);
+    const snapshot = { id, time: '2026-12-10T12:00:00Z', hostname: 'kept' };
+    const bin = await script(
+      'forget.sh',
+      `echo "$@" >> "${log}"
+      if [ "$2" = "prune" ]; then echo 'prune progress'
+      else echo '${JSON.stringify([{ remove: [snapshot] }])}'
+      fi`,
+    );
     await new ResticCli({ bin }).forget(repo, {
       tags: ['kept', 'nightly'],
       keep: { daily: 7, weekly: 4, monthly: 6 },
@@ -132,7 +140,7 @@ describe('ResticCli', () => {
     });
     const { readFile } = await import('node:fs/promises');
     expect((await readFile(log, 'utf8')).trim()).toBe(
-      '--json forget --host kept --group-by host --tag kept,nightly --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune',
+      '--json forget --host kept --group-by host --tag kept,nightly --keep-daily 7 --keep-weekly 4 --keep-monthly 6\n--json prune',
     );
   });
 });

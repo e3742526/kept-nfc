@@ -24,8 +24,8 @@ export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 export interface MailSession {
   folder(): FolderState;
-  /** The messages with a UID above `afterUid`, oldest first. */
-  list(afterUid: number): Promise<MessageRef[]>;
+  /** Messages in an inclusive, bounded UID range, oldest first. */
+  list(firstUid: number, lastUid: number): Promise<MessageRef[]>;
   /** The message's raw RFC 5322 source, or null when it has gone. */
   source(uid: number, maxBytes: number): Promise<Buffer | null>;
   close(): Promise<void>;
@@ -148,15 +148,14 @@ export function imapSource(resolve?: Resolve): MailSource {
     }
     return {
       folder: () => state,
-      list: async (afterUid) => {
+      list: async (firstUid, lastUid) => {
         const out: MessageRef[] = [];
-        // `N:*` always names the newest message, even one below N: keep only those above.
         for await (const m of client.fetch(
-          `${afterUid + 1}:*`,
+          `${firstUid}:${lastUid}`,
           { uid: true, size: true },
           { uid: true },
         )) {
-          if (m.uid > afterUid) out.push({ uid: m.uid, size: m.size ?? 0 });
+          if (m.uid >= firstUid && m.uid <= lastUid) out.push({ uid: m.uid, size: m.size ?? 0 });
         }
         return out.sort((a, b) => a.uid - b.uid);
       },

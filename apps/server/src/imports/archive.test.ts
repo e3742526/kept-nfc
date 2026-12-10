@@ -527,6 +527,45 @@ describe('cancelling an archive run', () => {
 });
 
 describe('prune-imports', () => {
+  it('commits expiration before deleting an archive and retries a storage failure', async () => {
+    const id = await uploadArchive(t, ibrahim, homeZip);
+    ok(await inspect(ibrahim, id));
+    const chosen = ok(await target(ibrahim, id, { locationId: home.id })) as unknown as RunView;
+    ok(
+      await call(t, `/api/v1/imports/${id}/choices`, {
+        as: ibrahim,
+        body: { choices },
+        headers: { 'if-match': String(chosen.rowVersion) },
+      }),
+    );
+    ok(await call(t, `/api/v1/imports/${id}/dry-run`, { as: ibrahim, body: {} }));
+    const key = importArchiveKey(id);
+    const deleteBlob = files.blobs.delete.bind(files.blobs);
+    let startStatus: number | undefined;
+    const flaky = {
+      ...files,
+      blobs: {
+        ...files.blobs,
+        delete: async (candidate: string) => {
+          if (candidate !== key) return deleteBlob(candidate);
+          const start = await call(t, `/api/v1/imports/${id}/run`, { as: ibrahim, body: {} });
+          startStatus = start.statusCode;
+          throw new Error('temporary storage failure');
+        },
+      } as typeof files.blobs,
+    };
+    const before = new Date(Date.now() + 60_000);
+    const first = await pruneImports({ pools: db.pools, files: flaky, log, before });
+    expect(startStatus).toBe(409);
+    expect(first.failedBlobs).toContain(key);
+    expect(await files.blobs.exists(key)).toBe(true);
+    expect(await runOf(ibrahim, id)).toMatchObject({ status: 'cancelled', archiveReadyAt: null });
+    const next = await pruneImports({ pools: db.pools, files, log, before });
+    expect(next.archives).toBeGreaterThanOrEqual(1);
+    expect(next.failedBlobs).toEqual([]);
+    expect(await files.blobs.exists(key)).toBe(false);
+  });
+
   it('removes an abandoned draft’s archive and clears it, and leaves a running run alone', async () => {
     const abandoned = await uploadArchive(t, ibrahim, homeZip);
     const running = await uploadArchive(t, ibrahim, homeZip);

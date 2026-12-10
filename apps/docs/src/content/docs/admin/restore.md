@@ -43,8 +43,9 @@ refuses a database that has anything in it, so it can't be pointed at the live o
    checks `pg_restore` matches the server's major version and the extensions exist, restores in
    one transaction, then compares **every table's row count and data digest** with the manifest:
    any table whose data differs, even with the same number of rows, fails the restore. Files go
-   back into the store `KEPT_STORAGE` names, each one's SHA-256 checked. It ends by printing the
-   swap.
+   back into the store `KEPT_STORAGE` names. Kept checks every referenced file and compares
+   originals with their upload checksums in the restored database. It prints the swap commands
+   after full verification. Use `latest` for the newest full backup.
 
 4. **Swap**, with Kept stopped, as the superuser:
 

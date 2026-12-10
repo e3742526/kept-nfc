@@ -1089,7 +1089,10 @@ final class KeptBridge: CAPPlugin, CAPBridgedPlugin {
                     guard let id = call.getString("id") else { throw KeptNativeError.invalidRequest }
                     try store.discard(context: context, id: id)
                 case "completions":
-                    let states = try store.completions(context: context)
+                    let ids = try JSONDecoder().decode(
+                        [String].self, from: Data((call.getString("ids") ?? "[]").utf8)
+                    )
+                    let states = try store.completions(context: context, ids: ids)
                     let raw = states.mapValues { $0.rawValue }
                     return ["data": String(decoding: try JSONEncoder().encode(raw), as: UTF8.self)]
                 case "heldList":

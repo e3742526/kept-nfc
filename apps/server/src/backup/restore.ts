@@ -18,6 +18,7 @@ import {
   hashFile,
   ownedTables,
   parseManifest,
+  referencedBlobs,
 } from './manifest.js';
 import type { PgTools } from './pg-tools.js';
 import type { Restic, ResticRepo } from './restic/restic.js';
@@ -60,11 +61,17 @@ export type RestoreReport = {
   filesChecked: number;
   /** Keys whose bytes are not there or don't match. */
   filesBad: string[];
+  databaseOnly: boolean;
 };
 
 /** Whether everything checked out. */
 export function restoreVerified(r: RestoreReport): boolean {
-  return r.mismatches.length === 0 && r.digestMismatches.length === 0 && r.filesBad.length === 0;
+  return (
+    !r.databaseOnly &&
+    r.mismatches.length === 0 &&
+    r.digestMismatches.length === 0 &&
+    r.filesBad.length === 0
+  );
 }
 
 export class RestoreError extends Error {
@@ -196,7 +203,16 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
     }
 
     // The files.
-    const filesBad: string[] = [];
+    const databaseOnly = manifest.kind === 'pre_upgrade' && manifest.blobs.length === 0;
+    const expected = await referencedBlobs(client);
+    const entries = new Map(manifest.blobs.map((blob) => [blob.key, blob]));
+    const filesBad = new Set(manifest.missing);
+    for (const { key, sha256 } of expected) {
+      const entry = entries.get(key);
+      if (!entry || (sha256 && entry.sha256 !== sha256)) filesBad.add(key);
+    }
+    const matches = (actual: { bytes: number; sha256: string }, blob: BlobEntry) =>
+      actual.sha256 === blob.sha256 && actual.bytes === blob.bytes;
     let filesPut = 0;
     let filesChecked = 0;
     const blobs = o.files.blobs;
@@ -204,9 +220,9 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
       filesChecked += 1;
       try {
         const there = await hashBlob(blobs, blob.key);
-        if (there.sha256 !== blob.sha256) filesBad.push(blob.key);
+        if (!matches(there, blob)) filesBad.add(blob.key);
       } catch {
-        filesBad.push(blob.key);
+        filesBad.add(blob.key);
       }
     };
     if (o.files.mode === 'put') {
@@ -221,6 +237,7 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
         await (blobs as { ensureBucket: () => Promise<void> }).ensureBucket();
       }
       for (const blob of manifest.blobs) {
+        if (filesBad.has(blob.key)) continue;
         if (!o.fileSource) {
           // S3 storage (D144): the files stayed in the bucket; each must be there, unchanged.
           await checkInStore(blob);
@@ -231,7 +248,7 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
         try {
           if (await blobs.exists(blob.key)) {
             const there = await blobToFile(blobs, blob.key, tmp);
-            if (there.sha256 !== blob.sha256) {
+            if (!matches(there, blob)) {
               throw new RestoreError(
                 `the file store already holds ${blob.key} with other content; restore into an empty file store`,
               );
@@ -240,8 +257,8 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
           }
           await o.fileSource(blob.key, tmp);
           const copy = await hashFile(tmp);
-          if (copy.sha256 !== blob.sha256 || copy.bytes !== blob.bytes) {
-            filesBad.push(blob.key);
+          if (!matches(copy, blob)) {
+            filesBad.add(blob.key);
             continue;
           }
           await blobs.put(blob.key, tmp, {
@@ -251,14 +268,15 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
           filesPut += 1;
         } catch (err) {
           if (err instanceof RestoreError) throw err;
-          filesBad.push(blob.key);
+          filesBad.add(blob.key);
         } finally {
           await rm(tmp, { force: true });
         }
       }
-      print(`Files: ${manifest.blobs.length} checked, ${filesPut} put back.`);
+      print(`Files: ${filesChecked} checked, ${filesPut} put back.`);
     } else {
       for (const blob of sampleOf(manifest.blobs, o.files.sample)) {
+        if (filesBad.has(blob.key)) continue;
         if (!o.fileSource) {
           await checkInStore(blob);
           continue;
@@ -268,18 +286,18 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
         try {
           await o.fileSource(blob.key, tmp);
           const copy = await hashFile(tmp);
-          if (copy.sha256 !== blob.sha256) filesBad.push(blob.key);
+          if (!matches(copy, blob)) filesBad.add(blob.key);
         } catch {
-          filesBad.push(blob.key);
+          filesBad.add(blob.key);
         } finally {
           await rm(tmp, { force: true });
         }
       }
       print(`Files: ${filesChecked} of ${manifest.blobs.length} checked against their SHA-256.`);
     }
-    if (filesBad.length > 0) {
+    if (filesBad.size > 0) {
       print(
-        `${filesBad.length} file(s) missing or not matching: ${filesBad.slice(0, 10).join(', ')}`,
+        `${filesBad.size} file(s) missing or not matching: ${[...filesBad].slice(0, 10).join(', ')}`,
       );
     }
     if (manifest.missing.length > 0) {
@@ -309,6 +327,8 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
           backup_at: manifest.createdAt,
           rows: rowsTotal,
           files: manifest.blobs.length,
+          files_bad: filesBad.size,
+          database_only: databaseOnly,
           mismatches: mismatches.length + digestsDiffer.length,
         },
       });
@@ -327,7 +347,8 @@ async function restoreCore(o: CoreOptions): Promise<RestoreReport> {
       files: manifest.blobs.length,
       filesPut,
       filesChecked,
-      filesBad,
+      filesBad: [...filesBad].sort(),
+      databaseOnly,
     };
   } finally {
     await client.end();
@@ -352,7 +373,7 @@ export type ResticRestoreDeps = {
   checkFiles?: number | 'all';
 };
 
-/** The snapshot's full id; `latest` is the newest one Kept made. */
+/** The snapshot's full id; `latest` selects the newest full backup. */
 export async function resolveSnapshot(
   restic: Restic,
   repo: ResticRepo,
@@ -360,8 +381,10 @@ export async function resolveSnapshot(
 ): Promise<string> {
   const snaps = await restic.snapshots(repo, { tags: ['kept'] });
   if (snapshot === 'latest') {
-    const newest = snaps[0];
-    if (!newest) throw new RestoreError(`no snapshots in ${repo.description}`);
+    const newest = snaps.find(
+      (snap) => snap.tags.includes('nightly') || snap.tags.includes('manual'),
+    );
+    if (!newest) throw new RestoreError(`no full backup snapshots in ${repo.description}`);
     return newest.id;
   }
   if (!/^[0-9a-f]{8,64}$/.test(snapshot)) {

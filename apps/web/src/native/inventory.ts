@@ -36,6 +36,9 @@ export type RecordDetail = {
   attachments: Pick<AttachmentView, 'id' | 'name' | 'role'>[];
 };
 
+export const isOfflineAttachment = ({ role }: RecordDetail['attachments'][number]) =>
+  role !== 'receipt' && role !== 'invoice';
+
 export type InventoryCache = {
   asOf: string;
   truncated: boolean;
@@ -184,10 +187,12 @@ export function localInventorySearch(
       const words = [
         ...termsOf(thing, index.codes.get(codesKey(thing))),
         ...searchTerms(detail?.notes),
-        ...(detail?.attachments.flatMap((attachment) => [
-          ...searchTerms(attachment.name),
-          ...searchTerms(attachment.name?.replace(/[-_.]+/g, ' ')),
-        ]) ?? []),
+        ...(detail?.attachments
+          .filter(isOfflineAttachment)
+          .flatMap((attachment) => [
+            ...searchTerms(attachment.name),
+            ...searchTerms(attachment.name?.replace(/[-_.]+/g, ' ')),
+          ]) ?? []),
       ];
       terms = { detail, text: ` ${words.join(' ')}` };
       index.terms.set(thing, terms);
@@ -277,7 +282,10 @@ export async function readInventory(
   adapters: PlatformAdapters = capacitorAdapters,
 ): Promise<InventoryCache | undefined> {
   const raw = await adapters.outbox.cached(connection);
-  return raw ? (JSON.parse(raw) as InventoryCache) : undefined;
+  if (!raw) return undefined;
+  const cache = JSON.parse(raw) as InventoryCache | null;
+  if (!cache) return undefined;
+  return { ...cache, details: survivingDetails(cache.details, cache.things) };
 }
 
 export async function readInventoryRefresh(connection: Connection, adapters: PlatformAdapters) {
@@ -300,7 +308,16 @@ export function survivingDetails(
   things: readonly SnapThing[],
 ): InventoryCache['details'] {
   const ids = thingsById(things);
-  return Object.fromEntries(Object.entries(details ?? {}).filter(([id]) => ids.has(id)));
+  return Object.fromEntries(
+    Object.entries(details ?? {})
+      .filter(([id]) => ids.has(id))
+      .map(([id, detail]) => [
+        id,
+        detail.attachments.every(isOfflineAttachment)
+          ? detail
+          : { ...detail, attachments: detail.attachments.filter(isOfflineAttachment) },
+      ]),
+  );
 }
 
 export function sameRecordDetail(previous: RecordDetail | undefined, detail: RecordDetail) {
@@ -440,19 +457,36 @@ export async function loadDetail(
   connection: Connection,
   id: string,
   adapters: PlatformAdapters = capacitorAdapters,
+  signal?: AbortSignal,
 ): Promise<{
   thing: ThingView;
   attachments: AttachmentView[];
   locationPhotos: AttachmentView[];
 }> {
-  const [thing, page] = await Promise.all([
+  const [thing, media] = await Promise.all([
     adapters.transport.request<ThingView>(connection, inventoryPaths.thing(id)),
-    adapters.transport.request<Page<AttachmentView> & { locationPhotos?: AttachmentView[] }>(
-      connection,
-      `${inventoryPaths.thingAttachments(id)}${qs({ limit: 100, includeLocationPhotos: true })}`,
-    ),
+    (async () => {
+      const requestPage = (cursor?: string) =>
+        adapters.transport.request<Page<AttachmentView> & { locationPhotos?: AttachmentView[] }>(
+          connection,
+          `${inventoryPaths.thingAttachments(id)}${qs({ limit: 100, cursor, includeLocationPhotos: cursor ? undefined : true })}`,
+        );
+      const first = await requestPage();
+      const attachments = new Map(first.items.map((item) => [item.id, item]));
+      const seen = new Set<string>();
+      let cursor = first.next_cursor;
+      while (cursor) {
+        signal?.throwIfAborted();
+        if (seen.has(cursor)) throw new Error('Attachment pagination did not advance');
+        seen.add(cursor);
+        const page = await requestPage(cursor);
+        for (const item of page.items) attachments.set(item.id, item);
+        cursor = page.next_cursor;
+      }
+      return { attachments: [...attachments.values()], locationPhotos: first.locationPhotos ?? [] };
+    })(),
   ]);
-  return { thing, attachments: page.items, locationPhotos: page.locationPhotos ?? [] };
+  return { thing, ...media };
 }
 
 export function loadPlace(

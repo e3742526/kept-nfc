@@ -101,17 +101,17 @@ export function requireNativeContext(req: FastifyRequest): z.infer<typeof Native
 
 /** Check native context before dispatch. Stock inventory routes keep their usual auth and RLS. */
 export async function nativeContextHook(req: FastifyRequest): Promise<void> {
-  if (
-    req.headers['x-kept-native-account'] === undefined &&
-    req.headers['x-kept-native-epoch'] === undefined
-  )
-    return;
-  const { epoch } = requireNativeContext(req);
+  const browserEpoch = req.headers['x-kept-browser-epoch'];
+  const hasNative =
+    req.headers['x-kept-native-account'] !== undefined ||
+    req.headers['x-kept-native-epoch'] !== undefined;
+  if (!hasNative && browserEpoch === undefined) return;
+  const epoch = hasNative ? requireNativeContext(req).epoch : browserEpoch;
   if ((await nativeSyncEpoch(req.server.pools.auth)) !== epoch) {
     throw new AppError(
       'conflict',
       409,
-      'This SheepKeep was restored or replaced. Review the pending captures before syncing.',
+      'This SheepKeep was restored or replaced. Review the pending changes before syncing.',
       { reason: 'restore_epoch_mismatch' },
     );
   }

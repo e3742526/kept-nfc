@@ -13,6 +13,7 @@ import {
   resetPassword,
   transferOwnership,
 } from '../admin/cli.js';
+import { resetNativeSyncEpoch } from '../auth/native.js';
 import { ExportError } from '../backup/export.js';
 import { BackupError } from '../backup/nightly.js';
 import { PgToolError } from '../backup/pg-tools.js';
@@ -115,6 +116,7 @@ export function buildCli(): Command {
   program
     .command('migrate')
     .description('Run pending database migrations under an advisory lock')
+    .option('--after-restore', 'rotate the device sync generation after restoring a database dump')
     .option(
       '--skip-snapshot',
       'migrate without the pre-upgrade snapshot (as KEPT_UPGRADE_SNAPSHOT=off)',
@@ -123,20 +125,35 @@ export function buildCli(): Command {
       '--allow-downgrade',
       'migrate a database more than one release ahead of this image (as KEPT_ALLOW_DOWNGRADE=1; audited)',
     )
-    .action(async (opts: { skipSnapshot?: boolean; allowDowngrade?: boolean }) => {
-      // The owner login; the keys only when given (the pre-upgrade snapshot opens the saved
-      // backup credentials with them).
-      const { ownerUrl } = loadMigrateEnv();
-      const raw = process.env;
-      const skip = skipUpgradeSnapshot(opts.skipSnapshot, raw);
-      const outcome = await runMigrations(ownerUrl, {
-        release: { version: KEPT_VERSION, revision: raw.KEPT_REVISION ?? null },
-        allowDowngrade: opts.allowDowngrade === true || raw.KEPT_ALLOW_DOWNGRADE === '1',
-        snapshot: skip ? null : await migratePreUpgradeSnapshot(raw),
-        log: (line) => process.stderr.write(`${line}\n`),
-      });
-      if (outcome.snapshot === 'taken') console.log('Pre-upgrade snapshot taken.');
-    });
+    .action(
+      async (opts: {
+        skipSnapshot?: boolean;
+        allowDowngrade?: boolean;
+        afterRestore?: boolean;
+      }) => {
+        // The owner login; the keys only when given (the pre-upgrade snapshot opens the saved
+        // backup credentials with them).
+        const { ownerUrl } = loadMigrateEnv();
+        const raw = process.env;
+        const skip = opts.afterRestore || skipUpgradeSnapshot(opts.skipSnapshot, raw);
+        const outcome = await runMigrations(ownerUrl, {
+          release: { version: KEPT_VERSION, revision: raw.KEPT_REVISION ?? null },
+          allowDowngrade: opts.allowDowngrade === true || raw.KEPT_ALLOW_DOWNGRADE === '1',
+          snapshot: skip ? null : await migratePreUpgradeSnapshot(raw),
+          log: (line) => process.stderr.write(`${line}\n`),
+        });
+        if (outcome.snapshot === 'taken') console.log('Pre-upgrade snapshot taken.');
+        if (opts.afterRestore) {
+          const client = new pg.Client({ connectionString: ownerUrl });
+          await client.connect();
+          try {
+            await resetNativeSyncEpoch(client);
+          } finally {
+            await client.end();
+          }
+        }
+      },
+    );
 
   program
     .command('init')
@@ -396,7 +413,10 @@ export function buildCli(): Command {
 
   admin
     .command('restore')
-    .argument('<snapshot>', 'a snapshot id (kept admin backup --list) or `latest`')
+    .argument(
+      '<snapshot>',
+      'a snapshot id (kept admin backup --list) or `latest` for the newest full backup',
+    )
     .option('--legacy', 'the argument is a pre-restic backup id or run directory (one release)')
     .description(
       'Restore a backup into the EMPTY database KEPT_OWNER_DATABASE_URL names, then verify it',

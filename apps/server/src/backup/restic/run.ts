@@ -267,7 +267,6 @@ export class ResticCli implements Restic {
       // A forget with no policy would remove nothing at best; Kept never means "remove all".
       throw new ResticError('failed', 'restic forget: no retention policy given');
     }
-    if (o.prune) args.push('--prune');
     const out = await this.run(repo, 'forget', args, o.prune ? this.longMs : this.quickMs);
     const groups = parsed(() => documentOf(out.stdout || '[]', ForgetGroups, 'forget'));
     const kept: string[] = [];
@@ -276,6 +275,8 @@ export class ResticCli implements Restic {
       for (const s of g.keep ?? []) kept.push(s.id);
       for (const s of g.remove ?? []) removed.push(s.id);
     }
+    // Prune writes progress independently of the forget command's JSON document.
+    if (o.prune && removed.length > 0) await this.run(repo, 'prune', ['prune'], this.longMs);
     return { kept, removed };
   }
 

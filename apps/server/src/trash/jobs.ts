@@ -1,6 +1,7 @@
 import { FLOOR_PLAN_FILE, SYNC_LIMITS } from '@kept/shared';
 import type pg from 'pg';
 import { withSystem } from '../db/scope.js';
+import { drainBlobDeletes, enqueueBlobDeletes } from '../files/pending-deletes.js';
 import { defineJob, type JobDefinition } from '../jobs/boss.js';
 import { JOB_POLICIES } from '../jobs/policies.js';
 import type { SystemJobDeps } from '../jobs/system.js';
@@ -25,10 +26,8 @@ import type { BlobStore } from '../storage/blob-store.js';
 //    keys: files no attachment holds. One attached once and let go (the files of what step 1
 //    purged) goes after a day; one never attached may be a phone's upload whose op is still
 //    queued (a held-back queue, D148, D210), so it waits out the sync op window first.
-// The blobs of steps 2, 2b and 3 are deleted from the BlobStore after their transaction commits, so
-// a rolled-back purge never loses a blob a row still names. A blob that won't delete is logged
-// and fails the job once the rest is done (it shows in the failed-jobs view); its row is already
-// gone, so a retry can't find the key again, which is why the error names it.
+// Record the blobs of steps 2, 2b and 3 in the same transaction as their metadata removal.
+// Drain those records after commit, and keep failures for the next attempt.
 //
 // Without file storage (a worker started with none configured) steps 2, 2b and 3 are skipped
 // outright and logged: running them would delete the rows and orphan their blobs for good.
@@ -60,22 +59,6 @@ type PurgeDeps = Pick<SystemJobDeps, 'pools' | 'log'> & { blobs: BlobStore | nul
 
 async function once<T>(pools: PurgeDeps['pools'], fn: (c: pg.PoolClient) => Promise<T>) {
   return withSystem(pools.system, (_tx, client) => fn(client));
-}
-
-async function deleteBlobs(deps: PurgeDeps, keys: readonly string[], failed: string[]) {
-  const blobs = deps.blobs;
-  if (!blobs) return 0;
-  let deleted = 0;
-  for (const key of keys) {
-    try {
-      await blobs.delete(key);
-      deleted += 1;
-    } catch (err) {
-      failed.push(key);
-      deps.log.error({ err, key }, 'purge: a blob could not be deleted');
-    }
-  }
-  return deleted;
 }
 
 /** One run of the purge. Exported for the tests and `kept admin`. */
@@ -128,11 +111,14 @@ export async function runPurge(deps: PurgeDeps): Promise<PurgeReport> {
         'SELECT location_id, storage_keys FROM kept.purge_deleted_locations($1)',
         [LOCATION_BATCH],
       );
+      await enqueueBlobDeletes(
+        c,
+        'purge',
+        rows.flatMap((r) => r.storage_keys ?? []),
+      );
       return rows;
     });
     report.locations += purged.length;
-    const keys = purged.flatMap((r) => r.storage_keys ?? []);
-    report.blobs += await deleteBlobs(deps, keys, report.failedBlobs);
     if (purged.length < LOCATION_BATCH) break;
   }
 
@@ -142,11 +128,14 @@ export async function runPurge(deps: PurgeDeps): Promise<PurgeReport> {
         'SELECT user_id, storage_keys FROM kept.purge_deleted_accounts($1)',
         [ACCOUNT_BATCH],
       );
+      await enqueueBlobDeletes(
+        c,
+        'purge',
+        rows.flatMap((r) => r.storage_keys ?? []),
+      );
       return rows;
     });
     report.accounts += purged.length;
-    const keys = purged.flatMap((r) => r.storage_keys ?? []);
-    report.blobs += await deleteBlobs(deps, keys, report.failedBlobs);
     if (purged.length < ACCOUNT_BATCH) break;
   }
 
@@ -157,11 +146,18 @@ export async function runPurge(deps: PurgeDeps): Promise<PurgeReport> {
                 now() - make_interval(days => $2::int), $1)`,
         [FILE_BATCH, SYNC_LIMITS.clientIdPastDays],
       );
-      return rows.map((r) => r.storage_key);
+      await enqueueBlobDeletes(
+        c,
+        'purge',
+        rows.map((r) => r.storage_key),
+      );
+      return rows.length;
     });
-    report.blobs += await deleteBlobs(deps, keys, report.failedBlobs);
-    if (keys.length === 0) break;
+    if (keys === 0) break;
   }
+  const result = await drainBlobDeletes(deps.pools.system, 'purge', deps.blobs, deps.log);
+  report.blobs = result.deleted;
+  report.failedBlobs = result.failed;
   return report;
 }
 

@@ -44,6 +44,7 @@ class FakeFolder {
   failWith: MailErrorCode | null = null;
   disconnectAt: number | null = null;
   signIns: MailboxConfig[] = [];
+  windows: Array<[number, number]> = [];
   add(raw: Buffer): number {
     const uid = this.next++;
     this.messages.set(uid, raw);
@@ -54,10 +55,12 @@ class FakeFolder {
     if (this.failWith) throw new MailSourceError(this.failWith, 'fake');
     const session: MailSession = {
       folder: () => ({ uidValidity: this.uidValidity, uidNext: this.next }),
-      list: async (after) =>
-        [...this.messages.entries()]
-          .filter(([uid]) => uid > after)
-          .map(([uid, raw]) => ({ uid, size: raw.length })),
+      list: async (first, last) => {
+        this.windows.push([first, last]);
+        return [...this.messages.entries()]
+          .filter(([uid]) => uid >= first && uid <= last)
+          .map(([uid, raw]) => ({ uid, size: raw.length }));
+      },
       source: async (uid) => {
         if (uid === this.disconnectAt) throw new MailSourceError('failed', 'disconnected');
         return this.messages.get(uid) ?? null;
@@ -373,6 +376,22 @@ describe('the mail-in job', () => {
     ]);
     const [again] = await run();
     expect(again).toMatchObject({ read: 0 });
+  });
+
+  it('checkpoints a bounded range of sparse UIDs and eventually reads the next message', async () => {
+    ok(await connect(bruce));
+    await run();
+    const start = box.next;
+    box.windows = [];
+    box.next = start + 800;
+    const uid = box.add(eml({ subject: 'After an expunge' }));
+    expect((await run())[0]).toMatchObject({ read: 0 });
+    const firstEnd = start + 511;
+    expect(box.windows).toEqual([[start, firstEnd]]);
+    expect(await mailboxRow()).toMatchObject({ last_uid: String(firstEnd) });
+    expect((await run())[0]).toMatchObject({ read: 1 });
+    expect(box.windows.at(-1)).toEqual([firstEnd + 1, uid]);
+    expect(await mailboxRow()).toMatchObject({ last_uid: String(uid) });
   });
 
   it('retries the interrupted UID and later receipts after an IMAP disconnect', async () => {

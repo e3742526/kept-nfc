@@ -21,8 +21,8 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_EDGE = 1_024
 MODEL_VERSIONS = {
     "open-clip-torch": "3.2.0",
-    "torch": "2.8.0",
-    "torchvision": "0.23.0",
+    "torch": "2.14.1",
+    "torchvision": "0.29.1",
     "pillow": "13.0.0",
 }
 METADATA = {"generation": GENERATION, "dimensions": DIMENSIONS}

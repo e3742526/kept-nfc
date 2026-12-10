@@ -224,6 +224,25 @@ export async function syncRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
   const key = deps.syncKey ?? randomBytes(32);
 
   app.get(
+    '/api/v1/sync/generation',
+    {
+      schema: {
+        querystring: SnapshotQuery.pick({ cursor: true }),
+        response: { 200: z.object({ epoch: Uuid, cursorValid: z.boolean() }) },
+      },
+    },
+    (req) =>
+      scopedRead(pools, req, async () => {
+        const epoch = await nativeSyncEpoch(pools.auth);
+        const cursor = req.query.cursor;
+        return {
+          epoch,
+          cursorValid: Boolean(cursor && verifyCursor(snapshotCursorKey(key, epoch), cursor)),
+        };
+      }),
+  );
+
+  app.get(
     '/api/v1/sync/snapshot',
     {
       compress: { threshold: 1024 },

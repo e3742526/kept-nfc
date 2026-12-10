@@ -87,6 +87,12 @@ export async function restoreCommand(
       await opened.dispose();
     }
   }
+  if (report.databaseOnly) {
+    print(
+      'Database-only snapshot restored. Recover and verify its files separately before switching.',
+    );
+    return 1;
+  }
   if (!restoreVerified(report)) {
     print('The restore is NOT verified: do not switch Kept to this database.');
     return 1;

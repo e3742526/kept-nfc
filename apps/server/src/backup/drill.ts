@@ -49,7 +49,7 @@ export async function runDrill(deps: DrillDeps): Promise<DrillResult> {
   try {
     const { rows: good } = await live.query<{ snapshot_id: string }>(
       `SELECT snapshot_id FROM public.backup_runs
-        WHERE kind IN ('nightly', 'manual') AND ${GOOD_RUN_SQL} AND snapshot_id IS NOT NULL
+        WHERE ${GOOD_RUN_SQL} AND snapshot_id IS NOT NULL
         ORDER BY finished_at DESC LIMIT 1`,
     );
     const snapshot = good[0]?.snapshot_id;

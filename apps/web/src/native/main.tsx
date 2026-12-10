@@ -62,7 +62,6 @@ import { NativePlatformProvider, usePlatform } from './adapters';
 import { AssistOffer } from './assist-offer';
 import { ScreenHeader } from './back-button';
 import {
-  type CompletionState,
   type Connection,
   nativeErrorCode,
   type PhotoInput,
@@ -105,7 +104,6 @@ import {
   discardCapture,
   discardHeldCapture,
   draftFields,
-  getCompletions,
   getOutboxStats,
   heldCaptureExport,
   isAuthRefusal,
@@ -891,7 +889,6 @@ export function Inventory({
   // Hiding Personal takes it out of lists and search only: a screen opened for something in it
   // (a scanned label, a link) still reads the whole cache.
   const cacheForLocation = (id?: string) => (id && id === hiddenPersonalId ? allInventory : cache);
-  const [completions, setCompletions] = useState<Record<string, CompletionState>>({});
   const [held, setHeld] = useState<PendingCapture[]>([]);
   const [stats, setStats] = useState<StorageStats>();
   const [lastAdded, setLastAdded] = useState<Destination>();
@@ -1047,22 +1044,18 @@ export function Inventory({
   }, []);
 
   const refreshPendingState = useCallback(async () => {
-    const [queue, outboxStats, done, heldEntries] = adapters.outbox.status
+    const [queue, outboxStats, heldEntries] = adapters.outbox.status
       ? await adapters.outbox
           .status(connection)
-          .then(
-            ({ pending, stats, completions, held }) => [pending, stats, completions, held] as const,
-          )
+          .then(({ pending, stats, held }) => [pending, stats, held] as const)
       : await Promise.all([
           adapters.outbox.list(connection),
           getOutboxStats(connection, adapters),
-          getCompletions(connection, adapters).catch(() => ({}) as Record<string, CompletionState>),
           listHeldCaptures(connection, adapters).catch(() => [] as PendingCapture[]),
         ]);
     if (!mounted.current) return;
     setPending(queue);
     setStats(outboxStats);
-    setCompletions(done);
     setHeld(heldEntries);
   }, [adapters, connection]);
 
@@ -2412,7 +2405,6 @@ export function Inventory({
           blankTag={screen.blankTag}
           suggested={suggestedDestination}
           pending={pending}
-          completions={completions}
           syncing={working}
           online={online}
           aiPreferences={captureAI}

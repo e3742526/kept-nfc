@@ -8,9 +8,11 @@ import {
   type InventoryCache,
   inventoryPath,
   inventorySearchTerm,
+  loadDetail,
   loadInventory,
   localInventorySearch,
   pendingForRecord,
+  survivingDetails,
 } from './inventory';
 
 const connection: Connection = {
@@ -41,6 +43,40 @@ describe('inventory search phrases', () => {
 });
 
 describe('inventory snapshot, path, and offline search', () => {
+  it('removes financial attachments from previously cached details', () => {
+    const detail = {
+      id: 'box',
+      notes: null,
+      attachments: [
+        { id: 'paper', name: 'Manual', role: 'document' as const },
+        { id: 'receipt', name: 'Receipt', role: 'receipt' as const },
+        { id: 'invoice', name: 'Invoice', role: 'invoice' as const },
+      ],
+    };
+    const things = [{ id: 'box' }] as InventoryCache['things'];
+    expect(survivingDetails({ box: detail }, things).box?.attachments).toEqual([
+      detail.attachments[0],
+    ]);
+  });
+
+  it('loads a document beyond the first 100 photos', async () => {
+    const photos = Array.from({ length: 100 }, (_, id) => ({ id: String(id), role: 'photo' }));
+    const manual = { id: 'manual', role: 'document' };
+    const request = vi.fn(async (_connection: Connection, url: string) => {
+      if (!url.includes('/attachments')) return { id: 'item' };
+      return url.includes('cursor=more')
+        ? { items: [manual], next_cursor: null }
+        : { items: photos, next_cursor: 'more' };
+    });
+    const transport = {
+      ...capacitorAdapters.transport,
+      request: request as PlatformAdapters['transport']['request'],
+    };
+    const detail = await loadDetail(connection, 'item', { ...capacitorAdapters, transport });
+    expect(detail.attachments).toHaveLength(101);
+    expect(detail.attachments.at(-1)).toEqual(manual);
+  });
+
   it('builds readable location paths and searches names, notes, codes, and attachments', () => {
     const cache: InventoryCache = {
       asOf: '2026-11-22T20:00:00Z',

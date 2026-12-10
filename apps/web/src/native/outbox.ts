@@ -422,7 +422,7 @@ async function queueAndSend(
 }
 
 async function waitForPlace(connection: Connection, adapters: PlatformAdapters, id: string) {
-  const completions = await getCompletions(connection, adapters);
+  const completions = await getCompletions(connection, adapters, [id]);
   if (completions[id] === 'synced') return;
   if (completions[id] === 'discarded') throw new ReplayError('parent_dropped');
   if ((await adapters.outbox.list(connection)).some(({ capture }) => capture.id === id)) {
@@ -1101,8 +1101,9 @@ export async function discardCapture(
 export function getCompletions(
   connection: Connection,
   adapters: PlatformAdapters = capacitorAdapters,
+  ids?: readonly string[],
 ): Promise<Record<string, import('./bridge').CompletionState>> {
-  return adapters.outbox.completions(connection);
+  return adapters.outbox.completions(connection, ids);
 }
 
 export function listHeldCaptures(

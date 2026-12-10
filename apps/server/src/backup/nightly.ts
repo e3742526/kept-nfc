@@ -63,7 +63,7 @@ import { sizeCheck, watchedRows } from './size-check.js';
 //      archives, which no row of `files` references), run from KEPT_DATA_DIR with relative paths
 //      so the snapshot's paths never change (R1). Tags: `kept`, the kind, `v<version>`;
 //   8. with local storage, `restic ls` of the new snapshot's /blobs against the manifest: a key
-//      it lacks is `missing` (a purge that raced the run);
+//      it lacks is `missing`, including a purge that raced the run;
 //   9. retention: nightly and manual runs each keep 7 daily, 4 weekly, 6 monthly of their own
 //      series, `pre_upgrade` its last 3; grouped by host only (the version tag would otherwise
 //      make each release a group of its own and escape retention), then pruned. Skipped when
@@ -409,7 +409,7 @@ async function snapshotOnce(
   const dumpFile = path.join(dbDir, 'db.dump');
   const filesInSnapshot = deps.storage === 'local' && !opts.databaseOnly;
 
-  // The previous manifest's blob entries: a key is never reused, so its hash still holds.
+  // Derivatives have no upload checksum. Reuse their manifest entry only while the key exists.
   const known = new Map<string, BlobEntry>();
   try {
     for (const b of parseManifest(await readFile(manifestFile)).blobs) known.set(b.key, b);
@@ -476,7 +476,7 @@ async function snapshotOnce(
   if (!opts.databaseOnly) {
     for (const { key, sha256 } of snap.referenced) {
       const previous = known.get(key);
-      if (previous) {
+      if (!sha256 && previous && (await deps.blobs.exists(key))) {
         entries.push(previous);
         continue;
       }
@@ -486,7 +486,7 @@ async function snapshotOnce(
           corrupt += 1;
           deps.log?.error({ backup: id, key }, "backup: a file's bytes don't match its checksum");
         }
-        entries.push({ key, bytes: got.bytes, sha256: got.sha256 });
+        entries.push({ key, bytes: got.bytes, sha256: sha256 ?? got.sha256 });
       } catch (err) {
         if (!(err instanceof BlobNotFoundError) && (err as Error).name !== 'BlobNotFoundError') {
           throw err;
@@ -569,7 +569,7 @@ async function snapshotOnce(
     }
 
     // 9: retention, unless this run is suspect.
-    if (sized.ok) {
+    if (sized.ok && corrupt === 0 && missing.size === 0 && unreadable === 0) {
       const result = await deps.restic.forget(repo, {
         tags: ['kept', opts.kind],
         keep:
@@ -599,17 +599,6 @@ async function snapshotOnce(
       ? await deps.bucketVersioning().catch(() => null)
       : null;
 
-  // A missing file is a purge that raced the run when its row is gone now too; one whose row is
-  // still there lost its blob, and no backup holds it (review finding, 2026-10-14).
-  let lost = 0;
-  if (missing.size > 0) {
-    const { rows } = await client.query<{ n: number }>(
-      'SELECT count(*)::int AS n FROM public.files WHERE storage_key = ANY ($1::text[])',
-      [[...missing]],
-    );
-    lost = rows[0]?.n ?? 0;
-  }
-
   let status: Figures['status'] = 'ok';
   let error: string | null = null;
   const readableFailed = readable?.failed.length ?? 0;
@@ -622,12 +611,12 @@ async function snapshotOnce(
   } else if (corrupt > 0) {
     status = 'warning';
     error = 'blob_checksum_mismatch';
+  } else if (missing.size > 0) {
+    status = 'warning';
+    error = 'files_missing';
   } else if (readableFailed > 0) {
     status = 'warning';
     error = 'readable_incomplete';
-  } else if (lost > 0) {
-    status = 'warning';
-    error = 'files_missing';
   }
   return {
     snapshotId: summary.snapshotId,
@@ -648,6 +637,7 @@ async function snapshotOnce(
       tables: Object.keys(snap.tables).length,
       ...(stats ? { snapshots: stats.snapshots, repositoryBytes: stats.totalBytes } : {}),
       forgotten: removed,
+      ...(corrupt || missing.size || unreadable ? { retentionSkipped: true } : {}),
       ...(sized.ok ? {} : { shrank: sized.reasons, retentionSkipped: true }),
       ...(unreadable > 0 ? { unreadable } : {}),
       ...(corrupt > 0 ? { corrupt } : {}),

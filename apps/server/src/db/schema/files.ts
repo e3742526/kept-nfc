@@ -269,3 +269,13 @@ export const attachments = pgTable(
     unique('attachments_location_id_uq').on(t.locationId, t.id),
   ],
 );
+const blobDeleteKind = textEnum('kind', ['purge', 'import']);
+// Physical deletion is retried after the transaction removing the last reference commits.
+export const pendingBlobDeletes = pgTable(
+  'pending_blob_deletes',
+  {
+    storageKey: text('storage_key').primaryKey(),
+    kind: blobDeleteKind.col().notNull(),
+  },
+  () => [blobDeleteKind.check('pending_blob_deletes')],
+);

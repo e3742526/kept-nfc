@@ -10,13 +10,12 @@
  */
 import {
   IMPORT_STALE_MINUTES,
-  isErrorCode,
   type SnapshotPage,
   type SyncOpsRequest,
   type SyncOpsResponse,
 } from '@kept/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ApiError, api, ifMatch, request, written } from '../client';
+import { ApiError, api, ifMatch, request, toApiError, written } from '../client';
 import { qs } from '../inventory/paths';
 import { nextCursor } from '../inventory/queries';
 import type { FileView } from '../inventory/types';
@@ -154,31 +153,24 @@ export const captureKeys = {
 };
 const k = captureKeys;
 
-/** The error an upload that isn't JSON-in answers with (the client's own shape). */
-async function uploadError(res: Response): Promise<ApiError> {
-  let body: { error?: unknown; code?: unknown; hint?: unknown } = {};
-  try {
-    body = await res.json();
-  } catch {
-    // Not JSON: the status says enough.
-  }
-  const code = typeof body.code === 'string' && isErrorCode(body.code) ? body.code : 'internal';
-  return new ApiError(
-    res.status,
-    code,
-    typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
-    typeof body.hint === 'string' ? { hint: body.hint } : {},
-  );
-}
-
 // ----- fetchers --------------------------------------------------------------------------------
 
 export const captureApi = {
   // sync
   snapshot: (params: SnapshotParams = {}, signal?: AbortSignal) =>
     api.get<SnapshotPage>(p.syncSnapshot + qs(params), signal),
-  syncOps: (body: SyncOpsRequest, signal?: AbortSignal) =>
-    request<SyncOpsResponse>(p.syncOps, { method: 'POST', body, signal }),
+  syncGeneration: (cursor: string | null, signal?: AbortSignal) =>
+    api.get<{ epoch: string; cursorValid: boolean }>(
+      p.syncGeneration + qs({ cursor: cursor ?? undefined }),
+      signal,
+    ),
+  syncOps: (body: SyncOpsRequest, signal?: AbortSignal, epoch?: string) =>
+    request<SyncOpsResponse>(p.syncOps, {
+      method: 'POST',
+      body,
+      signal,
+      ...(epoch ? { headers: { 'x-kept-browser-epoch': epoch } } : {}),
+    }),
 
   // capture
   capture: (body: CreateCaptureBody, idempotencyKey: string) =>
@@ -195,13 +187,18 @@ export const captureApi = {
     jpeg: Blob,
     sha256: string,
     signal?: AbortSignal,
+    epoch?: string,
   ): Promise<FileView> => {
     let res: Response;
     try {
       res = await fetch(p.fileDisplay(fileId), {
         method: 'PUT',
         credentials: 'include',
-        headers: { 'content-type': 'image/jpeg', 'x-kept-sha256': sha256 },
+        headers: {
+          'content-type': 'image/jpeg',
+          'x-kept-sha256': sha256,
+          ...(epoch ? { 'x-kept-browser-epoch': epoch } : {}),
+        },
         body: jpeg,
         signal,
       });
@@ -209,7 +206,7 @@ export const captureApi = {
       signal?.throwIfAborted();
       throw new ApiError(0, 'offline', 'Needs a connection');
     }
-    if (!res.ok) throw await uploadError(res);
+    if (!res.ok) throw await toApiError(res);
     return (await res.json()) as FileView;
   },
 

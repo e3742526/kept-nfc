@@ -50,13 +50,15 @@ import { type UploadHttp, uploadEntryFiles, uploadHttp } from './uploader';
 
 export type SyncHttp = UploadHttp & {
   snapshot: SnapshotFetch;
-  syncOps: (body: SyncOpsRequest, signal?: AbortSignal) => Promise<SyncOpsResponse>;
+  syncOps: (body: SyncOpsRequest, signal?: AbortSignal, epoch?: string) => Promise<SyncOpsResponse>;
+  generation?: typeof captureApi.syncGeneration;
 };
 
 export const defaultHttp: SyncHttp = {
   ...uploadHttp,
   snapshot: captureApi.snapshot,
   syncOps: captureApi.syncOps,
+  generation: captureApi.syncGeneration,
 };
 
 export type SyncPhase = 'idle' | 'uploading' | 'sending' | 'pulling';
@@ -282,15 +284,16 @@ export class SyncEngine {
     }
     let problem: SyncProblem | null = null;
     try {
+      const epoch = await this.checkGeneration(signal);
       if (this.blockedAt !== null && this.now() - this.blockedAt >= this.blockedRetry())
         await this.unblock();
       await this.upgradeQueue();
       signal.throwIfAborted();
       this.set({ phase: 'uploading' });
-      await this.uploadAll(signal);
+      await this.uploadAll(signal, epoch);
       signal.throwIfAborted();
       this.set({ phase: 'sending' });
-      problem = await this.sendAll(signal);
+      problem = await this.sendAll(signal, epoch);
       signal.throwIfAborted();
       this.set({ phase: 'pulling' });
       const pullStart = this.now();
@@ -330,13 +333,28 @@ export class SyncEngine {
     }
   }
 
-  private async uploadAll(signal: AbortSignal) {
+  private async checkGeneration(signal: AbortSignal): Promise<string | undefined> {
+    if (!this.http.generation) return undefined;
+    const saved = await this.store.meta('syncEpoch');
+    const cursor = await this.store.cursor();
+    const { epoch, cursorValid } = await this.http.generation(saved ? null : cursor, signal);
+    signal.throwIfAborted();
+    // A signed cursor is the proof for a queue made before the browser stored generations.
+    if (saved ? saved !== epoch : !cursorValid) {
+      await this.store.holdQueueForRestore(epoch);
+    } else if (saved !== epoch) {
+      await this.store.setMeta('syncEpoch', epoch);
+    }
+    return epoch;
+  }
+
+  private async uploadAll(signal: AbortSignal, epoch?: string) {
     const needs = await this.store.unuploadedSeqs();
     if (needs.size === 0) return;
     for (const e of await this.store.pending()) {
       if (!needs.has(e.seq)) continue;
       signal.throwIfAborted();
-      const outcome = await uploadEntryFiles(this.store, e, this.http, signal);
+      const outcome = await uploadEntryFiles(this.store, e, this.http, signal, epoch);
       signal.throwIfAborted();
       // The server refused the file itself: the op can't apply. Visible, never silent (D35).
       if (outcome === 'refused') await this.store.settle(localDrop(e, 'invalid'));
@@ -344,20 +362,24 @@ export class SyncEngine {
   }
 
   /** Sends ready ops in order (send-queue.ts). Answers the blocking problem, if any. */
-  private sendAll(signal: AbortSignal): Promise<SyncProblem | null> {
-    return sendQueue(this.store, (body) => this.http.syncOps(body, signal), {
-      signal,
-      clientVersion: this.opts.clientVersion ?? KEPT_VERSION,
-      blockedCode: () => this.blockedCode,
-      onBlocked: (code) => {
-        this.blockedAt = this.now();
-        this.blockedCode = code;
+  private sendAll(signal: AbortSignal, epoch?: string): Promise<SyncProblem | null> {
+    return sendQueue(
+      this.store,
+      (body) => (epoch ? this.http.syncOps(body, signal, epoch) : this.http.syncOps(body, signal)),
+      {
+        signal,
+        clientVersion: this.opts.clientVersion ?? KEPT_VERSION,
+        blockedCode: () => this.blockedCode,
+        onBlocked: (code) => {
+          this.blockedAt = this.now();
+          this.blockedCode = code;
+        },
+        onAnswered: () => {
+          this.blockedAt = null;
+          this.blockedCode = null;
+        },
       },
-      onAnswered: () => {
-        this.blockedAt = null;
-        this.blockedCode = null;
-      },
-    });
+    );
   }
 
   /**

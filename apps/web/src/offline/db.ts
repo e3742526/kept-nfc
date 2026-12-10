@@ -143,6 +143,7 @@ export type MetaKey =
   | 'printPending'
   /** When a sync run last finished without error (ms since the epoch). */
   | 'lastSyncAt'
+  | 'syncEpoch'
   /** A 401 cleared the cache and locked the queue until someone signs in (D210). */
   | 'lockedAt'
   /**

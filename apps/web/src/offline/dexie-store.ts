@@ -35,7 +35,7 @@ import {
 } from './db';
 import { indexWord, matchesAll, queryWords } from './local-search';
 import { isQuotaError, StorageFullError } from './persist';
-import { toItem } from './send-queue';
+import { localDrop, toItem } from './send-queue';
 import {
   applyOptimistic,
   type CodeHit,
@@ -53,6 +53,7 @@ import {
   type QueueEntry,
   type QueueResult,
   type QueueState,
+  RESTORE_EPOCH_MISMATCH,
   reissuedHit,
   type SharedInto,
   type SyncNotice,
@@ -468,6 +469,21 @@ export class DexieStore implements SyncStore {
     await db.transaction('rw', [...tables, db.meta], async () => {
       for (const t of tables) await t.clear();
       await db.meta.bulkDelete([...SNAPSHOT_META_KEYS]);
+    });
+  }
+
+  async holdQueueForRestore(epoch: string) {
+    const db = this.db;
+    const tables = SNAPSHOT_TABLES.map((name) => db.table(name));
+    await db.transaction('rw', [...tables, db.meta, db.queue, db.notices, db.blobs], async () => {
+      await this.resetSnapshot();
+      const entries = (await this.entries()).filter(
+        (entry) => UNANSWERED.has(entry.state) || entry.result?.reason === LOCAL_SYNC_FAILED,
+      );
+      // An earlier network failure may already have shown a Retry button. Replace that notice.
+      await db.notices.filter((notice) => notice.result?.reason === LOCAL_SYNC_FAILED).delete();
+      for (const entry of entries) await this.settle(localDrop(entry, RESTORE_EPOCH_MISMATCH));
+      await this.setMeta('syncEpoch', epoch);
     });
   }
 

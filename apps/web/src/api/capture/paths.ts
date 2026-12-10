@@ -16,6 +16,7 @@ const seg = (value: string) => encodeURIComponent(value);
 export const capturePaths = {
   // ----- sync ----------------
   syncSnapshot: `${V1}/sync/snapshot`,
+  syncGeneration: `${V1}/sync/generation`,
   syncOps: `${V1}/sync/ops`,
   nativeCaptureCapabilities: `${V1}/native/capture-capabilities`,
   nativePhotoProposals: `${V1}/native/photo-proposals`,
@@ -122,6 +123,7 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 /** The methods the web app uses on each path (the contract check). */
 export const CAPTURE_METHODS: Record<keyof typeof capturePaths, readonly Method[]> = {
   syncSnapshot: ['GET'],
+  syncGeneration: ['GET'],
   syncOps: ['POST'],
   nativeCaptureCapabilities: ['GET'],
   nativePhotoProposals: ['POST'],
