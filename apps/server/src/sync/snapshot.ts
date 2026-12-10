@@ -66,6 +66,8 @@ export type SnapshotOptions = {
   tagsHash?: string | undefined;
   /** Live things per person; a test lowers it. */
   thingCap?: number;
+  /** The client can replace its cached thing set when the cap changes. */
+  reconcileThings?: boolean;
 };
 
 export type SnapshotResult = {
@@ -204,15 +206,16 @@ async function visibleTags(client: pg.ClientBase): Promise<{ hash: string; items
 /** A new pass: its horizon, the watermark of each location it reads, and the truncation cut. */
 async function startPass(
   client: pg.ClientBase,
-  w: Watermarks,
+  state: CursorState,
   visible: readonly string[],
   cap: number,
+  reconcileThings: boolean,
 ): Promise<Pass> {
   const { rows } = await client.query<{ x: string }>(
     'SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS x',
   );
   const l: Watermarks = {};
-  for (const id of visible) l[id] = w[id] ?? FROM_START;
+  for (const id of visible) l[id] = state.w[id] ?? FROM_START;
   const pass: Pass = { x: rows[0]?.x as string, l, a: null };
   // Past the cap, the most recently seen are kept. Counted under the person's policies.
   const count = await client.query<{ n: number }>(
@@ -227,6 +230,12 @@ async function startPass(
     const row = cut.rows[0];
     if (row) pass.c = [row.seen, row.id];
   }
+  const nextCut = pass.c ?? null;
+  const lastCut = state.c;
+  const sameCut =
+    nextCut === lastCut ||
+    Boolean(nextCut && lastCut && nextCut[0] === lastCut[0] && nextCut[1] === lastCut[1]);
+  if (reconcileThings && Object.keys(state.w).length > 0 && !sameCut) pass.r = true;
   return pass;
 }
 
@@ -667,11 +676,18 @@ function* remaining(pass: Pass, visible: ReadonlySet<string>) {
   const order = (g: [string, string[]]) => `${g[0].padStart(20, '0')}:${g[1][0]}`;
   groups.sort((x, y) => (order(x) < order(y) ? -1 : order(x) > order(y) ? 1 : 0));
   const a = pass.a;
-  const aSince = a ? pass.l[a.l] : undefined;
   const first = a ? SNAPSHOT_TABLES.indexOf(a.t) : 0;
   for (let i = first; i < SNAPSHOT_TABLES.length; i++) {
     const table = SNAPSHOT_TABLES[i] as SnapshotTable;
-    for (const [since, locations] of groups) {
+    const rebuild = pass.r && table === 'things';
+    const tableGroups = rebuild
+      ? Object.keys(pass.l)
+          .filter((id) => visible.has(id))
+          .sort()
+          .map((id): [string, string[]] => [FROM_START, [id]])
+      : groups;
+    const aSince = a ? (rebuild ? FROM_START : pass.l[a.l]) : undefined;
+    for (const [since, locations] of tableGroups) {
       let after: Mark | null = null;
       if (a && aSince !== undefined && i === first) {
         const pad = (x: string) => x.padStart(20, '0');
@@ -707,7 +723,13 @@ export async function snapshotPage(
   const tags = await visibleTags(client);
   const pass =
     state.p ??
-    (await startPass(client, state.w, visibleIds, opts.thingCap ?? SYNC_LIMITS.snapshotThings));
+    (await startPass(
+      client,
+      state,
+      visibleIds,
+      opts.thingCap ?? SYNC_LIMITS.snapshotThings,
+      opts.reconcileThings ?? false,
+    ));
 
   const known = new Set([...Object.keys(state.w), ...Object.keys(pass.l)]);
   const revokedLocationIds = [...known].filter((id) => !visible.has(id)).sort();
@@ -752,7 +774,8 @@ export async function snapshotPage(
     removed: out.removed,
     revokedLocationIds,
     complete: false,
-    ...(pass.c ? { truncated: true } : {}),
+    ...(pass.c || pass.r ? { truncated: true } : {}),
+    ...(pass.r && !pass.a ? { resetThings: true } : {}),
   };
 
   if (stoppedAt) {
@@ -762,5 +785,9 @@ export async function snapshotPage(
   const w: Watermarks = {};
   for (const id of Object.keys(pass.l)) if (visible.has(id)) w[id] = pass.x;
   page.complete = visibleIds.every((id) => id in pass.l);
-  return { page, next: { v: 1, w, p: null } };
+  if (page.complete && !pass.c) delete page.truncated;
+  return {
+    page,
+    next: { v: 1, w, p: null, ...(opts.reconcileThings ? { c: pass.c ?? null } : {}) },
+  };
 }

@@ -30,6 +30,7 @@ export async function pullSnapshot(
     const typesHash = (await store.meta('typesHash')) as string | undefined;
     const tagsHash = (await store.meta('tagsHash')) as string | undefined;
     const params = {
+      reconcileThings: 1 as const,
       ...(cursor ? { cursor } : {}),
       ...(typesHash ? { typesHash } : {}),
       ...(tagsHash ? { tagsHash } : {}),

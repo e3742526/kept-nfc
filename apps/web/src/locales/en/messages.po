@@ -351,6 +351,11 @@ msgstr "{0, plural, one {# not here} other {# not here}}"
 msgid "{0, plural, one {# of them} other {# of them}}"
 msgstr "{0, plural, one {# of them} other {# of them}}"
 
+#. placeholder {0}: s.legacyCodes
+#: src/components/import/archive-run.tsx
+msgid "{0, plural, one {# old Homebox label opens its thing here now.} other {# old Homebox labels open their things here now.}}"
+msgstr "{0, plural, one {# old Homebox label opens its thing here now.} other {# old Homebox labels open their things here now.}}"
+
 #. placeholder {0}: o.others
 #: src/offline/provider.tsx
 msgid "{0, plural, one {# other change goes too.} other {# other changes go too.}}"
@@ -475,11 +480,15 @@ msgstr "{0, plural, one {# thing uses it} other {# things use it}}"
 msgid "{0, plural, one {# thing} other {# things}}"
 msgstr "{0, plural, one {# thing} other {# things}}"
 
+#. placeholder {0}: result.things
 #. placeholder {0}: s.things
+#. placeholder {1}: result.places
 #. placeholder {1}: s.places
+#. placeholder {2}: result.files
+#. placeholder {2}: s.attachments
 #: src/components/import/archive-run.tsx
-msgid "{0, plural, one {# thing} other {# things}}, {1, plural, one {# place} other {# places}} and {files, plural, one {# file} other {# files}}."
-msgstr "{0, plural, one {# thing} other {# things}}, {1, plural, one {# place} other {# places}} and {files, plural, one {# file} other {# files}}."
+msgid "{0, plural, one {# thing} other {# things}}, {1, plural, one {# place} other {# places}} and {2, plural, one {# file} other {# files}}."
+msgstr "{0, plural, one {# thing} other {# things}}, {1, plural, one {# place} other {# places}} and {2, plural, one {# file} other {# files}}."
 
 #. placeholder {0}: l.values
 #: src/components/registries/convert-field-sheet.household.tsx
@@ -1813,14 +1822,6 @@ msgstr "{label}: all of {summary}"
 #: src/components/filters/strip.tsx
 msgid "{label}: not {summary}"
 msgstr "{label}: not {summary}"
-
-#: src/components/import/archive-run.tsx
-msgid "{labels, plural, one {# old Homebox label opens its thing here now.} other {# old Homebox labels open their things here now.}}"
-msgstr "{labels, plural, one {# old Homebox label opens its thing here now.} other {# old Homebox labels open their things here now.}}"
-
-#: src/components/import/archive-run.tsx
-msgid "{labels, plural, one {# printed label opens its thing here now.} other {# printed labels open their things here now.}}"
-msgstr "{labels, plural, one {# printed label opens its thing here now.} other {# printed labels open their things here now.}}"
 
 #: src/components/home/attention.tsx
 msgid "{late, plural, one {# day late} other {# days late}}"
@@ -10939,6 +10940,10 @@ msgstr "Details"
 msgid "Details (optional)"
 msgstr "Details (optional)"
 
+#: src/components/import/archive-run.tsx
+msgid "Details for skipped rows and files"
+msgstr "Details for skipped rows and files"
+
 #: src/components/places/offline-pages.tsx
 msgid "Details need a connection."
 msgstr "Details need a connection."
@@ -11354,6 +11359,8 @@ msgstr "Don't import"
 #: src/components/webhooks/edit.tsx
 #: src/map/map-view.tsx
 #: src/native/assistant.tsx
+#: src/native/box-photos.tsx
+#: src/native/capture-details.tsx
 #: src/native/capture-form.tsx
 #: src/native/capture-label-output.tsx
 #: src/native/location-members.tsx
@@ -11902,6 +11909,10 @@ msgstr "Edit access for {name}"
 msgid "Edit access for <0>{0}</0>"
 msgstr "Edit access for <0>{0}</0>"
 
+#: src/native/record.tsx
+msgid "Edit files"
+msgstr "Edit files"
+
 #. placeholder {0}: sourceName(f.source.typeId)
 #: src/components/registries/field-list.tsx
 msgid "Edit on {0}"
@@ -11968,10 +11979,6 @@ msgstr "Edit wishlist item"
 #: src/components/history/labels.ts
 msgid "Edited {name}"
 msgstr "Edited {name}"
-
-#: src/native/record.tsx
-msgid "Edit files"
-msgstr "Edit files"
 
 #: src/routes/gallery.tsx
 msgid "Egyptian pound"
@@ -17994,6 +18001,10 @@ msgstr "Location permission"
 msgid "Location photo"
 msgstr "Location photo"
 
+#: src/native/box-photos.tsx
+msgid "Location photos ({0})"
+msgstr "Location photos ({0})"
+
 #: src/components/history/labels.ts
 msgid "Location restored"
 msgstr "Location restored"
@@ -18029,10 +18040,6 @@ msgstr "Locations that look like boxes"
 #: src/components/notifications/settings/calendar.tsx
 msgid "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
 msgstr "Locations that require two-factor are left out of the feed. Google Calendar fetches the link from Google's servers, so it works there only when SheepKeep can be reached from the internet."
-
-#: src/native/box-photos.tsx
-msgid "Location photos ({0})"
-msgstr "Location photos ({0})"
 
 #: src/components/things/keys.tsx
 msgid "Lock"
@@ -19929,6 +19936,7 @@ msgstr "Needs {needs}, off in this location"
 #: src/components/things/household.ts
 #: src/components/things/label-sheet.tsx
 #: src/components/things/photo-edit-lazy.tsx
+#: src/components/things/secrets.tsx
 #: src/components/vehicles/documents-tab.tsx
 #: src/components/vehicles/history-report-sheet.tsx
 #: src/components/vehicles/list.tsx
@@ -22550,6 +22558,11 @@ msgstr "Only something nothing uses can be deleted. Otherwise, merge it into ano
 msgid "Only the empty ones: <0>{seededList}</0>."
 msgstr "Only the empty ones: <0>{seededList}</0>."
 
+#. placeholder {0}: result.issues.length
+#: src/components/import/archive-run.tsx
+msgid "Only the first {0} skips are shown."
+msgstr "Only the first {0} skips are shown."
+
 #: src/map/floor-plan/start-sheet.tsx
 msgid "Only the first page is read."
 msgstr "Only the first page is read."
@@ -24090,6 +24103,10 @@ msgstr "Photos and receipts"
 msgid "Photos discarded"
 msgstr "Photos discarded"
 
+#: src/native/record.tsx
+msgid "Photos for {name}"
+msgstr "Photos for {name}"
+
 #: src/components/things/drop-files.tsx
 msgid "Photos go to its photos, other files to Paperwork."
 msgstr "Photos go to its photos, other files to Paperwork."
@@ -24136,10 +24153,6 @@ msgstr "Photos: not read"
 #: src/components/ai/paste-key.tsx
 msgid "Photos: not sent"
 msgstr "Photos: not sent"
-
-#: src/native/record.tsx
-msgid "Photos for {name}"
-msgstr "Photos for {name}"
 
 #: src/components/labels/thermal/settings.tsx
 msgid "Physical stock"
@@ -30478,6 +30491,13 @@ msgstr "Skip this line"
 msgid "Skipped"
 msgstr "Skipped"
 
+#. placeholder {0}: result.skipped
+#. placeholder {1}: result.secretsSkipped
+#. placeholder {2}: result.historyDropped
+#: src/components/import/archive-run.tsx
+msgid "Skipped rows or files: {0}. Skipped secret values: {1}. History entries left out: {2}."
+msgstr "Skipped rows or files: {0}. Skipped secret values: {1}. History entries left out: {2}."
+
 #: src/components/notifications/settings/scheduled-reports.tsx
 msgid "Skipped: that part of SheepKeep is off in this location."
 msgstr "Skipped: that part of SheepKeep is off in this location."
@@ -30633,6 +30653,10 @@ msgstr "Some categories could not be added. Check your connection and try again.
 #: src/native/assistant.tsx
 msgid "Some changes couldn't be saved. Ask again."
 msgstr "Some changes couldn't be saved. Ask again."
+
+#: src/components/import/archive-run.tsx
+msgid "Some data was left out"
+msgstr "Some data was left out"
 
 #: src/native/destination.tsx
 #: src/native/rooms.tsx
@@ -32356,6 +32380,10 @@ msgstr "The file"
 #: src/components/import/archive-step.tsx
 msgid "The file changed while it was being sent. Choose it again."
 msgstr "The file changed while it was being sent. Choose it again."
+
+#: src/components/import/archive-run.tsx
+msgid "The file contents do not match the archive manifest."
+msgstr "The file contents do not match the archive manifest."
 
 #: src/components/import/archive-run.tsx
 msgid "The file didn't arrive whole, so nothing was imported. Choose it again."

@@ -12,13 +12,17 @@ import type { IdMap } from './ids.js';
 // temp file with a random name (never anything from the archive), hashed and counted on the way, checked against the
 // manifest's SHA-256, and handed to ingestFile(): sniffed, deduplicated in the location,
 // resized and stored exactly as an upload is, audited `file.import`. A file whose entry is
-// missing or differs from the manifest is `file_missing`; one the sniffer refuses is
+// missing is `file_missing`; one that differs from the manifest is `checksum_mismatch`;
+// one the sniffer refuses is
 // `file_type_refused`; one over the upload limit `file_too_large`. Its attachments and covers are
 // then left out, and the thing imports without them.
 
 export type FileOutcome =
   | { status: 'inserted' | 'existing' | 'matched'; newId: string }
-  | { status: 'skipped'; code: 'file_missing' | 'file_type_refused' | 'file_too_large' };
+  | {
+      status: 'skipped';
+      code: 'file_missing' | 'checksum_mismatch' | 'file_type_refused' | 'file_too_large';
+    };
 
 export type ExportedFile = { id: string; sha256?: string | null; class?: string | null };
 
@@ -66,7 +70,7 @@ export async function importFile(
   }
   const { file: tmp, sha256, bytes } = received;
   try {
-    if (expected && expected !== sha256) return { status: 'skipped', code: 'file_missing' };
+    if (expected && expected !== sha256) return { status: 'skipped', code: 'checksum_mismatch' };
     try {
       const done = await ingestFile(
         deps,

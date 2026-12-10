@@ -23,6 +23,7 @@ import type {
   ImportIssue,
   ImportIssueRef,
   ImportRunStatus,
+  KeptImportResult,
   ModuleId,
   Preset,
   ProviderKind,
@@ -84,6 +85,8 @@ export type ArchiveImportRun = {
   updatedAt: string;
   /** The last dry run's report (GET …/:id only). */
   report?: ArchiveDryRunReport;
+  /** Actual results of a completed Kept archive import when recorded by the server. */
+  result?: KeptImportResult;
   rowVersion: number;
 };
 

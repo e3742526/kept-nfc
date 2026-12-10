@@ -33,6 +33,7 @@ export type Watermarks = Record<string, string>;
 
 /** Where a pass stopped: the table, the location, and the last row's key in that table's order. */
 export type After = { t: SnapshotTable; l: string; k: string[] };
+type Cut = [string, string];
 
 export type Pass = {
   /** pg_snapshot_xmin(pg_current_snapshot()) at the pass's first page: the next watermark. */
@@ -42,10 +43,18 @@ export type Pass = {
   /** Where the last page stopped; null before the first row. */
   a: After | null;
   /** Past SYNC_LIMITS.snapshotThings: live things older than `[lastSeenAt, id]` are left out. */
-  c?: [string, string];
+  c?: Cut;
+  /** The thing cache is being repopulated because its cutoff changed. */
+  r?: true;
 };
 
-export type CursorState = { v: 1; w: Watermarks; p: Pass | null };
+export type CursorState = {
+  v: 1;
+  w: Watermarks;
+  p: Pass | null;
+  /** Last completed cutoff. Older cursors omit this, so their cached set is unknown. */
+  c?: Cut | null;
+};
 
 /** The state of a phone that has never synced. */
 export const FIRST_SYNC: CursorState = Object.freeze({ v: 1, w: {}, p: null }) as CursorState;
@@ -53,10 +62,12 @@ export const FIRST_SYNC: CursorState = Object.freeze({ v: 1, w: {}, p: null }) a
 const Xid = z.string().regex(/^\d{1,20}$/);
 const Uuid = z.uuid();
 const Marks = z.record(Uuid, Xid).refine((m) => Object.keys(m).length <= 10_000);
+const CutSchema = z.tuple([z.string().max(64), Uuid]);
 
 const StateSchema = z.strictObject({
   v: z.literal(1),
   w: Marks,
+  c: CutSchema.nullable().optional(),
   p: z
     .strictObject({
       x: Xid,
@@ -68,7 +79,8 @@ const StateSchema = z.strictObject({
           k: z.array(z.string().max(200)).min(1).max(3),
         })
         .nullable(),
-      c: z.tuple([z.string().max(64), Uuid]).optional(),
+      c: CutSchema.optional(),
+      r: z.literal(true).optional(),
     })
     .nullable(),
 });

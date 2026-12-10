@@ -21,6 +21,34 @@ const CABLE = '01926f00-0000-7000-8000-0000000d0030';
 const quota = () => new DOMException('The quota has been exceeded.', 'QuotaExceededError');
 
 describe('DexieStore', () => {
+  it('replaces the capped item cache without clearing other offline data', async () => {
+    const s = makeDexieStore();
+    const initial = firstPage();
+    await s.applySnapshot(initial);
+    const [record] = initial.changes.things;
+    if (!record) throw new Error('Missing fixture item');
+    const changes = { places: [], things: [], codes: [], legacyCodes: [] };
+    await s.applySnapshot({
+      ...initial,
+      changes,
+      resetThings: true,
+      truncated: true,
+      complete: false,
+    });
+    expect(await s.thing(record.id)).toBeUndefined();
+    expect(await s.db.codes.count()).toBe(initial.changes.codes.length);
+    expect(await s.db.places.count()).toBe(initial.changes.places.length);
+    expect(await s.meta('truncated')).toBe(true);
+    await s.applySnapshot({
+      ...initial,
+      changes: { ...changes, things: [{ ...record, id: CABLE }] },
+      complete: true,
+    });
+    expect(await s.thing(record.id)).toBeUndefined();
+    expect(await s.thing(CABLE)).toBeDefined();
+    expect(await s.meta('truncated')).toBe(false);
+  });
+
   it('keeps queued files and finds pending uploads on a database upgraded from v7', async () => {
     const idb = fakeIdb();
     const userId = newId();

@@ -166,7 +166,7 @@ export async function clearRunKey(client: pg.ClientBase, runId: string): Promise
 }
 
 const SecretRecord = z.object({
-  subject: z.object({ kind: z.enum(['thing', 'place']), id: z.string() }),
+  subject: z.object({ kind: z.enum(['thing', 'place']), id: z.uuid() }),
   fieldKey: z.string().min(1).max(64),
   typeFieldId: z.string().nullable().optional(),
   value: z.string().min(1).max(4096),
@@ -183,16 +183,15 @@ export async function sealedKeyOf(client: pg.ClientBase, runId: string): Promise
 }
 
 /**
- * The export's secret values, decrypted with the run's sealed key: null when the run has no key
- * (no passphrase given) or the archive no secrets.
+ * The export's secret values, decrypted with the run's sealed key. Count rejected records
+ * without retaining their contents or disclosing them in the outcome.
  */
 export async function readSecrets(
   archive: OpenArchive,
   keys: SecretKeys,
   runId: string,
-  sealed: Sealed | null,
-): Promise<ExportSecretRecord[] | null> {
-  if (!sealed || !archive.has(EXPORT_PATHS.secrets)) return null;
+  sealed: Sealed,
+): Promise<{ records: ExportSecretRecord[]; invalid: number }> {
   const { file, exportId } = await secretsFileOf(archive);
   const { key } = await openRunKey(keys, 'import_runs', runId, sealed);
   let plain: Buffer;
@@ -202,12 +201,14 @@ export async function readSecrets(
     key.fill(0);
   }
   const out: ExportSecretRecord[] = [];
+  let invalid = 0;
   for (const line of plain.toString('utf8').split('\n')) {
     if (line.trim() === '') continue;
     let json: unknown;
     try {
       json = JSON.parse(line);
     } catch {
+      invalid += 1;
       continue;
     }
     const parsed = SecretRecord.safeParse(json);
@@ -219,10 +220,10 @@ export async function readSecrets(
         value: parsed.data.value,
         updatedAt: parsed.data.updatedAt ?? '',
       });
-    }
+    } else invalid += 1;
   }
   plain.fill(0);
-  return out;
+  return { records: out, invalid };
 }
 
 export type SecretsOutcome = { written: number; skipped: number };
@@ -247,8 +248,15 @@ export async function writeSecrets(
       await setSecret(c, keys, subject, r.value);
       await c.client.query('RELEASE SAVEPOINT kept_secret');
       written += 1;
-    } catch {
+    } catch (error) {
+      if (
+        !(error instanceof AppError) ||
+        (error.code !== 'not_found' && error.code !== 'module_off')
+      ) {
+        throw error;
+      }
       await c.client.query('ROLLBACK TO SAVEPOINT kept_secret');
+      await c.client.query('RELEASE SAVEPOINT kept_secret');
       skipped += 1;
     }
   }

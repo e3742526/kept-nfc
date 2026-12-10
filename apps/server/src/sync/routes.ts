@@ -43,6 +43,7 @@ const SnapshotQuery = z.object({
     .default(SYNC_LIMITS.snapshotPageDefault),
   typesHash: z.string().max(64).optional(),
   tagsHash: z.string().max(64).optional(),
+  reconcileThings: z.literal('1').optional(),
 });
 
 const SnapshotResponse = z.object({
@@ -212,6 +213,7 @@ const SnapshotResponse = z.object({
   revokedLocationIds: z.array(Uuid),
   nextCursor: z.string(),
   complete: z.boolean(),
+  resetThings: z.literal(true).optional(),
   truncated: z.boolean().optional(),
 });
 
@@ -228,12 +230,17 @@ export async function syncRoutes(app: KeptApp, deps: InventoryDeps): Promise<voi
       schema: { querystring: SnapshotQuery, response: { 200: SnapshotResponse } },
     },
     async (req) => {
-      const { cursor, limit, typesHash, tagsHash } = req.query;
+      const { cursor, limit, typesHash, tagsHash, reconcileThings } = req.query;
       const cursorKey = snapshotCursorKey(key, await nativeSyncEpoch(pools.auth));
       const state = cursor === undefined ? FIRST_SYNC : verifyCursor(cursorKey, cursor);
       if (!state) throw invalid('The sync cursor is not valid; sync again from the start.');
       const { page, next } = await scopedRead(pools, req, (_tx, client) =>
-        snapshotPage(client, state, { limit, typesHash, tagsHash }),
+        snapshotPage(client, state, {
+          limit,
+          typesHash,
+          tagsHash,
+          reconcileThings: !!reconcileThings,
+        }),
       );
       return { ...page, nextCursor: signCursor(cursorKey, next) };
     },

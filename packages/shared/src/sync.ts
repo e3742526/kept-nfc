@@ -831,6 +831,8 @@ export type SnapshotPage = {
    * auth secret changed) is a 400 `validation`: drop it and the cached copy, and pull afresh. */
   nextCursor: string;
   complete: boolean;
+  /** This page begins replacing the cached thing set after its cutoff changed. */
+  resetThings?: true;
   /** Past `SYNC_LIMITS.snapshotThings`: "Only part of your Kept is on this phone". */
   truncated?: boolean;
 };

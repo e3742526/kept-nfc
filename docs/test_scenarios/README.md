@@ -35,8 +35,10 @@ Exercise visible controls with ordinary inputs and fixture data.
 | 6 | [LBL-01–04](06-labels.md) | Labels while adding, UPCs, print queue and thermal printer settings |
 | 7 | [HOME-01–03](07-iphone-home.md) | Add to bin, missing items, places and location settings |
 | 8 | [MONKEY-01–02](08-monkey.md) | Seeded random taps, harmless typing, navigation and interruptions through visible controls |
+| 9 | [COLLAB-01–03](09-household-collaboration.md) | Concurrent edits, viewer access and loan recovery |
 
-Run every card in order for a full pass. Record observations, results and
+Run every card for a full pass, with the monkey cards last on their own fixtures.
+Record observations, results and
 screenshots or reproducible evidence in a separate report under `docs/audits/`.
 A smoke pass runs WEB-01, WEB-02 and IOS-01. An Add and labels pass runs
 IOS-01, ADD-01–06 and LBL-01–04 against a fixture started with

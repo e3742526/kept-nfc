@@ -1,4 +1,10 @@
-import { EXPORT_PATHS, type ExportEntity, type ExportHistoryEvent } from '@kept/shared';
+import {
+  EXPORT_PATHS,
+  type ExportEntity,
+  type ExportHistoryEvent,
+  type KeptImportResult,
+  newId,
+} from '@kept/shared';
 import type pg from 'pg';
 import { actorOf } from '../../audit/actor.js';
 import { audited } from '../../audit/audited.js';
@@ -8,7 +14,7 @@ import type { Pools } from '../../db/pools.js';
 import { type Scope, type Tx, withScope } from '../../db/scope.js';
 import { HistoryEventSchema } from '../../exports/format.js';
 import type { IngestDeps } from '../../files/ingest.js';
-import { toErrorReply } from '../../http/errors.js';
+import { AppError, pgErrorOf, toErrorReply } from '../../http/errors.js';
 import { defineJob, type JobDefinition } from '../../jobs/boss.js';
 import { JOB_POLICIES } from '../../jobs/policies.js';
 import type { JobQueue } from '../../jobs/queue.js';
@@ -72,6 +78,17 @@ export const CHUNK = 200;
 const FILE_CHUNK = 20;
 /** How many skipped rows one chunk's audit event lists. */
 const SKIPPED_LISTED = 50;
+/** Data exceptions a row can meet when imported into a different schema or inventory. */
+const SKIPPABLE_ROW_STATES = new Set([
+  '22001', // value too long
+  '22003', // numeric value out of range
+  '22007', // invalid date or time
+  '22008', // date or time out of range
+  '22P02', // invalid input syntax
+  '23502', // required value missing
+  '23503', // referenced row is absent
+  '23514', // check constraint
+]);
 
 export type KeptJobDeps = {
   pools: Pick<Pools, 'app' | 'system'>;
@@ -97,7 +114,7 @@ type RunState = {
 async function readState(
   client: pg.ClientBase,
   runId: string,
-  lock: boolean,
+  workerId: string | null = null,
 ): Promise<RunState | null> {
   const { rows } = await client.query<RunState>(
     `SELECT r.id, r.location_id, r.status, r.progress, r.total,
@@ -106,8 +123,10 @@ async function readState(
             (SELECT p.id FROM public.places p
               WHERE p.location_id = r.location_id AND p.is_unplaced) AS unplaced_id
        FROM public.import_runs r JOIN public.locations l ON l.id = r.location_id
-      WHERE r.id = $1 AND r.source = 'kept_zip'${lock ? ' FOR UPDATE OF r' : ''}`,
-    [runId],
+      WHERE r.id = $1 AND r.source = 'kept_zip'
+        AND ($2::text IS NULL OR r.choices ->> 'keptWorker' = $2)
+      FOR UPDATE OF r`,
+    [runId, workerId],
   );
   return rows[0] ?? null;
 }
@@ -142,6 +161,7 @@ type Session = {
   deps: KeptJobDeps;
   scope: Scope;
   runId: string;
+  workerId: string;
   locationId: string;
   accountId: string;
   unplacedId: string;
@@ -154,6 +174,7 @@ type Session = {
   at: number;
   columns: ApplyCtx['columns'];
   totals: Totals;
+  issues: KeptImportResult['issues'];
 };
 
 type Skipped = { entity: ExportEntity; id: string | null; reason: string };
@@ -168,7 +189,7 @@ async function inChunk<T>(
   fn: (tx: Tx, client: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
   return withScope(s.deps.pools.app, s.scope, async (tx, client) => {
-    const run = await readState(client, s.runId, true);
+    const run = await readState(client, s.runId, s.workerId);
     if (run?.status !== 'running') throw new Stop();
     const out = await fn(tx, client);
     if (units.to > run.progress) {
@@ -221,16 +242,20 @@ function applyCtxOf(s: Session, client: pg.ClientBase): ApplyCtx {
 }
 
 /** Save references that deterministic IDs cannot reconstruct, in the progress transaction. */
-async function saveCheckpoint(s: Session, client: pg.ClientBase, skipped: readonly Skipped[]) {
+async function saveCheckpoint(s: Session, client: pg.ClientBase, skipped: readonly Skipped[] = []) {
   const ids = skipped.map(({ id }) => id).filter(isUuid);
+  for (const { entity, id, reason } of skipped.slice(0, SKIPPED_LISTED - s.issues.length)) {
+    s.issues.push({ entity, id: isUuid(id) ? id : null, reason });
+  }
   await client.query(
     `UPDATE public.import_runs
         SET choices = jsonb_set(choices, '{keptCheckpoint}', jsonb_build_object(
           'skippedIds', coalesce(choices #> '{keptCheckpoint,skippedIds}', '[]'::jsonb) || $2::jsonb,
-          'totals', $3::jsonb
+          'totals', $3::jsonb,
+          'issues', $4::jsonb
         ))
       WHERE id = $1`,
-    [s.runId, JSON.stringify(ids), JSON.stringify(s.totals)],
+    [s.runId, JSON.stringify(ids), JSON.stringify(s.totals), JSON.stringify(s.issues)],
   );
 }
 
@@ -246,7 +271,7 @@ async function restoreCheckpoint(s: Session) {
       if (s.ids.of(source_id) !== entity_id) s.ids.match(source_id, entity_id);
     }
     const { rows } = await client.query<{
-      checkpoint: { skippedIds: string[]; totals: Totals } | null;
+      checkpoint: { skippedIds: string[]; totals: Totals; issues?: Session['issues'] } | null;
     }>("SELECT choices -> 'keptCheckpoint' AS checkpoint FROM public.import_runs WHERE id = $1", [
       s.runId,
     ]);
@@ -254,6 +279,7 @@ async function restoreCheckpoint(s: Session) {
     if (checkpoint) {
       for (const id of checkpoint.skippedIds) s.known.drop(id);
       Object.assign(s.totals, checkpoint.totals);
+      s.issues = checkpoint.issues ?? [];
     }
   });
 }
@@ -278,14 +304,18 @@ async function applyChunk(
       let applied: Applied;
       try {
         applied = await applyRow(c, entity, row);
-        if (applied.status !== 'skipped' && oldId && applied.newId) {
-          await rememberSourceId(c, entity, oldId, applied.newId);
-        }
-        await client.query('RELEASE SAVEPOINT kept_row');
       } catch (err) {
+        // In particular, serialization errors and deadlocks are retryable even though
+        // the HTTP error mapper would describe them as conflicts.
+        const state = pgErrorOf(err)?.code;
+        if (!state || !SKIPPABLE_ROW_STATES.has(state)) throw err;
         await client.query('ROLLBACK TO SAVEPOINT kept_row');
         applied = { status: 'skipped', reason: toErrorReply(err).body.code };
       }
+      if (applied.status !== 'skipped' && oldId && applied.newId) {
+        await rememberSourceId(c, entity, oldId, applied.newId);
+      }
+      await client.query('RELEASE SAVEPOINT kept_row');
       if (applied.status === 'skipped') {
         s.known.drop(oldId);
         skipped.push({ entity, id: oldId, reason: applied.reason });
@@ -469,24 +499,22 @@ async function finishMoves(s: Session): Promise<void> {
 async function applySecrets(s: Session): Promise<void> {
   const keys = s.deps.keys;
   await withScope(s.deps.pools.app, s.scope, async (tx, client) => {
-    const run = await readState(client, s.runId, true);
+    const run = await readState(client, s.runId, s.workerId);
     if (run?.status !== 'running') throw new Stop();
     const sealed: Sealed | null = await sealedKeyOf(client, s.runId);
     if (!sealed) return;
-    if (keys) {
-      const records = await readSecrets(s.archive, keys, s.runId, sealed);
-      if (records) {
-        const out = await writeSecrets(
-          { tx, client, scope: s.scope, requestId: `import:${s.runId}` },
-          keys,
-          s.ids,
-          records,
-        );
-        s.totals.secrets += out.written;
-        s.totals.secretsSkipped += out.skipped;
-      }
-    }
+    if (!keys) throw new AppError('internal', 503, 'Secret storage is unavailable.');
+    const { records, invalid } = await readSecrets(s.archive, keys, s.runId, sealed);
+    const out = await writeSecrets(
+      { tx, client, scope: s.scope, requestId: `import:${s.runId}` },
+      keys,
+      s.ids,
+      records,
+    );
+    s.totals.secrets += out.written;
+    s.totals.secretsSkipped += out.skipped + invalid;
     await clearRunKey(client, s.runId);
+    await saveCheckpoint(s, client);
   });
 }
 
@@ -511,6 +539,7 @@ async function applyHistory(s: Session, count: number): Promise<void> {
       const written = await writeHistory(client, s.runId, events);
       s.totals.history += written;
       s.totals.historyDropped += units.to - units.from - written;
+      await saveCheckpoint(s, client);
     });
   };
   for await (const e of s.archive.ndjson(name, HistoryEventSchema)) {
@@ -527,16 +556,34 @@ async function applyHistory(s: Session, count: number): Promise<void> {
 /** Done: every thing labelled, the key cleared, the totals audited; then the archive deleted. */
 async function finish(s: Session): Promise<void> {
   await withScope(s.deps.pools.app, s.scope, async (tx, client) => {
-    const run = await readState(client, s.runId, true);
+    const run = await readState(client, s.runId, s.workerId);
     if (run?.status !== 'running') throw new Stop();
     const labelled = await ensurePrimaryCodes(client, s.locationId);
+    const { rows } = await client.query<{ count: number }>(
+      `SELECT count(DISTINCT entity_id)::int AS count FROM public.import_source_ids
+        WHERE run_id = $1 AND source = 'kept_zip' AND entity_type = 'place' AND entity_id <> $2`,
+      [s.runId, s.unplacedId],
+    );
+    const { things, files, skipped, secrets, secretsSkipped, history, historyDropped } = s.totals;
+    const result: KeptImportResult = {
+      things,
+      places: rows[0]?.count ?? 0,
+      files,
+      skipped,
+      secrets,
+      secretsSkipped,
+      history,
+      historyDropped,
+      issues: s.issues,
+    };
     await clearRunKey(client, s.runId);
     await client.query(
       `UPDATE public.import_runs
           SET status = 'done', progress = coalesce(total, progress), finished_at = now(),
-              error = NULL, choices = choices - 'keptCheckpoint'
+              error = NULL,
+              choices = jsonb_set(choices - 'keptCheckpoint' - 'keptWorker', '{keptResult}', $2::jsonb)
         WHERE id = $1`,
-      [s.runId],
+      [s.runId, JSON.stringify(result)],
     );
     await audited(tx, {
       locationId: s.locationId,
@@ -567,10 +614,21 @@ async function finish(s: Session): Promise<void> {
 
 /** Runs (or resumes) run `runId` to its end as `scope`. */
 export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: string): Promise<void> {
-  const state = await withScope(deps.pools.app, scope, (_tx, client) =>
-    readState(client, runId, false),
-  );
-  if (state?.status !== 'running' || state.archive_bytes === null || !state.unplaced_id) return;
+  const workerId = newId();
+  const state = await withScope(deps.pools.app, scope, async (_tx, client) => {
+    const run = await readState(client, runId);
+    if (run?.status !== 'running' || run.archive_bytes === null || !run.unplaced_id) return null;
+    // A stale run can be resumed while the original job is still active. Only the latest
+    // worker may advance progress or publish results.
+    await client.query(
+      `UPDATE public.import_runs
+          SET choices = jsonb_set(choices, '{keptWorker}', to_jsonb($2::text))
+        WHERE id = $1`,
+      [runId, workerId],
+    );
+    return { ...run, archive_bytes: run.archive_bytes, unplaced_id: run.unplaced_id };
+  });
+  if (!state) return;
   let archive: OpenArchive | null = null;
   try {
     archive = await openKeptArchive(deps.files.blobs, runId, state.archive_bytes);
@@ -581,8 +639,8 @@ export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: stri
       await withScope(deps.pools.app, scope, (_tx, client) =>
         client.query(
           `UPDATE public.import_runs SET total = $2, progress = least(progress, $2)
-            WHERE id = $1 AND status = 'running'`,
-          [runId, total],
+            WHERE id = $1 AND status = 'running' AND choices ->> 'keptWorker' = $3`,
+          [runId, total, workerId],
         ),
       );
     }
@@ -590,6 +648,7 @@ export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: stri
       deps,
       scope,
       runId,
+      workerId,
       locationId: state.location_id,
       accountId: state.account_id,
       unplacedId: state.unplaced_id,
@@ -600,8 +659,9 @@ export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: stri
       at: 0,
       columns: new Map(),
       totals: { ...NO_TOTALS },
+      issues: [],
     };
-    if (s.done > 0) await restoreCheckpoint(s);
+    await restoreCheckpoint(s);
     const originals = originalsOf(manifest.files);
     for (const entity of APPLY_ORDER) {
       if (NOT_APPLIED.has(entity)) continue;
@@ -628,8 +688,8 @@ export async function runKeptImport(deps: KeptJobDeps, scope: Scope, runId: stri
     await withScope(deps.pools.app, scope, (_tx, client) =>
       client.query(
         `UPDATE public.import_runs SET status = 'failed', error = $2
-          WHERE id = $1 AND status = 'running'`,
-        [runId, reason.slice(0, 500)],
+          WHERE id = $1 AND status = 'running' AND choices ->> 'keptWorker' = $3`,
+        [runId, reason.slice(0, 500), workerId],
       ),
     ).catch(() => undefined);
   } finally {

@@ -87,13 +87,20 @@ async function thing(
 /** One page through the route. */
 async function page(
   as: Person,
-  q: { cursor?: string; limit?: number; typesHash?: string; tagsHash?: string } = {},
+  q: {
+    cursor?: string;
+    limit?: number;
+    typesHash?: string;
+    tagsHash?: string;
+    reconcileThings?: true;
+  } = {},
 ): Promise<SnapshotPage> {
   const params = new URLSearchParams();
   if (q.cursor) params.set('cursor', q.cursor);
   if (q.limit) params.set('limit', String(q.limit));
   if (q.typesHash) params.set('typesHash', q.typesHash);
   if (q.tagsHash) params.set('tagsHash', q.tagsHash);
+  if (q.reconcileThings) params.set('reconcileThings', '1');
   const res = await call(t, `/api/v1/sync/snapshot?${params}`, { as });
   expect(res.statusCode, res.body).toBe(200);
   return res.json() as SnapshotPage;
@@ -134,7 +141,10 @@ async function markNow(): Promise<string> {
 /** snapshotPage() in the person's scope, from a state the test builds. */
 function direct(as: Person, state: CursorState, limit = 1000, thingCap?: number) {
   return withScope(db.pools.app, { userId: as.userId, mfa: true }, (_tx, c) =>
-    snapshotPage(c, state, { limit, ...(thingCap ? { thingCap } : {}) }),
+    snapshotPage(c, state, {
+      limit,
+      ...(thingCap ? { thingCap, reconcileThings: true } : {}),
+    }),
   );
 }
 
@@ -824,6 +834,43 @@ describe('deltas', () => {
 });
 
 describe('the cap', () => {
+  it('rebuilds an older browser cache on the first request that supports replacement', async () => {
+    const old = await pull(louis);
+    const latest = await page(louis, { cursor: old.cursor, reconcileThings: true });
+    expect(latest).toMatchObject({ resetThings: true, complete: true });
+    expect(latest.truncated).toBeUndefined();
+    expect(latest.changes.things.map((t) => t.id)).toContain(drill);
+    const delta = await page(louis, { cursor: latest.nextCursor, reconcileThings: true });
+    expect(delta.resetThings).toBeUndefined();
+  });
+
+  it('replaces the thing set when entering or leaving the cap across pages', async () => {
+    const first = await directPull(louis, FIRST_SYNC, 3, 4);
+    expect(allOf(first.pages, 'things')).toHaveLength(4);
+
+    const older = await thing(home, 'Older excluded');
+    await own("UPDATE public.things SET last_seen_at = '2020-01-01' WHERE id = $1", [older]);
+    const capped = await directPull(louis, first.next, 3, 4);
+    expect(capped.pages.filter((p) => p.resetThings)).toEqual([capped.pages[0]]);
+    expect(capped.pages.every((p) => p.truncated)).toBe(true);
+    expect(allOf(capped.pages, 'things').map((t) => t.id)).not.toContain(older);
+
+    const mark = await markNow();
+    await own('UPDATE public.things SET deleted_at = now() WHERE id = $1', [drill]);
+    const uncapped = await directPull(
+      louis,
+      { ...capped.next, w: { [home.id]: mark, [louis.personalLocationId]: mark } },
+      3,
+      4,
+    );
+    expect(uncapped.pages[0]).toMatchObject({ resetThings: true, truncated: true });
+    expect(uncapped.pages.slice(1).some((p) => p.resetThings)).toBe(false);
+    expect(uncapped.pages.at(-1)?.truncated).toBeUndefined();
+    const ids = allOf(uncapped.pages, 'things').map((t) => t.id);
+    expect(ids.sort()).toEqual([older, ladder, box, screws].sort());
+    expect(uncapped.next.c).toBeNull();
+  });
+
   it('keeps the most recently seen things past it, and says so', async () => {
     const recent: string[] = [];
     for (let i = 0; i < 6; i++) {

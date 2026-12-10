@@ -49,7 +49,7 @@ import {
 } from './homebox-choices';
 import { HomeboxConnect, HomeboxInspectSummary } from './inspect-step';
 import { KeptInspectSummary, KeptSecrets, PeopleToInvite } from './kept-choices';
-import { useRefusalText } from './labels';
+import { useIssueText, useRefusalText } from './labels';
 import { ImportRepair } from './repair';
 import { StepFooter, StepHeader } from './step-chrome';
 import { initialTarget, type TargetDraft, TargetStep, targetBody } from './target-step';
@@ -92,6 +92,7 @@ export function ArchiveRunView({
   const locationName = useLocationName();
   const errorText = useArchiveErrorText();
   const refusal = useRefusalText();
+  const issueText = useIssueText();
   const query = useImportRun(runId, true);
   const run = query.data as unknown as ArchiveImportRun | undefined;
   const key = captureKeys.imports.run(runId);
@@ -521,6 +522,8 @@ export function ArchiveRunView({
 
   // ----- done or cancelled -----
   const cancelled = run.status === 'cancelled';
+  const result = source === 'kept_zip' ? run.result : undefined;
+  const omitted = result ? result.skipped + result.secretsSkipped + result.historyDropped : 0;
   if (!run.locationId) {
     // Cancelled before it ran into a new location: nothing was made.
     return (
@@ -552,9 +555,65 @@ export function ArchiveRunView({
               Imported into <bdi>{name}</bdi>
             </Trans>
           </h3>
-          {run.report ? <DoneLine report={run.report} /> : null}
+          {result ? (
+            <p className="m-0 text-ink-2">
+              <Trans>
+                <Plural value={result.things} one="# thing" other="# things" />,{' '}
+                <Plural value={result.places} one="# place" other="# places" /> and{' '}
+                <Plural value={result.files} one="# file" other="# files" />.
+              </Trans>
+            </p>
+          ) : run.report?.source === 'homebox_zip' ? (
+            <DoneLine report={run.report} />
+          ) : null}
         </div>
       )}
+      {!cancelled && result && omitted > 0 ? (
+        <Notice tone="warn" title={<Trans>Some data was left out</Trans>}>
+          <p>
+            <Trans>
+              Skipped rows or files: {result.skipped}. Skipped secret values:{' '}
+              {result.secretsSkipped}. History entries left out: {result.historyDropped}.
+            </Trans>
+          </p>
+          {result.issues.length > 0 ? (
+            <details>
+              <summary>
+                <Trans>Details for skipped rows and files</Trans>
+              </summary>
+              <ul>
+                {result.issues.map(({ entity, id, reason }, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: immutable report with repeated source identifiers
+                  <li key={`${entity}:${id}:${index}`}>
+                    <bdi>{entity}</bdi>
+                    {id ? (
+                      <>
+                        {' '}
+                        · <bdi>{id}</bdi>
+                      </>
+                    ) : null}{' '}
+                    ·{' '}
+                    {reason === 'checksum_mismatch' ? (
+                      <Trans>The file contents do not match the archive manifest.</Trans>
+                    ) : reason === 'file_missing' ||
+                      reason === 'file_type_refused' ||
+                      reason === 'file_too_large' ? (
+                      issueText({ code: reason, column: '', message: reason })
+                    ) : (
+                      <bdi>{reason}</bdi>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {result.skipped > result.issues.length ? (
+                <p>
+                  <Trans>Only the first {result.issues.length} skips are shown.</Trans>
+                </p>
+              ) : null}
+            </details>
+          ) : null}
+        </Notice>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Link
           to="/loc/$id"
@@ -578,7 +637,7 @@ export function ArchiveRunView({
         </Link>
       </div>
       {source === 'homebox_zip' && run.startedAt ? <ImportRepair runId={run.id} /> : null}
-      {run.report && run.report.rows.length > 0 ? (
+      {run.report?.source === 'homebox_zip' && run.report.rows.length > 0 ? (
         <EntityReport
           report={run.report}
           reportKey={`${run.id}:done`}
@@ -601,34 +660,21 @@ function peopleOf(report: ArchiveDryRunReport | undefined, connection: HomeboxCo
   return (connection?.members ?? []).map((m) => ({ name: m.name, email: m.email }));
 }
 
-function DoneLine({ report }: { report: ArchiveDryRunReport }) {
+function DoneLine({ report }: { report: Extract<ArchiveDryRunReport, { source: 'homebox_zip' }> }) {
   const s = report.summary;
-  const files = report.source === 'homebox_zip' ? report.summary.attachments : report.summary.files;
-  const labels =
-    report.source === 'homebox_zip'
-      ? report.summary.legacyCodes
-      : report.summary.codesAdopted + report.summary.codesReissued;
   return (
     <p className="m-0 text-ink-2">
       <Trans>
         <Plural value={s.things} one="# thing" other="# things" />,{' '}
         <Plural value={s.places} one="# place" other="# places" /> and{' '}
-        <Plural value={files} one="# file" other="# files" />.
+        <Plural value={s.attachments} one="# file" other="# files" />.
       </Trans>{' '}
-      {labels > 0 ? (
-        report.source === 'homebox_zip' ? (
-          <Plural
-            value={labels}
-            one="# old Homebox label opens its thing here now."
-            other="# old Homebox labels open their things here now."
-          />
-        ) : (
-          <Plural
-            value={labels}
-            one="# printed label opens its thing here now."
-            other="# printed labels open their things here now."
-          />
-        )
+      {s.legacyCodes > 0 ? (
+        <Plural
+          value={s.legacyCodes}
+          one="# old Homebox label opens its thing here now."
+          other="# old Homebox labels open their things here now."
+        />
       ) : null}
     </p>
   );

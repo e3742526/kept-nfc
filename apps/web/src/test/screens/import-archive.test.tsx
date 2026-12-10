@@ -549,6 +549,52 @@ describe('the upload', () => {
 });
 
 describe('a Kept export', () => {
+  it('shows completed counts and omissions from the worker instead of the preview', async () => {
+    const { user } = await renderApp(`/settings/import?run=${PORTABILITY_IDS.keptRun}`, {
+      setup: (m) => {
+        const run = pt(m.state).archiveRuns.find((r) => r.id === PORTABILITY_IDS.keptRun);
+        if (!run) throw new Error('Missing Kept import fixture');
+        run.locationId = IDS.garage;
+        run.status = 'done';
+        run.report = {
+          source: 'kept_zip',
+          summary: {
+            things: 90,
+            places: 4,
+            files: 1,
+            attachments: 1,
+            codesAdopted: 0,
+            codesReissued: 0,
+            history: 0,
+            historyDropped: 0,
+            secrets: 0,
+            secretsWithheld: 0,
+            skipped: 0,
+            asText: 0,
+            members: [],
+          },
+          rows: [],
+        };
+        run.result = {
+          things: 89,
+          places: 4,
+          files: 0,
+          skipped: 2,
+          secrets: 0,
+          secretsSkipped: 0,
+          history: 0,
+          historyDropped: 0,
+          issues: [{ entity: 'files', id: null, reason: 'checksum_mismatch' }],
+        };
+      },
+    });
+    expect(await screen.findByText('89 things, 4 places and 0 files.')).toBeInTheDocument();
+    expect(screen.getByText('Some data was left out')).toBeInTheDocument();
+    await user.click(screen.getByText('Details for skipped rows and files'));
+    expect(screen.getByText(/The file contents do not match the archive manifest/)).toBeVisible();
+    expect(screen.queryByText('90 things, 4 places and 1 file.')).not.toBeInTheDocument();
+  });
+
   it('opens its secrets with the passphrase and goes only into a new location', async () => {
     const { user, mock } = await renderApp(`/settings/import?run=${PORTABILITY_IDS.keptRun}`);
     expect(await findHeading("What's in it")).toBeInTheDocument();

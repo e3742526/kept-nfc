@@ -404,6 +404,139 @@ describe('a Kept export imported on the server it came from', () => {
   });
 });
 
+describe('Kept import recovery and results', () => {
+  it('keeps the archive and retries the whole chunk after a serialization error', async () => {
+    const forged = await forgeKeptExport(db, {
+      userId: ibrahim.userId,
+      locationId: home.id,
+      files,
+    });
+    const target = await newTarget('Home, retrying an item');
+    const runId = await stageKeptRun(db, files, forged, {
+      userId: alfred.userId,
+      locationId: target.id,
+    });
+    try {
+      await own(
+        db,
+        `
+        CREATE FUNCTION public.test_import_thing_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.name = 'Drill' THEN
+            RAISE EXCEPTION 'test serialization failure' USING ERRCODE = '40001';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER test_import_thing_failure BEFORE INSERT ON public.things
+          FOR EACH ROW EXECUTE FUNCTION public.test_import_thing_failure();
+      `,
+      );
+      try {
+        await runKeptImport(deps(), scopeOf(alfred), runId);
+        expect((await runOf(runId))?.status).toBe('failed');
+        expect(await files.blobs.exists(importArchiveKey(runId))).toBe(true);
+        expect(
+          await count('SELECT count(*) AS n FROM public.things WHERE location_id = $1', [
+            target.id,
+          ]),
+        ).toBe(0);
+      } finally {
+        await own(db, 'DROP FUNCTION public.test_import_thing_failure() CASCADE');
+      }
+      await running(runId);
+      await Promise.all([
+        runKeptImport(deps(), scopeOf(alfred), runId),
+        runKeptImport(deps(), scopeOf(alfred), runId),
+      ]);
+      expect((await runOf(runId))?.status).toBe('done');
+      expect(
+        await count('SELECT count(*) AS n FROM public.things WHERE location_id = $1', [target.id]),
+      ).toBe(3);
+    } finally {
+      await forged.cleanup();
+    }
+  });
+
+  it('reports actual file omissions and retains history and secret counts after a restart', async () => {
+    const forged = await forgeKeptExport(db, {
+      userId: ibrahim.userId,
+      locationId: home.id,
+      files,
+      keys,
+      passphrase: PASSPHRASE,
+      mutate: (manifest) => {
+        for (const file of manifest.files) file.sha256 = '0'.repeat(64);
+      },
+    });
+    const target = await newTarget('Home, retrying completion');
+    const runId = await stageKeptRun(db, files, forged, {
+      userId: alfred.userId,
+      locationId: target.id,
+      status: 'checked',
+    });
+    const runPath = `/api/v1/imports/${runId}`;
+    try {
+      const preview = ok(await call(t, `${runPath}/dry-run`, { method: 'POST', as: alfred }));
+      expect(preview.report).toMatchObject({ summary: { things: 3, files: 1 } });
+      await unlockSecrets({ ...deps(), keys }, scopeOf(alfred), runId, PASSPHRASE, 'test-unlock');
+      await running(runId);
+      await own(
+        db,
+        `
+        CREATE FUNCTION public.test_import_finish_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.status = 'done' THEN
+            RAISE EXCEPTION 'test failure after importing history' USING ERRCODE = '40001';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER test_import_finish_failure BEFORE UPDATE ON public.import_runs
+          FOR EACH ROW EXECUTE FUNCTION public.test_import_finish_failure();
+      `,
+      );
+      try {
+        await runKeptImport(deps(), scopeOf(alfred), runId);
+        const failed = await runOf(runId);
+        expect(failed).toMatchObject({ status: 'failed', key: null });
+        expect(failed?.progress).toBe(failed?.total);
+      } finally {
+        await own(db, 'DROP FUNCTION public.test_import_finish_failure() CASCADE');
+      }
+      const historyCount = () =>
+        count(
+          "SELECT count(*) AS n FROM public.audit_events WHERE location_id = $1 AND actor_type = 'import'",
+          [target.id],
+        );
+      const importedHistory = await historyCount();
+      expect(importedHistory).toBeGreaterThan(0);
+      await running(runId);
+      await runKeptImport(deps(), scopeOf(alfred), runId);
+      const done = ok(await call(t, runPath, { as: alfred }));
+      expect(done).toMatchObject({
+        status: 'done',
+        report: preview.report,
+        result: {
+          things: 3,
+          places: 1,
+          files: 0,
+          history: importedHistory,
+          secrets: 1,
+          issues: expect.arrayContaining([
+            { entity: 'files', id: ids.photo, reason: 'checksum_mismatch' },
+          ]),
+        },
+      });
+      const events = await auditOf(db, target.id);
+      expect(events.filter(({ action }) => action === 'import.run').at(-1)).toMatchObject({
+        diff: { secrets: { after: 1 }, history: { after: importedHistory } },
+      });
+      expect(await historyCount()).toBe(importedHistory);
+    } finally {
+      await forged.cleanup();
+    }
+  });
+});
+
 describe('POST /api/v1/imports/:id/passphrase', () => {
   // catalogue: POST /api/v1/imports/:id/passphrase
   it('checks the passphrase, answers the run unlocked, and audits import.passphrase', async () => {

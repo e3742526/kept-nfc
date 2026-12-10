@@ -1211,6 +1211,7 @@ export type AiCallParams = {
 export type SnapshotParams = {
   cursor?: string;
   limit?: number;
+  reconcileThings?: 1;
   typesHash?: string;
   /** #209: the tags hash last received; the tags come only when it differs. */
   tagsHash?: string;

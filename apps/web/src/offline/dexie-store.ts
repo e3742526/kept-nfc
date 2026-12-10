@@ -119,6 +119,7 @@ export class DexieStore implements SyncStore {
           }
           await db.places.bulkPut(page.changes.places.filter((p) => !p.deleted));
           await db.places.bulkDelete(page.changes.places.filter((p) => p.deleted).map((p) => p.id));
+          if (page.resetThings) await db.things.clear();
           await db.things.bulkPut(thingRows);
           await db.things.bulkDelete(deletedThings);
           await db.codes.bulkPut(page.changes.codes);

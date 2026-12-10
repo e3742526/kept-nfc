@@ -3,8 +3,25 @@
  * server receives rows of strings and validates everything again. Both use these lists. The
  * archive importers (Homebox and Kept exports) report through the same issue list.
  */
+import { z } from 'zod';
 import { HB_ISSUE_CODES } from './homebox.js';
 import { ARCHIVE_ISSUE_CODES } from './portability.js';
+
+const count = z.number().int().nonnegative();
+
+/** Counts and a bounded sample of omissions from an executed Kept archive import. */
+export const KeptImportResult = z.object({
+  things: count,
+  places: count,
+  files: count,
+  skipped: count,
+  secrets: count,
+  secretsSkipped: count,
+  history: count,
+  historyDropped: count,
+  issues: z.array(z.object({ entity: z.string(), id: z.uuid().nullable(), reason: z.string() })),
+});
+export type KeptImportResult = z.infer<typeof KeptImportResult>;
 
 /** Fields a column can map to, plus `custom.<key>` for a type's custom field. */
 export const MAPPABLE = [

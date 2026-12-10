@@ -10,6 +10,7 @@ import {
   IMPORT_ISSUE_CODES,
   IMPORT_STALE_MINUTES,
   IMPORT_STATUSES,
+  KeptImportResult,
   MODULE_IDS,
   PRESETS,
   type Preset,
@@ -166,6 +167,7 @@ export const ArchiveImportRunView = z.object({
   reason: z.enum(ARCHIVE_REFUSALS).optional(),
   updatedAt: z.string(),
   report: z.record(z.string(), z.unknown()).optional(),
+  result: KeptImportResult.optional(),
   rowVersion: z.number().int(),
 });
 export type ArchiveImportRunView = z.infer<typeof ArchiveImportRunView>;
@@ -265,6 +267,10 @@ export function archiveRunView(run: ArchiveRunRow, withReport: boolean): Archive
   const report = run.dry_run_report;
   if (withReport && report && ArchiveReport.safeParse(report).success) {
     view.report = report as Record<string, unknown>;
+  }
+  if (withReport && run.source === 'kept_zip' && run.status === 'done') {
+    const result = KeptImportResult.safeParse(run.choices?.keptResult);
+    if (result.success) view.result = result.data;
   }
   return view;
 }
